@@ -1,0 +1,235 @@
+{
+  "id": "e8dd3240-dc8a-4566-860c-7b30e2c2bdf2",
+  "version": 6,
+  "updatedAt": "2026-11-17T16:00:32.065Z",
+  "createdAt": "2026-11-17T16:00:31.919Z",
+  "archived": false,
+  "case": {
+    "caseNumber": "LEGACY-v176",
+    "subject": "Synthetischer Altfall v176",
+    "caseOfficer": "QA",
+    "department": "Organisation QA",
+    "author": "",
+    "extension": "",
+    "organization": "",
+    "authority": "",
+    "directorate": "",
+    "organizationalUnit": "",
+    "organizationExtra": "",
+    "date": "2026-11-17",
+    "providedInfo": "",
+    "standardAssignment": "Mithilfe einer Open Source- / Social Media Recherche sollten mehr Informationen über die Person gesammelt werden.",
+    "assignmentSupplement": "",
+    "logo": null,
+    "reportProfileId": ""
+  },
+  "onboarding": false,
+  "modules": [
+    {
+      "id": "e700c60e-5cec-430b-b025-9b9dade6a178",
+      "type": "instagram",
+      "values": {
+        "attributionStatus": "probable",
+        "relationBasis": [],
+        "includeAccessed": false,
+        "includeInReport": true,
+        "internalNotes": "Interne Notiz Altfall",
+        "narrativeStyle": "standard",
+        "narrativeVariant": 0,
+        "localLlmInstruction": "",
+        "profileId": "",
+        "username": "synthetisch.alt"
+      },
+      "narrative": "",
+      "autoText": true,
+      "images": [],
+      "attachments": []
+    },
+    {
+      "id": "9931d77f-08b7-4cde-9f53-0a4979797146",
+      "type": "evidence",
+      "values": {
+        "title": "profilbild",
+        "description": "Als Rechercheunterlage im Fall-Canvas abgelegt",
+        "source": "Lokal abgelegte Datei",
+        "attributionStatus": "probable",
+        "includeAccessed": false,
+        "includeInReport": false,
+        "internalNotes": "",
+        "researchObjectRole": "researchObject",
+        "needsClassification": true,
+        "relationBasis": [
+          "other"
+        ],
+        "canvasWidth": 290,
+        "derivedFromId": "e700c60e-5cec-430b-b025-9b9dade6a178",
+        "relationEvaluation": {
+          "version": 1,
+          "sourceId": "e700c60e-5cec-430b-b025-9b9dade6a178",
+          "targetId": "9931d77f-08b7-4cde-9f53-0a4979797146",
+          "status": "existenceOnly"
+        },
+        "relationType": "evidencedBy",
+        "customRelationBasis": []
+      },
+      "narrative": "Das Recherchebild trägt die Bezeichnung „profilbild“. Als Rechercheunterlage im Fall-Canvas abgelegt.",
+      "autoText": true,
+      "images": [
+        {
+          "id": "85631fbc-496f-4539-a957-9d84ca0cc849",
+          "name": "profilbild.png",
+          "caption": "",
+          "addedAt": "2026-11-17T16:00:31.968Z",
+          "type": "image/png",
+          "size": 190,
+          "lastModified": 1794931231957,
+          "sha256": "1a4574e4958f2a0eaeb26906049c4731dfb82952e85d54e79d6b15f7d10f6de8",
+          "storageRef": {
+            "kind": "indexeddb",
+            "key": "e8dd3240-dc8a-4566-860c-7b30e2c2bdf2/85631fbc-496f-4539-a957-9d84ca0cc849"
+          },
+          "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAYAAABU1PscAAAAc0lEQVR4AeyS0QkAIRTDDle6ndzJaXWGEooIEfx7rbzE8c+1X77je/y4wG2BGtAAJOAXggBxXAMYISzQAASI4xrACGGBBiBAHNcARggLNAAB4nhgAL9VKXCBCtagVAMBrMqoBipYg1INBLAqoxqoYA1KDwAAAP//ZzcTewAAAAZJREFUAwCIC2lxAeeLHwAAAABJRU5ErkJggg==",
+          "missing": false
+        }
+      ],
+      "attachments": []
+    },
+    {
+      "id": "beaca663-92c7-496d-a70b-0bd33a5f976a",
+      "type": "document",
+      "values": {
+        "title": "beleg",
+        "description": "Dokumentdatei im Recherche-Canvas",
+        "source": "Lokal abgelegte Datei",
+        "attributionStatus": "probable",
+        "includeAccessed": false,
+        "includeInReport": false,
+        "internalNotes": "",
+        "researchObjectRole": "evidence",
+        "needsClassification": false,
+        "relationBasis": [],
+        "canvasWidth": 290
+      },
+      "narrative": "Das vorliegende Dokument trägt die Bezeichnung „beleg“.",
+      "autoText": true,
+      "images": [],
+      "attachments": [
+        {
+          "id": "259bad1d-225d-4704-98a7-33c6e2143aaa",
+          "name": "beleg.txt",
+          "textPreview": "Synthetischer Beleg v176",
+          "previewKind": "text",
+          "addedAt": "2026-11-17T16:00:31.969Z",
+          "type": "text/plain",
+          "size": 24,
+          "lastModified": 1794931231958,
+          "sha256": "847d7303b84df3a7f32bd14076137e1ef874d734e0380a46c2d8c9287fce1c06",
+          "storageRef": {
+            "kind": "indexeddb",
+            "key": "e8dd3240-dc8a-4566-860c-7b30e2c2bdf2/259bad1d-225d-4704-98a7-33c6e2143aaa"
+          },
+          "dataUrl": "data:text/plain;base64,U3ludGhldGlzY2hlciBCZWxlZyB2MTc2",
+          "missing": false
+        }
+      ]
+    }
+  ],
+  "report": {
+    "intro": {
+      "text": "",
+      "provider": "manual"
+    },
+    "conclusion": {
+      "text": "",
+      "provider": "manual"
+    },
+    "includeEvidenceAppendix": true,
+    "includeConfidenceScores": true,
+    "transitions": [],
+    "graph": {
+      "version": 1,
+      "sections": {
+        "e700c60e-5cec-430b-b025-9b9dade6a178": {
+          "status": "PROPOSAL_READY",
+          "acceptedInputFingerprint": "",
+          "currentInputFingerprint": "139ca7019d20ed0ed4c143e2df82d5555158c27140bc9aa6d1f9fce53cbcfd2a",
+          "legacy": false,
+          "staleStatus": "STALE",
+          "revision": 1,
+          "proposal": {
+            "candidateId": "e700c60e-5cec-430b-b025-9b9dade6a178:1:139ca7019d20ed0ed4c143e2df82d5555158c27140bc9aa6d1f9fce53cbcfd2a",
+            "revision": 1,
+            "text": "Auf Instagram wurde unter dem Benutzernamen „synthetisch.alt“ ein Profil festgestellt.",
+            "inputFingerprint": "139ca7019d20ed0ed4c143e2df82d5555158c27140bc9aa6d1f9fce53cbcfd2a",
+            "provider": "ruleBased",
+            "changeReasons": [
+              "Berichtsrelevante Angaben geändert"
+            ]
+          }
+        },
+        "9931d77f-08b7-4cde-9f53-0a4979797146": {
+          "status": "PROPOSAL_READY",
+          "acceptedInputFingerprint": "",
+          "currentInputFingerprint": "5cd1e1514df31a83c95ce2560b5cab2d98069adfb2649f9fe913bda892d01ff4",
+          "legacy": false,
+          "staleStatus": "STALE",
+          "revision": 2,
+          "proposal": {
+            "candidateId": "9931d77f-08b7-4cde-9f53-0a4979797146:2:5cd1e1514df31a83c95ce2560b5cab2d98069adfb2649f9fe913bda892d01ff4",
+            "revision": 2,
+            "text": "Das Instagram-Profil „synthetisch.alt“ wird durch den Beleg „profilbild“ belegt. Als Rechercheunterlage im Fall-Canvas abgelegt.",
+            "inputFingerprint": "5cd1e1514df31a83c95ce2560b5cab2d98069adfb2649f9fe913bda892d01ff4",
+            "provider": "ruleBased",
+            "changeReasons": [
+              "Relation hinzugefügt",
+              "Berichtsrelevante Angaben geändert"
+            ]
+          }
+        },
+        "beaca663-92c7-496d-a70b-0bd33a5f976a": {
+          "status": "PROPOSAL_READY",
+          "acceptedInputFingerprint": "",
+          "currentInputFingerprint": "b4e6a2f8dc85ec36aefd9324af5490ead9a47476bbcd87eeb8e56777f57ad384",
+          "legacy": false,
+          "staleStatus": "STALE",
+          "revision": 1,
+          "proposal": {
+            "candidateId": "beaca663-92c7-496d-a70b-0bd33a5f976a:1:b4e6a2f8dc85ec36aefd9324af5490ead9a47476bbcd87eeb8e56777f57ad384",
+            "revision": 1,
+            "text": "Das vorliegende Dokument trägt die Bezeichnung „beleg“.",
+            "inputFingerprint": "b4e6a2f8dc85ec36aefd9324af5490ead9a47476bbcd87eeb8e56777f57ad384",
+            "provider": "ruleBased",
+            "changeReasons": [
+              "Recherchegrundlage geändert"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "canvas": {
+    "positions": {
+      "e700c60e-5cec-430b-b025-9b9dade6a178": {
+        "x": 300,
+        "y": 0
+      },
+      "9931d77f-08b7-4cde-9f53-0a4979797146": {
+        "x": -5500,
+        "y": -3700
+      },
+      "case-information-root": {
+        "x": -135,
+        "y": -58
+      },
+      "beaca663-92c7-496d-a70b-0bd33a5f976a": {
+        "x": -5466,
+        "y": -3662
+      }
+    },
+    "connections": [],
+    "groups": [],
+    "coordinateVersion": 2,
+    "textScale": 1,
+    "rootColor": "#846b2f"
+  }
+}

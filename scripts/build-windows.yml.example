@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ernst Schollenberger
+# This file is part of TraceLine by Scholle.
+name: Desktop-Releases erstellen
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Native Zielplattformen (macOS vorzugsweise lokal)
+        type: choice
+        options: [windows-linux, windows, linux, all]
+        default: windows-linux
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-desktop:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.event_name == 'push' || inputs.platform == 'all') && '[{"os":"windows-latest","label":"Windows x64 NSIS","artifact":"OSINT-Berichtsbaukasten-Windows-x64"},{"os":"macos-latest","label":"macOS Universal APP und DMG","artifact":"OSINT-Berichtsbaukasten-macOS-universal"},{"os":"ubuntu-22.04","label":"Linux x64 AppImage und DEB","artifact":"OSINT-Berichtsbaukasten-Linux-x64"}]' || inputs.platform == 'windows' && '[{"os":"windows-latest","label":"Windows x64 NSIS","artifact":"OSINT-Berichtsbaukasten-Windows-x64"}]' || inputs.platform == 'linux' && '[{"os":"ubuntu-22.04","label":"Linux x64 AppImage und DEB","artifact":"OSINT-Berichtsbaukasten-Linux-x64"}]' || '[{"os":"windows-latest","label":"Windows x64 NSIS","artifact":"OSINT-Berichtsbaukasten-Windows-x64"},{"os":"ubuntu-22.04","label":"Linux x64 AppImage und DEB","artifact":"OSINT-Berichtsbaukasten-Linux-x64"}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Gleiche Quellbytes auf allen Runnern erhalten
+        run: git config --global core.autocrlf false
+
+      - name: Quellcode auschecken
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Node.js LTS einrichten
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Rust einrichten
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable (2026-09-13)
+        with:
+          toolchain: '1.98.0'
+          components: rustfmt, clippy
+
+      - name: macOS-Zielarchitekturen einrichten
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Rust-Buildcache verwenden
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: ./src-tauri -> target
+
+      - name: JavaScript-Abhängigkeiten installieren
+        run: npm ci
+
+      - name: Versionstag gegen Paket prüfen
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node -e 'if (process.env.GITHUB_REF_NAME !== "v" + JSON.parse(require("fs").readFileSync("package.json")).version) process.exit(1)'
+
+      - name: Linux-Buildvoraussetzungen installieren
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential cmake curl wget file lsof libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf libfuse2 xvfb
+
+      - name: JavaScript prüfen
+        run: npm run check && npm run test:model-corpus
+
+      - name: Browser installieren
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Reproduzierbare Browsermatrix
+        run: npm run test:e2e
+
+      - name: Künstliche Browser-Fehlernachweise sichern
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: QA-${{ matrix.artifact }}
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Desktop-Ressourcen vorbereiten
+        run: npm run desktop:runtime && npm run desktop:assets
+
+      - name: Nativen Worker-Vertrag ohne Modellgewichte prüfen
+        run: node scripts/test-llm-security.mjs --native-contract
+
+      - name: Release-Konfiguration und Assets prüfen
+        run: npm run release:check
+
+      - name: Rust prüfen
+        run: |
+          cargo fmt --check --manifest-path src-tauri/Cargo.toml
+          cargo check --locked --manifest-path src-tauri/Cargo.toml
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: NSIS-Setup erstellen
+        if: runner.os == 'Windows'
+        run: npm run release:build -- --bundles nsis
+
+      - name: Windows Installation und Deinstallation prüfen
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-windows-install.ps1
+
+      - name: Universelle macOS-App und DMG erstellen
+        if: runner.os == 'macOS'
+        run: npm run release:build -- --target universal-apple-darwin --bundles app,dmg
+
+      - name: Linux-AppImage und DEB erstellen
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: npm run release:build -- --bundles appimage,deb
+
+      - name: Linux-Pakete und nativen Start prüfen
+        if: runner.os == 'Linux'
+        run: node scripts/test-linux-install.mjs
+
+      - name: Artefakte prüfen, sammeln und SHA-256 berechnen
+        run: npm run release:collect
+
+      - name: Private Release-Artefakte bereitstellen
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ matrix.artifact }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+
+  release-gate:
+    name: Alle gewählten Plattformen erfolgreich
+    needs: build-desktop
+    runs-on: ubuntu-22.04
+    permissions: {}
+    steps:
+      - run: echo 'Alle gewählten Build- und Testjobs erfolgreich. Nicht gewählte Plattformen sind damit nicht abgenommen. Distribution bleibt ein separater, geprüfter Veröffentlichungsschritt.'

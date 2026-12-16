@@ -1,0 +1,41 @@
+{
+  "name": "osint-berichtsbaukasten",
+  "version": "0.23.0",
+  "private": true,
+  "homepage": "https://github.com/ernestodiescholle/traceline",
+  "repository": { "type": "git", "url": "git+https://github.com/ernestodiescholle/traceline.git" },
+  "description": "TraceLine by Scholle – lokale Falldokumentation, Recherchegraph und Berichte",
+  "author": "Ernst Schollenberger (Scholle)",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "start": "node serve.mjs",
+    "check": "node --check attachment-text.js && node --check app.js && node --check app-settings.js && node --check app-documentation.js && node --check app-investigation-evidence.js && node --check app-investigation-spreadsheet.js && node --check app-canvas.js && node --check app-overview.js && node --check app-report-workspace.js && node --check app-inspector.js && node --check app-storage.js && node --check app-workspaces.js && node --check app-workspace-desk.js && node --check app-evidence-gallery.js && node --check app-case-search.js && node --check app-report-export.js && node --check note-editor.js && node --check profile-store.js && node --check report-text.js && node --check report-pdf.js && node --check report-review.js && node --check investigation-report.js && node --check report-workspace.js && node --check canvas-viewport.js && node --check canvas-export.js && node --check local-llm-provider.js && node --check serve.mjs && node --check sw.js && node --check scripts/build-desktop-assets.mjs && node --check scripts/prepare-local-llm-runtime.mjs && node scripts/test-server.mjs && node scripts/test-persistence.mjs && node scripts/test-profile-store.mjs && node scripts/test-report-text.mjs && node scripts/test-report-review.mjs && node scripts/test-investigation-report.mjs && node scripts/test-text-quality.mjs && node scripts/test-osint-paragraphs.mjs && node scripts/test-osint-text-quality.mjs && node scripts/test-report-workspace.mjs && node scripts/test-report-graph.mjs && node scripts/test-graph-prose.mjs && node scripts/test-relation-prose.mjs && node scripts/test-report-consistency.mjs && node scripts/test-review-fixes.mjs && node scripts/test-payment-feature.mjs && node scripts/test-canvas-export.mjs && node scripts/test-account-holder-contract.mjs && node scripts/test-report-redaction.mjs && node scripts/test-llm-proposals.mjs && node scripts/test-entity-presets.mjs && node scripts/test-canvas-viewport.mjs && node scripts/test-canvas-organization.mjs && node scripts/test-local-llm-provider.mjs && node scripts/test-llm-security.mjs && node scripts/test-html-preview.mjs && node scripts/test-runtime-build.mjs && node scripts/test-export-isolation.mjs && node scripts/test-export-layout.mjs && node scripts/test-canvas-report-regressions.mjs && node scripts/test-clean-start.mjs",
+    "desktop:assets": "node scripts/build-desktop-assets.mjs",
+    "release:check": "node scripts/test-release-hardening.mjs && node scripts/check-release.mjs && node scripts/build-third-party-licenses.mjs --check",
+    "release:collect": "node scripts/collect-release-artifacts.mjs",
+    "release:build": "node scripts/build-release.mjs",
+    "desktop:dev": "npm run desktop:assets && tauri dev",
+    "desktop:runtime": "node scripts/prepare-local-llm-runtime.mjs",
+    "desktop:build": "npm run desktop:runtime && npm run desktop:assets && npm run release:build",
+    "desktop:build:app": "npm run desktop:runtime && npm run desktop:assets && npm run release:build -- --bundles app",
+    "desktop:build:dmg": "npm run desktop:runtime && npm run desktop:assets && npm run release:build -- --bundles dmg",
+    "desktop:build:windows": "npm run desktop:runtime && npm run desktop:assets && npm run release:build -- --bundles nsis",
+    "desktop:build:linux": "npm run desktop:runtime && npm run desktop:assets && npm run release:build -- --bundles appimage,deb",
+    "test:e2e": "playwright test",
+    "test:model-corpus": "node scripts/test-model-corpus.mjs && node scripts/test-redaction-quality.mjs",
+    "test:model-quality": "node scripts/test-redaction-quality.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@tauri-apps/cli": "^2.8.4"
+  },
+  "dependencies": {
+    "@tauri-apps/plugin-dialog": "^2.7.2",
+    "docx": "^9.7.1",
+    "html2pdf.js": "^0.14.0",
+    "jspdf": "4.2.1",
+    "mammoth": "^1.12.1",
+    "pdfjs-dist": "^5.4.149"
+  }
+}

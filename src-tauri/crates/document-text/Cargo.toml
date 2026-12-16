@@ -1,0 +1,27 @@
+[package]
+name = "document-text"
+description = "Text from one document file: PDF, Office, OpenDocument, mail, HTML, RTF, text, images with OCR"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+authors = ["Ernst Schollenberger (Scholle)"]
+publish = false
+
+[dependencies]
+calamine = "=0.38.0"
+cfb = "0.14"
+encoding_rs = "0.8.35"
+pdf-extract = "0.12.1"
+platform-documents = { path = "../platform-documents" }
+quick-xml = "0.41.0"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2.0"
+time = { version = "=0.3.47" }
+zip = { version = "=8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+tempfile = "3.23"
+
+[lints.rust]
+unsafe_code = "forbid"

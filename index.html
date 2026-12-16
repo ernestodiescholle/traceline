@@ -1,0 +1,415 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later · Copyright (C) 2026 Ernst Schollenberger · This file is part of TraceLine by Scholle. -->
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-VEM7/q3B/h/qknK1BE4PQxQ16pRYo4pQg95sS+p3YnE=' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self' data: ipc: http://ipc.localhost; img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self' data: blob:; object-src 'none'; base-uri 'self' about:; form-action 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; manifest-src 'self'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" id="themeColorMeta" content="#f3f2ef" />
+    <title>TraceLine</title>
+    <script>
+      (() => {
+        const preference = localStorage.getItem("osint-berichtsbaukasten.theme.v1") || "system";
+        const dark = preference === "dark" || (preference === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.themePreference = preference;
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+      })();
+    </script>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="styles.css?v=291" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true"><img src="assets/app-icon.svg" alt="" /></div>
+          <div>
+            <h1>TraceLine</h1>
+            <p class="brand-signature">by Scholle</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span class="save-status" id="saveStatus">Lokal gespeichert</span>
+          <label class="theme-control" title="Darstellung auswählen">
+            <span aria-hidden="true">◐</span>
+            <span class="visually-hidden">Darstellung</span>
+            <select id="themeSelect" aria-label="Darstellung">
+              <option value="system">System</option>
+              <option value="light">Hell</option>
+              <option value="dark">Dunkel</option>
+            </select>
+          </label>
+          <button class="button ghost" id="casesButton">Vorgänge</button>
+          <button class="button ghost" id="newProjectButton">Neuer Vorgang</button>
+          <details class="topbar-more">
+            <summary class="button ghost" aria-label="Weitere Vorgangsaktionen">Mehr</summary>
+            <div class="topbar-more-menu">
+              <button id="openProjectButton">Vorgang importieren</button>
+              <button id="saveProjectButton" hidden>Vorgang sichern (.json)</button>
+              <button id="saveCaseTemplateButton" type="button" hidden>Als Vorlage speichern …</button>
+              <button id="caseTemplatesButton" type="button">Eigene Vorlagen</button>
+              <button id="checklistTemplatesButton" type="button">Checklisten-Vorlagen</button>
+              <button id="openPhraseLibraryButton" type="button">Formulierungsbausteine</button>
+              <button id="openSettingsButton">Einstellungen</button>
+              <button id="openAboutButton" type="button">Über TraceLine</button>
+              <button id="storageUsageButton" type="button" hidden>Speicherübersicht</button>
+            </div>
+          </details>
+          <button class="button secondary" type="button" id="workspaceDeskToggle" aria-controls="workspaceDesk" aria-expanded="false" hidden>Meine Aufgaben</button>
+          <button class="button secondary workspace-chip" type="button" data-workspace-picker><span data-workspace-name>Arbeitsbereich</span><span data-workspace-actor hidden></span></button>
+          <button class="button primary" id="printButton">Bericht exportieren</button>
+          <input id="projectFileInput" type="file" accept="application/json,.json" hidden />
+        </div>
+      </header>
+
+      <main class="case-dashboard" id="caseDashboard">
+        <div class="dashboard-cases">
+          <section class="dashboard-hero">
+            <div>
+              <span class="eyebrow">Lokale Fallablage</span>
+              <h2>Vorgänge</h2>
+              <p>Vorgang auswählen oder direkt mit einer neuen Recherche beginnen. Änderungen werden automatisch lokal gespeichert.</p>
+            </div>
+            <div class="dashboard-hero-actions">
+              <details class="dashboard-menu" id="manageMenu">
+                <summary class="button secondary">Verwalten</summary>
+                <div><button class="button secondary" id="manageProfilesButton">Profile verwalten</button><button class="button secondary" id="dashboardBackupButton" title="Backup aller Vorgänge erstellen">Vorgänge sichern</button><button class="button secondary" id="dashboardOpenProjectButton" title="Backup aller Vorgänge einlesen">Vorgänge wiederherstellen</button></div>
+              </details>
+              <button class="button dashboard-primary" id="dashboardNewCaseButton">＋ Neuen Vorgang anlegen</button>
+            </div>
+          </section>
+          <section class="dashboard-panel">
+            <div class="dashboard-toolbar">
+              <label class="case-search"><span>⌕</span><input id="caseSearchInput" type="search" placeholder="Vorgang, Karte, Wert, URL oder Datei suchen" aria-label="Vorgänge, Karten und Belege durchsuchen" /></label>
+              <div class="dashboard-toolbar-status">
+                <span class="case-mode-filter-control"><select id="caseModeFilter" aria-label="Nach Modus filtern"><option value="">Alle Modi</option><option value="osint">OSINT-Recherche</option><option value="documentationReport">Dokumentation</option></select></span>
+                <span class="case-mode-filter-control"><select id="caseSort" aria-label="Vorgänge sortieren"><option value="recent">Zuletzt geändert</option><option value="title">Vorgang A–Z</option><option value="oldest">Älteste Änderung</option></select></span>
+              </div>
+            </div>
+            <div class="case-views" role="group" aria-label="Vorgangsansicht">
+              <button id="activeFilterButton" type="button" aria-pressed="true">Aktiv</button>
+              <button class="button secondary small" id="archiveFilterButton" type="button" aria-pressed="false">Archiviert</button>
+              <button class="button secondary small" id="trashFilterButton" type="button" aria-pressed="false">Papierkorb</button>
+              <span class="counter" id="caseCounter">0 Vorgänge</span>
+            </div>
+            <section class="case-search-hits" id="caseSearchHits" aria-label="Treffer in Karten und Belegen" hidden></section>
+            <div class="case-grid" id="caseGrid"></div>
+          </section>
+        </div>
+        <aside class="workspace-desk" id="workspaceDesk" aria-labelledby="workspaceDeskTitle" hidden></aside>
+      </main>
+
+      <div class="case-workarea" id="caseWorkarea" hidden>
+        <nav class="case-context-bar" aria-label="Vorgangsnavigation">
+          <button class="back-link" id="backToCasesButton">← Vorgänge</button>
+          <div class="case-context-title">
+            <strong id="activeCaseTitle">Neuer Vorgang</strong>
+            <span class="case-mode-chip" id="activeCaseMode" data-case-mode="osint">OSINT-Recherche</span>
+            <span class="case-mode-chip" id="activeCaseParallel" hidden>Parallel bearbeitet</span>
+          </div>
+          <div class="context-tools">
+            <button class="context-panel-button desktop-only-control" id="openCaseFolderButton" type="button" title="Nur in der Desktopversion verfügbar" disabled>Vorgangsordner öffnen</button>
+            <button class="context-panel-button" id="toggleCasePanelButton" type="button">Falldaten</button>
+            <button class="context-panel-button" id="toggleInspectorPanelButton" type="button">Details</button>
+            <div class="view-switch" role="tablist" aria-label="Arbeitsansicht">
+              <button role="tab" data-work-view="canvas" class="active">Recherche-Canvas</button>
+              <button role="tab" data-work-view="report">Bericht</button>
+            </div>
+          </div>
+        </nav>
+
+      <main class="workspace">
+        <aside class="panel case-panel">
+          <div class="panel-heading panel-heading-with-close">
+            <h2>Falldaten</h2>
+            <button class="panel-close-button" id="closeCasePanelButton" type="button" aria-label="Falldaten schließen" title="Falldaten schließen">×</button>
+          </div>
+          <form id="caseForm" class="form-stack"></form>
+        </aside>
+
+        <section class="builder">
+          <div class="module-palette" id="modulePalette" aria-label="Bausteine" hidden></div>
+          <div class="canvas-workbench" id="canvasWorkbench">
+            <aside class="case-explorer" id="caseExplorer" aria-label="Vorgangsstruktur">
+              <div class="case-explorer-header"><div><small>Aktueller Fall</small><strong>Vorgangsstruktur</strong></div><button id="closeExplorerButton" title="Vorgangsstruktur ausblenden">‹</button></div>
+              <div class="case-explorer-tree" id="caseExplorerTree"></div>
+            </aside>
+            <div class="canvas-stage">
+              <div class="graph-toolbar" id="graphToolbar">
+                <div class="graph-toolbar-filter">
+                  <button class="button secondary small" id="toggleExplorerButton" title="Dateien, Recherchefunde und Notizen dieses Vorgangs anzeigen">Vorgangsstruktur</button>
+                  <label class="canvas-search"><span>⌕</span><input id="canvasSearchInput" type="search" placeholder="Knoten suchen" /></label>
+                  <select id="canvasCategoryFilter" aria-label="Canvas nach Entitätsgruppe filtern"></select>
+                  <span id="canvasFilterStatus">Alle Knoten sichtbar</span>
+                </div>
+                <div class="graph-toolbar-actions">
+                  <div class="canvas-history-controls" aria-label="Canvas-Verlauf">
+                    <button class="button secondary small" id="undoButton" title="Rückgängig (Strg/Cmd+Z)" aria-label="Rückgängig" disabled>↶</button>
+                    <button class="button secondary small" id="redoButton" title="Wiederholen (Strg/Cmd+Umschalt+Z)" aria-label="Wiederholen" disabled>↷</button>
+                  </div>
+                  <button class="button secondary small" id="addCanvasFilesButton">Dateien ablegen</button>
+                  <button class="button secondary small" id="toggleMiniMapButton">Mini-Map</button>
+                  <span class="field"><select id="canvasOverviewSelect" aria-label="Übersicht öffnen"><option value="">Übersichten …</option><option value="research">Rechercheübersicht</option><option value="people">Personenübersicht</option><option value="html-export">Canvas als HTML exportieren …</option></select></span>
+                  <input id="canvasFileInput" type="file" accept="image/*,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v,.pdf,.html,.htm,.doc,.docx,.odt,.rtf,.xls,.xlsx,.ods,.ppt,.pptx,.odp,.txt,.md,.csv,.json,.xml,.log" multiple hidden />
+                  <button class="button secondary small" id="arrangeCanvasButton" title="Zum ursprünglichen Bezugspunkt, ohne den Zoom zu ändern">Canvas-Mitte</button>
+                  <button class="button secondary small" data-canvas-start>Rechercheanfang</button>
+                  <button class="button secondary small" data-canvas-fit title="Gesamten Canvas einpassen (Strg/Cmd+0)">Alles anzeigen</button>
+                  <button class="button secondary small" id="openCanvasFullscreenButton">⛶ Vollbild öffnen</button>
+                </div>
+              </div>
+              <div class="graph-viewport" id="graphViewport">
+                <div class="canvas-focus-toolbar" id="canvasFocusToolbar">
+                  <div class="focus-title"><strong id="focusCaseTitle">Fall-Canvas</strong></div>
+                  <div class="focus-actions">
+                    <button class="workspace-chip" type="button" data-workspace-picker><span data-workspace-name>Arbeitsbereich</span><span data-workspace-actor hidden></span></button>
+                    <div class="focus-action-group focus-navigation" aria-label="Ansichten">
+                      <button id="fullscreenExplorerButton" title="Dateien, Recherchefunde und Notizen dieses Vorgangs anzeigen">Vorgangsstruktur</button>
+                      <button id="fullscreenMiniMapButton">Mini-Map</button>
+                      <button id="fullscreenReportButton">Bericht</button>
+                      <button id="presentationModeButton">◎ Rechercheübersicht</button>
+                      <button id="fullscreenPeopleButton">Personenübersicht</button>
+                      <button id="fullscreenHtmlExportButton" title="Canvas als HTML-Datei zum Ansehen exportieren">HTML-Export</button>
+                    </div>
+                    <div class="focus-action-group focus-history" aria-label="Canvas-Verlauf">
+                      <button id="fullscreenUndoButton" title="Rückgängig (Strg/Cmd+Z)" aria-label="Rückgängig" disabled>↶</button>
+                      <button id="fullscreenRedoButton" title="Wiederholen (Strg/Cmd+Umschalt+Z)" aria-label="Wiederholen" disabled>↷</button>
+                    </div>
+                    <div class="focus-action-group focus-text" aria-label="Textgröße">
+                      <button id="canvasTextSmallerButton" title="Canvas-Text verkleinern (⌘/Strg + Umschalt + Minus)" aria-label="Text kleiner">A−</button>
+                      <button id="canvasTextSizeButton" title="Canvas-Textgröße zurücksetzen (⌘/Strg + Umschalt + 0)">Text 100 %</button>
+                      <button id="canvasTextLargerButton" title="Canvas-Text vergrößern (⌘/Strg + Umschalt + Plus)" aria-label="Text größer">A+</button>
+                    </div>
+                    <div class="focus-action-group focus-zoom" aria-label="Zoom">
+                      <button id="zoomOutButton" title="Verkleinern">−</button>
+                      <span id="canvasZoomLabel">100 %</span>
+                      <button id="zoomInButton" title="Vergrößern">＋</button>
+                    </div>
+                    <div class="focus-action-group focus-canvas" aria-label="Canvas">
+                      <button id="fullscreenOriginButton" title="Zum ursprünglichen Bezugspunkt, ohne den Zoom zu ändern">Canvas-Mitte</button>
+                      <button data-canvas-start>Rechercheanfang</button>
+                      <button data-canvas-fit title="Gesamten Canvas einpassen (Strg/Cmd+0)">Alles anzeigen</button>
+                    </div>
+                    <button class="focus-close" id="closeCanvasFullscreenButton">Vollbild schließen</button>
+                    <button class="focus-toolbar-hide" id="hideCanvasToolbarButton" title="Leiste ausblenden (⌘/Strg + Umschalt + L)" aria-label="Leiste ausblenden">⌃</button>
+                  </div>
+                </div>
+                <button class="canvas-toolbar-reveal" id="showCanvasToolbarButton" title="Leiste einblenden (⌘/Strg + Umschalt + L) · Alles anzeigen: ⌘/Strg + 0" aria-label="Leiste einblenden">⌄</button>
+                <div class="graph-scroll-area" id="graphScrollArea">
+                  <div class="graph-surface" id="graphSurface">
+                    <svg class="graph-edges" id="graphEdges" role="group" aria-label="Verbindungen im Recherchegraphen"></svg>
+                    <div id="graphNodes"></div>
+                    <svg class="graph-edges graph-edge-overlay" id="graphEdgeOverlay" role="group" aria-label="Beschriftungen der Verbindungen"></svg>
+                  </div>
+                </div>
+              </div>
+              <button class="canvas-quick-add" id="canvasQuickAddButton" title="Entität, Notiz oder Datei hinzufügen">＋</button>
+              <div class="canvas-minimap" id="canvasMiniMap" hidden></div>
+            </div>
+          </div>
+          <div class="report-layout" id="reportLayout" hidden>
+            <div class="report-canvas" id="reportCanvas" hidden></div>
+            <aside class="report-context" id="reportContext" aria-label="Canvas-Ausschnitt">
+              <header class="report-context-header">
+                <h3>Canvas-Ausschnitt</h3>
+                <div class="report-context-actions">
+                  <div class="report-context-zoom" id="reportContextZoom" role="group" aria-label="Zoom des Canvas-Ausschnitts" hidden>
+                    <button class="button secondary small" type="button" data-report-context-zoom="-1" aria-label="Canvas-Ausschnitt verkleinern" title="Verkleinern">−</button>
+                    <button class="button secondary small" type="button" data-report-context-zoom="1" aria-label="Canvas-Ausschnitt vergrößern" title="Vergrößern">+</button>
+                    <button class="button secondary small" type="button" data-report-context-zoom="0" title="Gesamten Ausschnitt einpassen">Einpassen</button>
+                  </div>
+                  <button class="button secondary small" type="button" id="toggleReportContext" aria-controls="reportContextBody" aria-expanded="true">Ausblenden</button>
+                </div>
+              </header>
+              <div class="report-context-body" id="reportContextBody"></div>
+            </aside>
+            <div class="report-divider" id="outlineDivider" role="separator" aria-label="Breite der Gliederung" aria-controls="reportNavigation" aria-orientation="vertical" tabindex="0" hidden></div>
+            <div class="report-divider" id="contextDivider" role="separator" aria-label="Breite des Canvas-Ausschnitts" aria-controls="reportContext" aria-orientation="vertical" tabindex="0" hidden></div>
+          </div>
+        </section>
+
+        <aside class="panel inspector-panel">
+          <div class="panel-heading panel-heading-with-close">
+            <div><span class="eyebrow">Details</span><h2 id="inspectorHeading">Baustein bearbeiten</h2></div>
+            <button class="panel-close-button" id="closeInspectorPanelButton" type="button" aria-label="Detailansicht schließen" title="Detailansicht schließen">×</button>
+          </div>
+          <div id="inspector"></div>
+        </aside>
+      </main>
+      </div>
+    </div>
+
+    <section id="printReport" class="print-report" aria-hidden="true"></section>
+
+    <div class="canvas-context-menu" id="canvasContextMenu" hidden></div>
+
+    <div class="profile-overlay" id="profileOverlay" hidden>
+      <section class="profile-dialog" role="dialog" aria-modal="true" aria-labelledby="profileDialogTitle">
+        <div class="profile-dialog-header"><div><span class="eyebrow">Wiederkehrende Falldaten</span><h2 id="profileDialogTitle">Profile verwalten</h2></div><button class="icon-button" id="closeProfilesButton" aria-label="Profile schließen">×</button></div>
+        <div class="profile-layout"><aside id="profileList"></aside><form id="profileForm" class="form-stack"></form></div>
+      </section>
+    </div>
+
+    <div class="settings-overlay" id="settingsOverlay" hidden>
+      <section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsDialogTitle">
+        <header class="settings-dialog-header">
+          <div><span class="eyebrow">Lokale Einstellungen</span><h2 id="settingsDialogTitle">Einstellungen</h2></div>
+          <button class="icon-button" id="closeSettingsButton" aria-label="Einstellungen schließen">×</button>
+        </header>
+        <div class="settings-content">
+          <section class="settings-section">
+            <div><span class="eyebrow">Bericht</span><h3>Textgenerierung</h3></div>
+            <label class="field" for="textProviderSelect"><span class="visually-hidden">Textgenerierung</span>
+              <select id="textProviderSelect">
+                <option value="ruleBased">Regelbasiert</option>
+                <option value="localLlm">Lokales Sprachmodell</option>
+              </select>
+            </label>
+            <p class="settings-hint">Der Wechsel bestimmt nur die nächste ausdrücklich gestartete Generierung. Vorhandene manuelle oder lokal formulierte Texte bleiben unverändert erhalten.</p>
+          </section>
+          <section class="settings-section local-model-section">
+            <div class="settings-section-heading"><div><span class="eyebrow">Vollständig offline</span><h3>Lokales Sprachmodell</h3></div><span class="model-status-badge" id="localModelStatusBadge">Kein Modell eingerichtet</span></div>
+            <p>Für die lokale Textgenerierung wird eine GGUF-Modelldatei benötigt. Die Verarbeitung erfolgt vollständig auf diesem Gerät.</p>
+            <ol class="model-steps"><li>Modell herunterladen</li><li>Modelldatei auswählen</li><li>Modell testen</li></ol>
+            <div class="model-card" id="localModelCard">
+              <div><strong id="localModelName">Kein Modell eingerichtet</strong><span id="localModelFile">Empfohlen: Gemma 3 12B GGUF – Q4_K_M</span><span id="localModelPath"></span></div>
+            </div>
+            <div class="settings-actions">
+              <button class="button primary" id="selectLocalModelButton" type="button">Modell auswählen</button>
+              <button class="button secondary" id="testLocalModelButton" type="button" disabled>Modell testen</button>
+              <button class="button danger" id="removeLocalModelButton" type="button" disabled>Modell entfernen</button>
+              <input id="localModelFileInput" type="file" accept=".gguf,application/octet-stream" hidden />
+            </div>
+            <div class="model-test-result" id="localModelTestResult" role="status" aria-live="polite" hidden></div>
+            <div class="model-card documentation-model-card" id="documentationModelCard">
+              <div><strong>Modell für Dokumentation <small>(optional)</small></strong><span id="documentationModelName">Nicht gewählt – es wird das Modell oben verwendet</span><span id="documentationModelPath"></span></div>
+            </div>
+            <p class="hint">Gilt nur für „Mit KI formulieren“ und die Zusammenfassung in Dokumentationsfällen. Empfohlen bei 32 GB RAM oder mehr: Gemma 4 26B-A4B. OSINT-Fälle nutzen weiter das Modell oben.</p>
+            <div class="settings-actions">
+              <button class="button secondary" id="selectDocumentationModelButton" type="button">Dokumentationsmodell auswählen</button>
+              <button class="button danger" id="removeDocumentationModelButton" type="button" disabled>Entfernen</button>
+            </div>
+            <p class="privacy-note"><strong>Datenschutz:</strong> Vorgangs- und Berichtsdaten werden nicht an externe KI-Dienste übertragen. Es gibt keinen Cloud-Fallback.</p>
+          </section>
+        </div>
+      </section>
+    </div>
+
+    <div class="settings-overlay" id="phraseLibraryOverlay" hidden>
+      <section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="phraseLibraryTitle">
+        <header class="settings-dialog-header">
+          <h2 id="phraseLibraryTitle">Formulierungsbausteine</h2>
+          <button class="icon-button" id="closePhraseLibraryButton" aria-label="Formulierungsbausteine schließen">×</button>
+        </header>
+        <div class="settings-content">
+          <section class="settings-section phrase-section">
+            <p>Bausteine stehen allen Arbeitsbereichen in dieser Ablage zur Verfügung. Im Bericht fügst du sie über „Baustein einfügen …“ ein. Platzhalter wie [Datum] füllst du selbst aus.</p>
+            <div class="phrase-filters">
+              <label class="field">Suche<input id="phraseSearch" type="search" placeholder="Titel, Kategorie oder Text"></label>
+              <label class="field">Kategorie<select id="phraseCategory" aria-label="Kategorie"></select></label>
+            </div>
+            <div class="phrase-rows" id="phraseList"></div>
+            <div class="settings-actions"><button class="button secondary" id="addPhraseButton" type="button">Neuer Baustein</button></div>
+          </section>
+        </div>
+      </section>
+    </div>
+
+    <div class="settings-overlay" id="aboutOverlay" hidden>
+      <section class="settings-dialog about-dialog" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+        <header class="settings-dialog-header">
+          <div><span class="eyebrow">Version <span id="aboutVersion">0.23.0</span></span><h2 id="aboutTitle">TraceLine by Scholle</h2></div>
+          <button class="icon-button" id="closeAboutButton" aria-label="Über TraceLine schließen">×</button>
+        </header>
+        <div class="settings-content">
+          <section class="settings-section">
+            <p><strong>Idee, Konzept und Entwicklung</strong> · Ernst Schollenberger (Scholle)</p>
+            <p>Copyright © 2026 Ernst Schollenberger</p>
+            <p>Projekt und Quellcode · <code>https://github.com/ernestodiescholle/traceline</code></p>
+            <p>Den passenden Quellstand findest du beim jeweiligen Versionspaket. Die Komponentenübersicht enthält die Bezugsadressen der MPL-Quellen.</p>
+            <p>TraceLine ist freie Software: Du kannst sie unter den Bedingungen der GNU General Public License, Version 3 oder (nach deiner Wahl) jeder späteren Version, weitergeben und verändern.</p>
+            <p>TraceLine wird ohne jede Gewährleistung bereitgestellt, auch ohne die Gewährleistung der Marktreife oder der Eignung für einen bestimmten Zweck. Maßgeblich ist der englische Lizenztext. Komponenten von Drittanbietern stehen unter ihren eigenen Lizenzen.</p>
+            <div class="settings-actions">
+              <button class="button secondary" type="button" data-about-document="LICENSE">Lizenztext (GPL-3.0)</button>
+              <button class="button secondary" type="button" data-about-document="licenses/THIRD_PARTY_LICENSES.txt">Lizenzen der Drittanbieter</button>
+              <button class="button secondary" type="button" data-about-document="THIRD_PARTY_NOTICES.md">Komponenten und Quellen</button>
+            </div>
+            <pre class="about-document" id="aboutDocument" tabindex="0" hidden></pre>
+          </section>
+        </div>
+      </section>
+    </div>
+
+    <div class="preview-overlay" id="previewOverlay" role="dialog" aria-modal="true" aria-labelledby="previewTitle" hidden>
+      <div class="preview-toolbar">
+        <div><strong id="previewTitle">Berichtsvorschau</strong><span> Darstellung vor dem PDF- oder DOCX-Export prüfen</span></div>
+        <div class="preview-actions">
+          <button class="button secondary" id="previewCasesButton">Zu den Vorgängen</button>
+          <button class="button secondary" id="closePreviewButton">Zurück zur Bearbeitung</button>
+          <button class="button secondary" id="wordExportButton">Microsoft Word (.docx)</button>
+          <button class="button primary" id="systemPrintButton">PDF speichern (.pdf)</button>
+        </div>
+      </div>
+      <div class="export-result" id="exportResult" role="status" aria-live="polite" hidden></div>
+      <div class="preview-scroll"><div class="preview-review" id="previewReview"></div><article class="preview-paper" id="previewContent"></article></div>
+    </div>
+
+    <div class="settings-overlay evidence-gallery-overlay" id="evidenceGalleryOverlay" hidden>
+      <section class="settings-dialog evidence-gallery-dialog" role="dialog" aria-modal="true" aria-labelledby="evidenceGalleryTitle">
+        <header class="settings-dialog-header">
+          <div><span class="eyebrow" id="evidenceGalleryCase">Vorgang</span><h2 id="evidenceGalleryTitle">Beleggalerie</h2></div>
+          <button class="icon-button" id="closeEvidenceGalleryButton" type="button" aria-label="Beleggalerie schließen">×</button>
+        </header>
+        <div class="evidence-gallery-tools">
+          <label class="field">Suche<input id="evidenceGallerySearch" type="search" placeholder="Dateiname, Karte oder Quelle"></label>
+          <label class="field">Dateityp<select id="evidenceGalleryType"></select></label>
+          <span class="evidence-gallery-count" id="evidenceGalleryCount" role="status" aria-live="polite"></span>
+        </div>
+        <div class="evidence-gallery-body">
+          <ul class="evidence-gallery-grid" id="evidenceGalleryList" aria-label="Belege"></ul>
+          <aside class="evidence-gallery-detail" id="evidenceGalleryDetail" aria-label="Details zum Beleg"></aside>
+        </div>
+      </section>
+    </div>
+
+    <div class="media-preview-overlay" id="mediaPreviewOverlay" hidden>
+      <section class="media-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="mediaPreviewTitle">
+        <header><div><span class="eyebrow">Dateivorschau</span><h2 id="mediaPreviewTitle">Anlage</h2></div><div class="media-preview-actions"><div id="mediaAttachmentZoom" class="attachment-zoom" role="group" aria-label="Vorschau-Zoom" hidden></div><button class="button secondary small" type="button" id="saveMediaOriginalButton">Original speichern</button><button class="icon-button" id="closeMediaPreviewButton" aria-label="Vorschau schließen">×</button></div></header>
+        <div class="media-preview-content" id="mediaPreviewContent"></div>
+      </section>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="vendor/docx.iife.js"></script>
+    <script src="vendor/mammoth.browser.min.js"></script>
+    <script src="vendor/html2pdf.bundle.min.js"></script>
+    <script src="vendor/jspdf.umd.min.js"></script>
+    <script src="report-pdf.js?v=291"></script>
+    <script src="profile-store.js?v=291"></script>
+    <script src="report-text.js?v=291"></script>
+    <script src="report-review.js?v=291"></script>
+    <script src="investigation-report.js?v=291"></script>
+    <script src="canvas-viewport.js?v=291"></script>
+    <script src="local-llm-provider.js?v=291"></script>
+    <script src="report-workspace.js?v=291"></script>
+    <script src="canvas-organization.js?v=291"></script>
+    <script src="canvas-export.js?v=291"></script>
+    <script src="attachment-text.js?v=291"></script>
+    <script src="note-editor.js?v=291"></script>
+    <script src="app-settings.js?v=291"></script>
+    <script src="app-documentation.js?v=291"></script>
+    <script src="app-investigation-spreadsheet.js?v=291"></script>
+    <script src="app-investigation-evidence.js?v=291"></script>
+    <script src="app-canvas.js?v=291"></script>
+    <script src="app-overview.js?v=291"></script>
+    <script src="app-report-workspace.js?v=291"></script>
+    <script src="app-inspector.js?v=291"></script>
+    <script src="app-storage.js?v=291"></script>
+    <script src="app-report-export.js?v=291"></script>
+    <script src="app-workspaces.js?v=291"></script>
+    <script src="app-workspace-desk.js?v=291"></script>
+    <script src="app-evidence-gallery.js?v=291"></script>
+    <script src="app-case-search.js?v=291"></script>
+    <script src="app.js?v=291"></script>
+  </body>
+</html>

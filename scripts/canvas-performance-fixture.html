@@ -1,0 +1,191 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later · Copyright (C) 2026 Ernst Schollenberger · This file is part of TraceLine by Scholle. -->
+<html lang="de">
+  <head><meta charset="utf-8" /><title>Canvas Performance Fixture</title></head>
+  <body>
+    <pre id="result">Prüfung läuft …</pre>
+    <iframe id="app" src="../index.html" title="Isolierte Canvas-Testinstanz" style="position:fixed;left:-200vw;top:0;width:1280px;height:800px;border:0"></iframe>
+    <script>
+      const counts = [20, 50, 100, 200];
+      const result = document.querySelector("#result");
+      const frame = document.querySelector("#app");
+
+      function syntheticModule(index) {
+        const type = index % 15 === 0 ? "document" : index % 10 === 0 ? "evidence" : "instagram";
+        const previousId = index ? `perf-${index - 1}` : "case-information-root";
+        return {
+          id: `perf-${index}`,
+          type,
+          values: {
+            title: type === "document" ? `Prüfdokument ${index}` : type === "evidence" ? `Beleg ${index}` : "",
+            username: type === "instagram" ? `synthetic_${index}` : "",
+            derivedFromId: previousId,
+            relationType: "derived",
+            relationBasis: ["username"],
+            attributionStatus: "probable",
+            includeInReport: true,
+            includeAccessed: false,
+            narrativeStyle: "standard",
+          },
+          narrative: "",
+          autoText: true,
+          images: index % 10 === 0 ? [{ id: `image-${index}`, name: `synthetic-${index}.png`, type: "image/png", dataUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" }] : [],
+          attachments: index % 15 === 0 ? [{ id: `file-${index}`, name: `synthetic-${index}.${index % 30 === 0 ? "pdf" : "html"}`, type: index % 30 === 0 ? "application/pdf" : "text/html", size: 128, storageRef: `perf/${index}` }] : [],
+        };
+      }
+
+      function positionsFor(count) {
+        const positions = { "case-information-root": { x: 0, y: 0 } };
+        for (let index = 0; index < count; index += 1) positions[`perf-${index}`] = { x: 300 + (index % 10) * 310, y: -1200 + Math.floor(index / 10) * 250 };
+        return positions;
+      }
+
+      frame.addEventListener("load", async () => {
+        const target = frame.contentWindow;
+        while (target.document.body.inert) await new Promise(resolve => setTimeout(resolve, 10));
+        // Synthetic interaction checks must never add their cases to the real store.
+        target.eval("scheduleSave = () => {}; persistCaseStore = async () => {};");
+        const measurements = [];
+        for (const count of counts) {
+          const candidate = {
+            id: `performance-${count}`,
+            version: 6,
+            report: { intro: { text: "", provider: "manual" }, conclusion: { text: "", provider: "manual" }, transitions: [] },
+            case: { caseNumber: `PERF-${count}`, subject: "Vollständig künstlicher Performancefall", providedInfo: "Künstliche Testdaten" },
+            modules: Array.from({ length: count }, (_, index) => syntheticModule(index)),
+            canvas: { positions: positionsFor(count), connections: [], coordinateVersion: 2, textScale: 1, rootColor: "#846b2f" },
+          };
+          const started = performance.now();
+          target.eval(`project = normalizeProject(${JSON.stringify(candidate)}); workView = "canvas"; showWorkarea();`);
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const firstRenderMs = performance.now() - started;
+          const edgeStarted = performance.now();
+          for (let iteration = 0; iteration < 10; iteration += 1) target.eval("renderCanvasEdges()");
+          const edgeAverageMs = (performance.now() - edgeStarted) / 10;
+          const transformStarted = performance.now();
+          for (let iteration = 0; iteration < 200; iteration += 1) target.eval("updateCanvasTransform()");
+          const transformAverageMs = (performance.now() - transformStarted) / 200;
+          const overflowingNodes = [...target.document.querySelectorAll(".graph-node:not(.case-root)")].filter((node) => {
+            const body = node.querySelector(".graph-node-body");
+            if (!body) return false;
+            return body.scrollHeight > body.clientHeight + 1 || body.getBoundingClientRect().bottom > node.getBoundingClientRect().bottom + 1;
+          }).length;
+          measurements.push({
+            nodes: target.document.querySelectorAll("[data-graph-node]").length - 1,
+            edges: target.document.querySelectorAll(".graph-edge-group").length,
+            firstRenderMs: Number(firstRenderMs.toFixed(2)),
+            edgeAverageMs: Number(edgeAverageMs.toFixed(2)),
+            transformAverageMs: Number(transformAverageMs.toFixed(3)),
+            overflowingNodes,
+          });
+        }
+        const viewport = target.document.querySelector("#graphViewport");
+        target.eval("canvasZoom = 1; updateCanvasTransform(); goToCanvasOrigin()");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const focus = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
+        const logicalPoint = () => target.eval("captureCanvasView()");
+        const beforeZoom = logicalPoint();
+        const rect = viewport.getBoundingClientRect();
+        const wheelAtFocus = (deltaY, ctrlKey) => viewport.dispatchEvent(new target.WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey, clientX: rect.left + focus.x, clientY: rect.top + focus.y, deltaY }));
+        for (let index = 0; index < 8; index += 1) wheelAtFocus(-35, true);
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        for (let index = 0; index < 8; index += 1) wheelAtFocus(35, true);
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        const afterZoom = logicalPoint();
+        const panBefore = { left: viewport.scrollLeft, top: viewport.scrollTop };
+        viewport.dispatchEvent(new target.WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: rect.left + focus.x, clientY: rect.top + focus.y, deltaX: 180, deltaY: 120 }));
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        const gestureLifecycle = {
+          driftX: Number((afterZoom.centerX - beforeZoom.centerX).toFixed(8)),
+          driftY: Number((afterZoom.centerY - beforeZoom.centerY).toFixed(8)),
+          immediatePanX: viewport.scrollLeft - panBefore.left,
+          immediatePanY: viewport.scrollTop - panBefore.top,
+        };
+        target.eval(`(() => {
+          project = normalizeProject({ id: "ux-fixture", version: 2, case: { caseNumber: "UX" }, modules: [], canvas: {} });
+          workView = "canvas";
+          showWorkarea();
+          addModule("tiktok");
+          clearTimeout(saveTimer);
+          saveTimer = 0;
+        })()`);
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const entityCreation = JSON.parse(target.eval(`JSON.stringify({
+          newEntitySelected: selectedModuleId === project.modules.at(-1)?.id,
+          detailPanelOpen: document.body.classList.contains("inspector-panel-open"),
+          firstFieldFocused: document.activeElement?.matches?.("input:not([type='checkbox']):not([type='hidden']), textarea, select") === true,
+        })`));
+        const uxChecks = JSON.parse(target.eval(`(() => {
+          const tiktok = project.modules.at(-1);
+          const tiktokFields = moduleTypes.tiktok.fields.map((field) => field.key);
+          tiktok.values.profileId = "TT-123";
+          tiktok.values.canvasWidth = 10;
+          tiktok.values.canvasHeight = 10;
+          tiktok.values.internalNotes = "Nicht im Bericht ausgeben";
+          tiktok.images = [{ id: "ux-image", name: "synthetic.png", type: "image/png", dataUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" }];
+          tiktok.values.researchObjectRole = "researchObject";
+          tiktok.narrative = generateNarrative(tiktok) + " Sachlich geprüfte Feststellung.";
+          tiktok.autoText = false;
+          addModule("dataBreach");
+          clearTimeout(saveTimer);
+          saveTimer = 0;
+          const breach = project.modules.at(-1);
+          breach.values.title = "Bekanntes Datenleck";
+          breach.values.service = "Beispieldienst";
+          breach.values.email = "synthetic@example.invalid";
+          breach.values.internalNotes = "Interner Hinweis";
+          breach.narrative = generateNarrative(breach);
+          addModule("custom");
+          clearTimeout(saveTimer);
+          saveTimer = 0;
+          const custom = project.modules.at(-1);
+          custom.values.customColor = "#336699";
+          custom.values.canvasColor = "#336699";
+          selectedModuleId = custom.id;
+          renderInspector();
+          const customColorValue = document.querySelector('[data-field="customColor"]')?.value;
+          createCanvasNote({ x: 0, y: 420 });
+          clearTimeout(saveTimer);
+          saveTimer = 0;
+          const note = project.modules.at(-1);
+          note.values.text = Array.from({ length: 18 }, () => "Lange künstliche Notiz").join(" ");
+          renderCanvas();
+          const editor = document.querySelector('[data-graph-note="' + note.id + '"]');
+          autosizeCanvasNote(editor);
+          const noteNode = editor.closest('[data-graph-node]');
+          const tiktokNode = document.querySelector('[data-graph-node="' + tiktok.id + '"]');
+          const tiktokBody = tiktokNode.querySelector('.graph-node-body');
+          const tiktokMinimums = canvasNodeMinimums(tiktok);
+          editor.focus();
+          const beforeTextDelete = project.modules.length;
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+          const image = document.querySelector('.graph-entity-image img');
+          const beforeImageDrag = project.modules.length;
+          image?.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true }));
+          return JSON.stringify({
+            socialHasProfileId: tiktokFields.includes("profileId"),
+            socialHasInternalNotes: tiktokFields.includes("internalNotes"),
+            manualNarrativeIncluded: tiktok.narrative.includes("Sachlich geprüfte Feststellung"),
+            internalNoteExcluded: !tiktok.narrative.includes("Nicht im Bericht ausgeben"),
+            researchObjectRole: tiktok.values.researchObjectRole,
+            dataBreachNarrativeUsesFacts: breach.narrative.includes("Bekanntes Datenleck") && breach.narrative.includes("Beispieldienst"),
+            dataBreachOmitsInternalNotes: !breach.narrative.includes("Interner Hinweis"),
+            customColorValue,
+            noteHeight: noteNode.offsetHeight,
+            noteEditorHeight: editor.offsetHeight,
+            noteHasInternalScrollbar: editor.scrollHeight > editor.clientHeight + 1,
+            undersizedEntityClamped: tiktokNode.offsetWidth >= tiktokMinimums.width && tiktokNode.offsetHeight >= tiktokMinimums.height,
+            undersizedEntityContentFits: tiktokBody.scrollHeight <= tiktokBody.clientHeight + 1 && tiktokBody.getBoundingClientRect().bottom <= tiktokNode.getBoundingClientRect().bottom + 1,
+            noteRemainsAfterTextDelete: project.modules.length === beforeTextDelete,
+            imageNativeDragDisabled: image?.draggable === false && project.modules.length === beforeImageDrag,
+            migratedRootColor: normalizeProject({ version: 2 }).canvas.rootColor,
+          });
+        })()`));
+        Object.assign(uxChecks, entityCreation);
+        result.textContent = JSON.stringify({ userAgent: navigator.userAgent, measurements, gestureLifecycle, uxChecks }, null, 2);
+        document.title = "Canvas Performance Fixture – fertig";
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,66 @@
+# Node / lokale Werkzeuge
+node_modules/
+dist/
+.cache/
+.parcel-cache/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Lokale Umgebungswerte und Secrets
+.env
+.env.*
+!.env.example
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+src-tauri/resources/llama/macos-universal/
+src-tauri/resources/llama/windows-x64/
+src-tauri/resources/llama/linux-x64/
+.runtime-cache/
+*.gguf
+
+# Temporäre QA-, Vorschau- und Recherchedateien
+tmp/
+
+# Erzeugte Desktop-Bundles und Installer
+release/
+installers/
+*.app/
+*.dmg
+*.exe
+*.msi
+*.AppImage
+*.deb
+*.pdb
+
+# Lokal erzeugte Berichte und Office-Exporte
+*.pdf
+*.doc
+*.docx
+*.xlsx
+*.pptx
+*.pages
+!scripts/e2e/fixtures/qa.pdf
+!scripts/e2e/fixtures/qa.xlsx
+!scripts/e2e/fixtures/zahlungsabgleich.xlsx
+*.zip
+*.log
+*.sqlite*
+*.db
+profiles.json
+project.json
+__pycache__/
+*.pyc
+
+# Betriebssystem
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Isolated synthetic browser acceptance artifacts
+test-results/
+playwright-report/

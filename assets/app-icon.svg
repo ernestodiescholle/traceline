@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14B8A6"/><stop offset="0.55" stop-color="#0E7490"/><stop offset="1" stop-color="#0B2E4A"/></linearGradient><linearGradient id="glow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".2"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <rect width="1024" height="560" rx="232" fill="url(#glow)"/>
+  <!-- TraceLine: findings connected step by step, rising to the result. -->
+  <path d="M250 742 C 380 742 392 522 512 522 S 646 300 778 286" fill="none" stroke="#FFFFFF" stroke-width="76" stroke-linecap="round"/>
+  <circle cx="250" cy="742" r="88" fill="#FFFFFF"/>
+  <circle cx="512" cy="522" r="76" fill="#FFFFFF"/>
+  <circle cx="512" cy="522" r="32" fill="#0E7490"/>
+  <circle cx="778" cy="286" r="104" fill="#FDBA4D" stroke="#FFFFFF" stroke-width="34"/>
+</svg>

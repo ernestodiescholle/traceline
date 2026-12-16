@@ -1,0 +1,34 @@
+[package]
+name = "platform-documents"
+description = "Operating-system PDF text and OCR"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+authors = ["Ernst Schollenberger (Scholle)"]
+publish = false
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.4"
+objc2-app-kit = "0.3.2"
+objc2-foundation = "0.3.2"
+objc2-pdf-kit = "0.3.2"
+objc2-vision = "0.3.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Data_Pdf",
+    "Foundation",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage",
+    "Storage_Streams",
+    "Win32_System_WinRT",
+] }
+
+[dev-dependencies]
+tempfile = "3.23"
+
+# Calling the Objective-C and WinRT system frameworks needs `unsafe`; it stays inside this crate.
+[lints.rust]
+unsafe_code = "deny"

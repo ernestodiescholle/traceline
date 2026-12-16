@@ -1,0 +1,169 @@
+{
+  "id": "1b342b01-7938-45f7-8a51-3c8ce497ad73",
+  "version": 6,
+  "updatedAt": "2026-11-17T16:00:23.029Z",
+  "createdAt": "2026-11-17T16:00:22.951Z",
+  "archived": false,
+  "case": {
+    "caseNumber": "LEGACY-v158",
+    "subject": "Synthetischer Altfall v158",
+    "caseOfficer": "QA",
+    "department": "Organisation QA",
+    "author": "",
+    "extension": "",
+    "organization": "",
+    "authority": "",
+    "directorate": "",
+    "organizationalUnit": "",
+    "organizationExtra": "",
+    "date": "2026-11-17",
+    "providedInfo": "",
+    "standardAssignment": "Mithilfe einer Open Source- / Social Media Recherche sollten mehr Informationen über die Person gesammelt werden.",
+    "assignmentSupplement": "",
+    "logo": null,
+    "reportProfileId": ""
+  },
+  "onboarding": false,
+  "modules": [
+    {
+      "id": "35ec563b-00f6-4fd3-968a-d6c845e6d539",
+      "type": "instagram",
+      "values": {
+        "attributionStatus": "probable",
+        "relationBasis": [],
+        "includeAccessed": false,
+        "includeInReport": true,
+        "internalNotes": "Interne Notiz Altfall",
+        "narrativeStyle": "standard",
+        "narrativeVariant": 0,
+        "localLlmInstruction": "",
+        "profileId": "",
+        "username": "synthetisch.alt"
+      },
+      "narrative": "Auf Instagram konnte ein Profil festgestellt werden. Die übereinstimmenden Angaben sprechen mit hoher Wahrscheinlichkeit für eine Zuordnung zur recherchierten Person.",
+      "autoText": true,
+      "images": [],
+      "attachments": []
+    },
+    {
+      "id": "34192161-ccfa-48fa-a9b9-c7c84ff60058",
+      "type": "evidence",
+      "values": {
+        "title": "profilbild",
+        "description": "Als Rechercheunterlage im Fall-Canvas abgelegt",
+        "source": "Lokal abgelegte Datei",
+        "attributionStatus": "probable",
+        "includeAccessed": false,
+        "includeInReport": false,
+        "internalNotes": "",
+        "researchObjectRole": "researchObject",
+        "needsClassification": true,
+        "relationBasis": [
+          "other"
+        ],
+        "canvasWidth": 290,
+        "derivedFromId": "35ec563b-00f6-4fd3-968a-d6c845e6d539",
+        "relationType": "evidencedBy",
+        "customRelationBasis": []
+      },
+      "narrative": "Das Recherchebild „profilbild“ wurde in die Dokumentation aufgenommen. Als Rechercheunterlage im Fall-Canvas abgelegt.",
+      "autoText": true,
+      "images": [
+        {
+          "id": "b8127463-9b41-4aa0-bbe6-64446a93a5eb",
+          "name": "profilbild.png",
+          "caption": "",
+          "addedAt": "2026-11-17T16:00:22.978Z",
+          "type": "image/png",
+          "size": 190,
+          "lastModified": 1794931222971,
+          "sha256": "1a4574e4958f2a0eaeb26906049c4731dfb82952e85d54e79d6b15f7d10f6de8",
+          "storageRef": {
+            "kind": "indexeddb",
+            "key": "1b342b01-7938-45f7-8a51-3c8ce497ad73/b8127463-9b41-4aa0-bbe6-64446a93a5eb"
+          },
+          "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAYAAABU1PscAAAAc0lEQVR4AeyS0QkAIRTDDle6ndzJaXWGEooIEfx7rbzE8c+1X77je/y4wG2BGtAAJOAXggBxXAMYISzQAASI4xrACGGBBiBAHNcARggLNAAB4nhgAL9VKXCBCtagVAMBrMqoBipYg1INBLAqoxqoYA1KDwAAAP//ZzcTewAAAAZJREFUAwCIC2lxAeeLHwAAAABJRU5ErkJggg==",
+          "missing": false
+        }
+      ],
+      "attachments": []
+    },
+    {
+      "id": "d6ba99d5-c96b-4330-b898-27e2e3376469",
+      "type": "document",
+      "values": {
+        "title": "beleg",
+        "description": "Dokumentdatei im Recherche-Canvas",
+        "source": "Lokal abgelegte Datei",
+        "attributionStatus": "probable",
+        "includeAccessed": false,
+        "includeInReport": false,
+        "internalNotes": "",
+        "researchObjectRole": "evidence",
+        "needsClassification": false,
+        "relationBasis": [],
+        "canvasWidth": 290
+      },
+      "narrative": "Das Dokument „beleg“ wurde ausgewertet.",
+      "autoText": true,
+      "images": [],
+      "attachments": [
+        {
+          "id": "20af140d-8a62-4428-9634-b52e5ae0aa78",
+          "name": "beleg.txt",
+          "textPreview": "Synthetischer Beleg v158",
+          "previewKind": "text",
+          "addedAt": "2026-11-17T16:00:22.979Z",
+          "type": "text/plain",
+          "size": 24,
+          "lastModified": 1794931222971,
+          "sha256": "6a119769c5248beeda06c50b72daef329463ddb78f8bb05255a7d0a3d5c1cfc2",
+          "storageRef": {
+            "kind": "indexeddb",
+            "key": "1b342b01-7938-45f7-8a51-3c8ce497ad73/20af140d-8a62-4428-9634-b52e5ae0aa78"
+          },
+          "dataUrl": "data:text/plain;base64,U3ludGhldGlzY2hlciBCZWxlZyB2MTU4",
+          "missing": false
+        }
+      ]
+    }
+  ],
+  "report": {
+    "intro": {
+      "text": "",
+      "provider": "manual"
+    },
+    "conclusion": {
+      "text": "",
+      "provider": "manual"
+    },
+    "includeEvidenceAppendix": true,
+    "includeConfidenceScores": true,
+    "transitions": []
+  },
+  "canvas": {
+    "positions": {
+      "35ec563b-00f6-4fd3-968a-d6c845e6d539": {
+        "x": 300,
+        "y": 0
+      },
+      "case-information-root": {
+        "x": -135,
+        "y": -58
+      },
+      "34192161-ccfa-48fa-a9b9-c7c84ff60058": {
+        "x": -5500,
+        "y": -3700
+      },
+      "d6ba99d5-c96b-4330-b898-27e2e3376469": {
+        "x": -5466,
+        "y": -3662
+      }
+    },
+    "connections": [],
+    "groups": [],
+    "coordinateVersion": 2,
+    "textScale": 1,
+    "rootColor": "#846b2f"
+  }
+}
