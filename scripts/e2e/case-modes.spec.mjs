@@ -578,7 +578,7 @@ test('settings show the optional documentation model and pass its slot when choo
       window.qaCalls.push([command, args?.slot ?? null]);
       const documentationModel = window.qaCalls.some(([name, slot]) => name === 'local_llm_set_model' && slot === 'documentation')
         ? { path: '/synthetic/gemma-4-26b.gguf', fileName: 'gemma-4-26b.gguf', size: 17000000000, status: 'available' } : null;
-      if (command === 'local_llm_status' || command === 'local_llm_set_model') return JSON.stringify({ runtimeAvailable: true, status: 'available', model: { path: '/synthetic/gemma-3-12b.gguf', fileName: 'gemma-3-12b.gguf', size: 7300000000 }, documentationModel });
+      if (command === 'local_llm_status' || command === 'local_llm_set_model') return JSON.stringify({ runtimeAvailable: true, status: 'available', model: { path: '/synthetic/gemma-4-12b.gguf', fileName: 'gemma-4-12b.gguf', size: 7300000000 }, documentationModel });
       if (command === 'load_case_projects') return [];
       if (command === 'desktop_storage_generation') return '';
       return null;
@@ -592,7 +592,7 @@ test('settings show the optional documentation model and pass its slot when choo
   await expect(page.locator('#documentationModelName')).toContainText('gemma-4-26b.gguf');
   await expect(page.locator('#removeDocumentationModelButton')).toBeEnabled();
   expect(await page.evaluate(() => window.qaCalls.filter(([name]) => name === 'local_llm_set_model'))).toEqual([['local_llm_set_model', 'documentation']]);
-  await expect(page.locator('#localModelName')).toHaveText('gemma-3-12b.gguf');
+  await expect(page.locator('#localModelName')).toHaveText('gemma-4-12b.gguf');
 });
 
 test('an empty documentation case opens on a start point; the mode chip stays in its column', async ({ page }) => {

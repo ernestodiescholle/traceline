@@ -16,7 +16,7 @@ function renderLocalLlmSettings() {
   elements.localModelStatusBadge.classList.toggle("ready", ["available", "ready"].includes(status));
   elements.localModelStatusBadge.classList.toggle("error", ["notFound", "incompatible", "error"].includes(status));
   elements.localModelName.textContent = model?.modelName || model?.fileName || "Kein Modell eingerichtet";
-  elements.localModelFile.textContent = model ? `${model.fileName} · ${formatFileSize(model.size)}` : "Empfohlen: Gemma 3 12B GGUF – Q4_K_M";
+  elements.localModelFile.textContent = model ? `${model.fileName} · ${formatFileSize(model.size)}` : "Empfohlen: Gemma 4 12B GGUF – Q4_K_M";
   elements.localModelPath.textContent = model?.path || "";
   const usable = Boolean(model && ["available", "ready"].includes(status) && textGenerationSettings.runtimeAvailable);
   elements.testLocalModelButton.disabled = !usable;

@@ -49,7 +49,7 @@ Solche Warnungen erscheinen, weil die Pakete nicht mit einem kostenpflichtigen E
 | 📄 **PDF und Word** | Vor dem Export prüft TraceLine gezielt, ob Quellen fehlen, eine Herleitung unklar ist oder Belegdateien noch keine Prüfsumme haben. |
 | 🗂️ **Dokumentation** | Ein zweiter Modus für chronologische Abläufe mit Checklisten und Vorlagen. |
 | 🔁 **Weitergabe und Sicherung** | Einzelne Vorgänge als ZIP weitergeben, Vollsicherungen übernehmen – mit Vergleich vor dem Import. |
-| 🤖 **Optionale lokale KI** | Formulierungshilfe mit einem selbst gewählten Sprachmodell, das komplett auf deinem Rechner läuft. Ohne Modell funktioniert alles genauso. |
+| 🤖 **Optionale lokale KI** | Formulierungshilfe mit einem selbst gewählten Sprachmodell, das komplett auf deinem Rechner läuft, zum Beispiel Gemma 4 12B ([Download und Einrichtung](docs/LOKALE-KI.md)). Ohne Modell funktioniert alles genauso. |
 
 **Lokal statt Cloud.** Kein Konto, keine Telemetrie, keine Übertragung an Dritte. Die App funktioniert offline. Deine Daten liegen in einem Ordner auf deinem Rechner. [Wo liegen meine Daten?](docs/DATENSCHUTZ.md)
 
