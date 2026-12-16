@@ -22,8 +22,7 @@ So bleibt jedes Ergebnis nachvollziehbar: Im Berichtseditor springst du von eine
 
 ## Video
 
-<!-- Nach dem Anlegen des Repositorys das Vorstellungsvideo (MP4, unter 10 MB) im GitHub-Editor in diese Zeile ziehen.
-     GitHub ersetzt es durch einen Player. Danach diesen Kommentar und das Vorschaubild darunter entfernen. -->
+https://github.com/user-attachments/assets/4aa4a428-e73a-44fa-8937-16c097b301ba
 
 [![Vorstellungsvideo von TraceLine by Scholle als MP4 ansehen](docs/media/trailer-vorschau.png)](https://github.com/ernestodiescholle/traceline/releases/latest/download/TraceLine-by-Scholle_0.23.0_Vorstellung.mp4)
 
