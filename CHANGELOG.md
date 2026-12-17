@@ -1,6 +1,6 @@
 # Änderungen
 
-## 0.24.0 · in Vorbereitung
+## 0.24.0 · 17.12.2026
 
 - Der Bericht lässt sich jetzt direkt im Dokument nachbearbeiten (**Bericht → Dokument bearbeiten**): Texte anpassen, eigene Absätze und Kapitel einfügen. Der Canvas bleibt davon unberührt.
 - Die zugeklappte Exportprüfung verdeckt beim Scrollen nicht mehr den Bericht.

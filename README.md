@@ -27,15 +27,15 @@ https://github.com/user-attachments/assets/4aa4a428-e73a-44fa-8937-16c097b301ba
 
 ## Herunterladen
 
-**Version 0.23.0** · Oberfläche auf Deutsch · [Änderungen](CHANGELOG.md)
+**Version 0.24.0** · Oberfläche auf Deutsch · [Änderungen](CHANGELOG.md)
 
-[![TraceLine für macOS herunterladen](https://img.shields.io/badge/macOS_12+-DMG_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/latest/download/TraceLine-by-Scholle_0.23.0_universal.dmg)
-[![TraceLine für Windows herunterladen](https://img.shields.io/badge/Windows_x64-Setup_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/latest/download/TraceLine-by-Scholle_0.23.0_x64-setup.exe)
+[![TraceLine für macOS herunterladen](https://img.shields.io/badge/macOS_12+-DMG_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/latest/download/TraceLine-by-Scholle_0.24.0_universal.dmg)
+[![TraceLine für Windows herunterladen](https://img.shields.io/badge/Windows_x64-Setup_0.23.0_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/download/0.23.0/TraceLine-by-Scholle_0.23.0_x64-setup.exe)
 
 - **macOS** (Apple Silicon und Intel): DMG öffnen und TraceLine in den Ordner „Programme“ ziehen. Meldet macOS beim ersten Start, dass die App nicht überprüft werden konnte, öffne **Systemeinstellungen → Datenschutz & Sicherheit** und wähle **Trotzdem öffnen**.
-- **Windows** (x64): Setup starten. Warnt SmartScreen, wähle **Weitere Informationen → Trotzdem ausführen**.
+- **Windows** (x64): Setup starten. Warnt SmartScreen, wähle **Weitere Informationen → Trotzdem ausführen**. Für Windows steht derzeit noch Version 0.23.0 bereit, das Setup für 0.24.0 folgt.
 
-Solche Warnungen erscheinen, weil die Pakete nicht mit einem kostenpflichtigen Entwicklerzertifikat signiert sind. Vergleiche deshalb vor dem Öffnen die SHA-256-Prüfsumme mit der Datei `SHA256SUMS.txt` aus den [Release-Notizen](https://github.com/ernestodiescholle/traceline/releases/latest). Dort steht auch der Quellstand der Pakete. Kein Paket enthält ein Sprachmodell.
+Solche Warnungen erscheinen, weil die Pakete nicht mit einem kostenpflichtigen Entwicklerzertifikat signiert sind. Vergleiche deshalb vor dem Öffnen die SHA-256-Prüfsumme mit der Datei `SHA256SUMS.txt` aus den [Release-Notizen](https://github.com/ernestodiescholle/traceline/releases) der jeweiligen Version. Dort steht auch der Quellstand der Pakete. Kein Paket enthält ein Sprachmodell.
 
 ## Was TraceLine kann
 
