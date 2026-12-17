@@ -6,8 +6,8 @@ import JSZip from 'jszip';
 import { test, expect } from './workspace-test-fixture.mjs';
 import { openSyntheticOsint } from './synthetic-osint-fixture.mjs';
 
-async function openEditor(page) {
-  await openSyntheticOsint(page, data => { data.case.authority = 'QA Unit'; });
+async function openEditor(page, transform = () => {}) {
+  await openSyntheticOsint(page, data => { data.case.authority = 'QA Unit'; transform(data); });
   await page.locator('[data-work-view="report"]').click();
   await page.locator('[data-module-id="syn-offer"] [data-focus-report-context]').click();
   await page.locator('[data-open-report-preview]').click();
@@ -49,22 +49,21 @@ test('document edits share the case, survive reload and reach Word', async ({pag
   for (const text of ['QA Studio','QA Bericht','QA manuell','QA Zusatz','Eigener Text']) await expect(paper).toContainText(text);
 });
 
-test('image size, caption and inclusion are independent of evidence storage', async ({page}) => {
-  await openEditor(page);
-  const images = page.locator('#previewContent .document-current figure');
-  const count = await images.count();
-  await page.locator('#documentActions').getByText('Bild',{exact:true}).click();
-  const dialog = page.locator('dialog[open]');
-  await dialog.locator('input[type=file]').setInputFiles('assets/qa.png');
-  await dialog.getByText('Speichern').click();
-  await expect(images).toHaveCount(count + 1);
-  const image = images.last();
-  await image.locator('figcaption span').fill('QA Bild');
-  await image.getByText('Mittel').click();
-  await expect(image.locator('img')).toHaveAttribute('style', /65%/);
-  await image.getByText('Aus Bericht nehmen').click();
-  await expect(images).toHaveCount(count);
-  expect(await page.evaluate(() => window.eval('project.modules.find(m=>m.id==="syn-offer").images.at(-1).caption'))).toBe('QA Bild');
+test('the document edits image captions only; images stay with their card', async ({page}) => {
+  const dataUrl = `data:image/png;base64,${(await readFile('assets/qa.png')).toString('base64')}`;
+  await openEditor(page, data => {
+    data.modules.find(m => m.id === 'syn-offer').images.push({ id: 'qa-doc-image', name: 'qa.png', caption: '', dataUrl, type: 'image/png', size: 10223, sha256: '' });
+  });
+  const stored = () => page.evaluate(() => window.eval('JSON.stringify(project.modules.find(m => m.id === "syn-offer").images.map(i => [i.id, i.includeInReport ?? null, i.reportWidth ?? null]))'));
+  const before = await stored();
+  await expect(page.locator('#documentActions').getByText('Bild', {exact: true})).toHaveCount(0);
+  const figure = page.locator('#previewContent .document-current figure').last();
+  await expect(figure).toBeVisible();
+  await figure.hover();
+  await expect(figure.getByRole('button')).toHaveCount(0);
+  await figure.locator('figcaption span').fill('QA Bild');
+  expect(await page.evaluate(() => window.eval('project.modules.find(m => m.id === "syn-offer").images.find(i => i.id === "qa-doc-image").caption'))).toBe('QA Bild');
+  expect(await stored()).toBe(before);
 });
 
 test('chapter order, context details, header dialog and edited vector PDF', async ({page}) => {
@@ -112,23 +111,16 @@ test('chapter order, context details, header dialog and edited vector PDF', asyn
   await expect(page.locator('#previewOverlay')).toBeHidden();
 });
 
-test('gallery links a document-only image to its paragraph without creating a canvas card', async ({page}) => {
+test('a document paragraph never appears as a card on the Canvas', async ({page}) => {
   await openEditor(page);
-  const tools = page.locator('#documentActions');
-  await tools.getByText('Einfügen').click();
+  await page.locator('#documentActions').getByText('Einfügen').click();
   const dialog = page.locator('dialog[open]');
-  await dialog.locator('[name=text]').fill('QA Galerie');
+  await dialog.locator('[name=text]').fill('QA nur im Dokument');
   await dialog.getByText('Speichern').click();
-  await tools.getByText('Bild',{exact:true}).click();
-  await dialog.locator('input[type=file]').setInputFiles('assets/qa.png');
-  await dialog.getByText('Speichern').click();
-  await expect(page.locator('#previewContent .document-current figure')).toHaveCount(1);
+  await expect(page.locator('#previewContent .document-current')).toContainText('QA nur im Dokument');
   await page.locator('#closePreviewButton').click();
   await page.locator('[data-work-view="canvas"]').click();
-  await expect(page.locator('#graphNodes')).not.toContainText('QA Galerie');
-  await page.getByRole('button', {name:'Beleggalerie öffnen'}).click();
-  await page.locator('[data-evidence-card]').filter({hasText:'Zum Absatz'}).click();
-  await expect(page.locator('#reportCanvas .report-context-selected')).toContainText('QA Galerie');
+  await expect(page.locator('#graphNodes')).not.toContainText('QA nur im Dokument');
 });
 
 test('document paragraphs never become derivation sources, canvas export cards or person finds', async ({page}) => {

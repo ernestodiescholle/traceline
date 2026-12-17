@@ -172,48 +172,8 @@ const DocumentEditor = (() => {
     });
   }
 
-  function chooseImage() {
-    const current = session;
-    const modules = reportIncludedModules();
-    if (!modules.length) return showToast('Bitte zuerst einen Absatz einfügen.');
-    const choices = modules.flatMap(m => m.images.map(image => ({ m, image })));
-    const label = m => escapeHtml(usedReportHeading(m) || reportModuleText(m).slice(0, 60) || 'Freier Absatz');
-    const dialog = smallCanvasDialog('Bild einfügen', `
-      <label class="field">Belege im Bericht<select name="existing">
-        <option value="">Neues Bild vom Rechner</option>
-        ${choices.map(({ m, image }, i) => `<option value="${i}">${escapeHtml(image.name)} · ${label(m)}</option>`).join('')}
-      </select></label>
-      <div class="form-stack" data-upload>
-        <label class="field">Bild auswählen<input type="file" name="image" accept="image/png,image/jpeg"></label>
-        <label class="field">Zu diesem Absatz hinzufügen<select name="module">
-          ${modules.map((m, i) => `<option value="${i}" ${m.id === session.id ? 'selected' : ''}>${label(m)}</option>`).join('')}
-        </select></label>
-      </div>
-      <p class="hint">Bilder bleiben in der Beleggalerie. Vorhandene Bilder erscheinen bei ihrem ursprünglichen Absatz.</p>
-      <span role="alert"></span>`, form => {
-      if (!active() || current !== session) return;
-      const choice = choices[form.get('existing')];
-      if (choice) {
-        choice.image.includeInReport = true;
-        save();
-        refresh(choice.m.id);
-        return;
-      }
-      const file = form.get('image'), m = modules[form.get('module')];
-      if (!file?.size || !['image/png', 'image/jpeg'].includes(file.type)) {
-        dialog.querySelector('[role=alert]').textContent = 'Bitte ein PNG- oder JPEG-Bild auswählen.';
-        return false;
-      }
-      addModuleFiles(m, [file]).then(() => {
-        if (active() && current === session) refresh(m.id);
-      }).catch(error => showToast(errorText(error)));
-    });
-    dialog.querySelector('[name=existing]').onchange = event => {
-      dialog.querySelector('[data-upload]').hidden = !!event.target.value;
-    };
-  }
-
-  function bindFigure(figure, image, module) {
+  // Only the caption is text. Images themselves are managed on their card.
+  function bindFigure(figure, image) {
     const caption = figure.querySelector('figcaption');
     const prefix = caption.textContent.match(/^Abbildung \d+: /)?.[0] || '';
     const span = document.createElement('span');
@@ -225,22 +185,6 @@ const DocumentEditor = (() => {
       if (appendix) appendix.outerHTML = renderEvidenceAppendix(collectReportData().modules);
     });
     span.onblur = () => { span.textContent = image.caption || image.name; };
-    const controls = document.createElement('div');
-    controls.className = 'document-image-tools';
-    for (const [width, label] of [[40, 'Klein'], [65, 'Mittel'], [85, 'Groß'], [100, 'Seitenbreite']]) {
-      controls.append(button(label, () => {
-        image.reportWidth = width;
-        figure.querySelector('img').style.width = width + '%';
-        save();
-      }));
-    }
-    controls.append(button('Aus Bericht nehmen', () => {
-      image.includeInReport = false;
-      save();
-      refresh(module.id);
-    }));
-    figure.querySelector('img').tabIndex = 0;
-    figure.append(controls);
   }
 
   function bindPaper(data) {
@@ -276,7 +220,7 @@ const DocumentEditor = (() => {
         edit(text, 'Absatz bearbeiten', value => setReportModuleText(m, value, 'manual'), true);
       }
       const images = m.images.filter(image => image.includeInReport !== false);
-      block.querySelectorAll('figure').forEach((figure, j) => bindFigure(figure, images[j], m));
+      block.querySelectorAll('figure').forEach((figure, j) => bindFigure(figure, images[j]));
       const tools = document.createElement('div');
       tools.className = 'document-block-tools';
       tools.append(button('＋', () => insert(m.id)));
@@ -350,7 +294,7 @@ const DocumentEditor = (() => {
     }
     tools.replaceChildren(panelButton('Gliederung', 'documentOutline', nav => { nav.hidden = !nav.hidden; }));
     if (workView === 'report') tools.append(panelButton('Canvas-Ausschnitt', 'documentContext', toggleContext));
-    tools.append(button('＋ Einfügen', () => insert(session.id)), button('Bild', chooseImage), button('Kopfzeile & Logo', () => {
+    tools.append(button('＋ Einfügen', () => insert(session.id)), button('Kopfzeile & Logo', () => {
       const current = session;
       openReportHeaderEditor(async () => {
         const newLogo = await availableReportLogo(current.owner.case);

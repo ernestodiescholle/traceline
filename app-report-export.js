@@ -207,10 +207,6 @@ function renderConfidenceScores(modules) {
   }).join("")}</div>`;
 }
 
-function reportImageWidth(image) {
-  return [40, 65, 85, 100].includes(image.reportWidth) ? image.reportWidth : 100;
-}
-
 function renderPrintParagraph(paragraph, includeConfidenceScores = true) {
   const figures = paragraph.modules.flatMap((module) => module.images.map((image) => ({ module, image })));
   const chapter = paragraph.modules[0]?.values?.documentKind === "chapter";
@@ -219,7 +215,7 @@ function renderPrintParagraph(paragraph, includeConfidenceScores = true) {
     ${paragraphs(paragraph.text)}
     ${includeConfidenceScores ? renderConfidenceScores(paragraph.modules) : ""}
     ${paragraph.modules.filter(module => !module.images.length).map(renderReportSource).join('')}
-    ${figures.map(({ module, image }, imageIndex) => `<figure class="evidence-figure"><img ${image.reportWidth ? 'style="width:' + reportImageWidth(image) + '%"' : ''} src="${escapeHtml(localAssetSource(image.dataUrl || image.source))}" alt="Beleg: ${escapeHtml(image.name || 'Bild')}" /><figcaption>Abbildung ${paragraph.figureOffset + imageIndex + 1}: ${escapeHtml(image.caption || image.name)}</figcaption>${renderReportSource(module)}</figure>`).join("")}
+    ${figures.map(({ module, image }, imageIndex) => `<figure class="evidence-figure"><img src="${escapeHtml(localAssetSource(image.dataUrl || image.source))}" alt="Beleg: ${escapeHtml(image.name || 'Bild')}" /><figcaption>Abbildung ${paragraph.figureOffset + imageIndex + 1}: ${escapeHtml(image.caption || image.name)}</figcaption>${renderReportSource(module)}</figure>`).join("")}
   </article>`;
 }
 
@@ -452,7 +448,7 @@ async function createDocxReport(reportData = collectReportData(), profileLogo = 
     const paragraphImages = paragraph.modules.flatMap((module) => module.images.map((image) => ({ module, image })));
     for (const [imageIndex, { module, image }] of paragraphImages.entries()) {
       try {
-        const payload = await docxImagePayload(image.dataUrl, image.type, 520 * reportImageWidth(image) / 100);
+        const payload = await docxImagePayload(image.dataUrl, image.type);
         reportChildren.push(new d.Paragraph({
           alignment: d.AlignmentType.CENTER,
           keepNext: true,
