@@ -97,7 +97,7 @@ function evidenceGalleryTile(entry) {
     </button>
     <div class="evidence-tile-actions">
       <button type="button" class="button secondary small" data-evidence-preview>Vorschau</button>
-      <button type="button" class="button secondary small" data-evidence-card>Zum Kärtchen</button>
+      <button type="button" class="button secondary small" data-evidence-card>${entry.module.type === "freeText" && entry.module.values.documentOnly === true ? "Zum Absatz" : "Zum Kärtchen"}</button>
     </div>
   </li>`;
 }
@@ -122,7 +122,7 @@ function evidenceGalleryDetail(entry) {
     ${source.source || source.url || source.accessed ? '<p class="evidence-detail-hint">Quelle und Abrufzeit stammen aus der zugehörigen Karte.</p>' : ""}
     <div class="evidence-detail-actions">
       <button type="button" class="button primary small" data-evidence-detail-preview>Vorschau öffnen</button>
-      <button type="button" class="button secondary small" data-evidence-detail-card>Zum Kärtchen</button>
+      <button type="button" class="button secondary small" data-evidence-detail-card>${entry.module.type === "freeText" && entry.module.values.documentOnly === true ? "Zum Absatz" : "Zum Kärtchen"}</button>
     </div>`;
 }
 
@@ -198,6 +198,7 @@ function goToEvidenceCard(key) {
   const entry = evidenceGalleryEntry(key);
   if (!entry) return;
   closeEvidenceGallery({ restoreFocus: false });
+  if (isDocumentBlock(entry.module)) return showReportDocumentBlock(entry.module.id);
   focusCanvasLinkTarget(entry.module.id);
 }
 

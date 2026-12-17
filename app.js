@@ -835,7 +835,19 @@ function renderCanvasFilters() {
   updateCanvasFilterStatus();
 }
 
+// Paragraphs written in the document editor are report text, not research
+// findings: they never appear on the Canvas, in its exports or as a source.
+function isDocumentBlock(module) {
+  return module?.type === "freeText" && module.values?.documentOnly === true;
+}
+
+// A chapter or sub-chapter from the document editor may consist of its heading only.
+function isDocumentHeading(module) {
+  return isDocumentBlock(module) && ["chapter", "sub"].includes(module.values.documentKind) && Boolean(String(module.values.reportHeading || "").trim());
+}
+
 function canvasModuleVisible(module) {
+  if (isDocumentBlock(module)) return false;
   if (canvasCategoryFilter !== "all" && moduleCategoryForType(module.type) !== canvasCategoryFilter) return false;
   if (!canvasSearchQuery) return true;
   const customValues = Array.isArray(module.values.customFields) ? module.values.customFields.flatMap((field) => [field.key, field.value]) : [];
@@ -3576,6 +3588,7 @@ async function showDashboard() {
   if (reportRedactionSession?.active) reportRedactionSession.cancelRequested = true;
   if (!await saveDraft() || caseNavigationToken !== token) return;
   if (!projectIsDetached) releasePersistedAssetData(project);
+  DocumentEditor.close();
   elements.previewOverlay.hidden = true;
   elements.profileOverlay.hidden = true;
   elements.settingsOverlay.hidden = true;

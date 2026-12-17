@@ -52,6 +52,7 @@
     const paper = document.createElement('article');
     paper.className = 'preview-paper';
     paper.innerHTML = source.innerHTML;
+    paper.querySelectorAll('.document-block-tools,.document-image-tools').forEach(tool => tool.remove());
     paper.querySelectorAll('.pdf-section-lead').forEach(lead => lead.replaceWith(...lead.childNodes));
     stage.append(paper); document.body.append(stage);
     try {

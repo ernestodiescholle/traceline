@@ -296,7 +296,8 @@ async function openCaseSearchHit({ caseId, moduleId = "", fileId = "" }) {
     showToast("Die Karte wurde in diesem Vorgang nicht mehr gefunden.");
     return;
   }
-  focusCanvasLinkTarget(moduleId);
+  if (isDocumentBlock(module)) showReportDocumentBlock(moduleId);
+  else focusCanvasLinkTarget(moduleId);
   if (fileId) {
     if (![...(module.images || []), ...(module.attachments || [])].some(file => file.id === fileId)) {
       showToast("Der Beleg wurde an dieser Karte nicht mehr gefunden.");

@@ -126,7 +126,7 @@ function collectReportData() {
   // never silently regenerates it from newer research inputs.
   const reportParagraphs = numberReportFigures(modules.flatMap((module, index) => {
     const text = reportModuleText(module);
-    if (!text && !module.images.length && !module.attachments.length) return [];
+    if (!text && !module.images.length && !module.attachments.length && !module.values.documentOnly) return [];
     return [{ id: module.id, moduleIds: [module.id], modules: [module], title: usedReportHeading(module, facts[index]),
       text, style: module.autoText ? facts[index].style : "manual", status: facts[index].status }];
   }));
@@ -161,7 +161,7 @@ function organizationHeaderLines(caseData) {
 function renderPrintReport(reportData = collectReportData(), logo = caseProfileLogo(reportData.caseData), target = elements.printReport) {
   const { caseData: c, assignment, modules: printableModules, reportParagraphs, reportIntro, reportConclusion, includeEvidenceAppendix, includeConfidenceScores } = reportData;
   target.innerHTML = `${reportHeaderMarkup(c, logo)}
-    <h1 class="report-main-title">Online Recherche &amp; Internetermittlungen (OSINT)</h1>
+    <h1 class="report-main-title">${escapeHtml(reportDocumentTitle(c))}</h1>
     <section class="report-section">
       <h2>Fallinformationen</h2>
       <dl class="facts">
@@ -177,6 +177,10 @@ function renderPrintReport(reportData = collectReportData(), logo = caseProfileL
     ${reportConclusion ? `<section class="report-section report-conclusion"><h2>Abschluss</h2>${paragraphs(reportConclusion)}</section>` : ""}
     <div class="signature-block"><div class="signature-line">${escapeHtml(valueOrPlaceholder(c.author, "Bearbeitung"))}</div></div>
     ${includeEvidenceAppendix ? renderEvidenceAppendix(printableModules) : ""}`;
+}
+
+function reportDocumentTitle(c) {
+  return String(c.reportTitle || "").trim() || "Online Recherche & Internetermittlungen (OSINT)";
 }
 
 function reportHeaderMarkup(c, logo) {
@@ -203,14 +207,19 @@ function renderConfidenceScores(modules) {
   }).join("")}</div>`;
 }
 
+function reportImageWidth(image) {
+  return [40, 65, 85, 100].includes(image.reportWidth) ? image.reportWidth : 100;
+}
+
 function renderPrintParagraph(paragraph, includeConfidenceScores = true) {
   const figures = paragraph.modules.flatMap((module) => module.images.map((image) => ({ module, image })));
+  const chapter = paragraph.modules[0]?.values?.documentKind === "chapter";
   return `<article class="module-report ${figures.length ? "has-evidence" : ""}">
-    ${paragraph.title ? `<h3>${escapeHtml(paragraph.title)}</h3>` : ""}
+    ${paragraph.title ? `<h3${chapter ? ' class="document-chapter"' : ''}>${escapeHtml(paragraph.title)}</h3>` : ""}
     ${paragraphs(paragraph.text)}
     ${includeConfidenceScores ? renderConfidenceScores(paragraph.modules) : ""}
     ${paragraph.modules.filter(module => !module.images.length).map(renderReportSource).join('')}
-    ${figures.map(({ module, image }, imageIndex) => `<figure class="evidence-figure"><img src="${escapeHtml(localAssetSource(image.dataUrl || image.source))}" alt="Beleg: ${escapeHtml(image.name || 'Bild')}" /><figcaption>Abbildung ${paragraph.figureOffset + imageIndex + 1}: ${escapeHtml(image.caption || image.name)}</figcaption>${renderReportSource(module)}</figure>`).join("")}
+    ${figures.map(({ module, image }, imageIndex) => `<figure class="evidence-figure"><img ${image.reportWidth ? 'style="width:' + reportImageWidth(image) + '%"' : ''} src="${escapeHtml(localAssetSource(image.dataUrl || image.source))}" alt="Beleg: ${escapeHtml(image.name || 'Bild')}" /><figcaption>Abbildung ${paragraph.figureOffset + imageIndex + 1}: ${escapeHtml(image.caption || image.name)}</figcaption>${renderReportSource(module)}</figure>`).join("")}
   </article>`;
 }
 
@@ -253,7 +262,8 @@ function renderInformationList(value) {
 function isModuleComplete(module) {
   if (!module || !moduleTypes[module.type]) return false;
   if (module.autoText === false && String(module.narrative || "").trim()) return true;
-  if (module.type === "freeText") return Boolean(module.values.text?.trim());
+  // A document paragraph stays in place while it is empty, so it can be refilled or removed there.
+  if (module.type === "freeText") return Boolean(module.values.text?.trim() || isDocumentBlock(module));
   if ([...(module.images || []), ...(module.attachments || [])].some(file => file.includeInReport !== false)) return true;
   if (module.type === "custom" && module.values.customFields?.some(field => String(field.key || "").trim() && String(field.value || "").trim())) return true;
   return moduleTypes[module.type].fields.some((field) => !["accessed", "source", "note", "notes", "internalNotes", "customColor", "customIcon", "accountCategory", "platform"].includes(field.key) && field.report !== false && Boolean(String(module.values[field.key] || "").trim()));
@@ -391,7 +401,7 @@ async function createDocxReport(reportData = collectReportData(), profileLogo = 
   const reportChildren = [];
   reportChildren.push(new d.Paragraph({
     style: "OsintTitle",
-    children: [new d.TextRun({ text: "Online Recherche & Internetermittlungen (OSINT)", bold: true })],
+    children: [new d.TextRun({ text: reportDocumentTitle(c), bold: true })],
   }));
   reportChildren.push(table([
     new d.TableRow({ children: [cell("Bearbeitung", 2500, { bold: true, fill: "F2F4F7" }), cell(valueOrPlaceholder(c.author), 6860)] }),
@@ -422,7 +432,7 @@ async function createDocxReport(reportData = collectReportData(), profileLogo = 
 
   if (!reportParagraphs.length) reportChildren.push(paragraphFromText("–"));
   for (const paragraph of reportParagraphs) {
-    if (paragraph.title) reportChildren.push(heading(paragraph.title, 2));
+    if (paragraph.title) reportChildren.push(heading(paragraph.title, paragraph.modules[0]?.values?.documentKind === "sub" ? 3 : 2));
     String(paragraph.text).split(/\n{2,}/).forEach((item) => reportChildren.push(paragraphFromText(item)));
     if (includeConfidenceScores) {
       paragraph.modules.filter((module) => module.type !== "freeText" && module.reportAssessmentVisible === true).forEach((module) => {
@@ -442,7 +452,7 @@ async function createDocxReport(reportData = collectReportData(), profileLogo = 
     const paragraphImages = paragraph.modules.flatMap((module) => module.images.map((image) => ({ module, image })));
     for (const [imageIndex, { module, image }] of paragraphImages.entries()) {
       try {
-        const payload = await docxImagePayload(image.dataUrl, image.type);
+        const payload = await docxImagePayload(image.dataUrl, image.type, 520 * reportImageWidth(image) / 100);
         reportChildren.push(new d.Paragraph({
           alignment: d.AlignmentType.CENTER,
           keepNext: true,
@@ -508,7 +518,7 @@ async function createDocxReport(reportData = collectReportData(), profileLogo = 
   const document = new d.Document({
     creator: "TraceLine",
     title: `OSINT-Bericht ${c.caseNumber || c.subject || "Vorgang"}`,
-    subject: "Online Recherche & Internetermittlungen (OSINT)",
+    subject: reportDocumentTitle(c),
     description: "Lokal erzeugter, bearbeitbarer OSINT-Bericht",
     styles: {
       default: {
@@ -669,7 +679,7 @@ function printProject() {
   return loadReportPreview();
 }
 
-async function loadReportPreview() {
+async function loadReportPreview(focusId) {
   const token = ++previewLoadToken, owner = project;
   try {
   const { reportData, logo } = await captureReportExportSnapshot();
@@ -689,6 +699,7 @@ async function loadReportPreview() {
   document.body.style.overflow = "hidden";
   // A deferred focus could steal Enter from a review link already focused by the user.
   elements.previewCasesButton.focus({ preventScroll: true });
+  DocumentEditor.open(reportData, logo, focusId);
   } catch (error) {
     showToast(`Berichtsvorschau nicht verfügbar: ${errorText(error)}`);
   }
@@ -696,6 +707,7 @@ async function loadReportPreview() {
 
 function closePreview({ restoreFocus = true } = {}) {
   previewLoadToken++;
+  DocumentEditor.close();
   elements.previewOverlay.hidden = true;
   syncOverlayInert();
   unlockBackgroundAfterOverlay();
@@ -704,6 +716,7 @@ function closePreview({ restoreFocus = true } = {}) {
 
 async function closePreviewToDashboard() {
   previewLoadToken++;
+  DocumentEditor.close();
   elements.previewOverlay.hidden = true;
   document.body.style.overflow = "";
   await showDashboard();

@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 
 export const APP_SCRIPT_FILES = ['app-settings.js', 'app-documentation.js', 'app-investigation-evidence.js', 'app-investigation-spreadsheet.js', 'app-canvas.js', 'app-overview.js', 'app-report-workspace.js',
-  'app-inspector.js', 'app-storage.js', 'app-report-export.js', 'app-workspaces.js', 'app-workspace-desk.js', 'app-evidence-gallery.js', 'app-case-search.js', 'app.js'];
+  'app-inspector.js', 'app-storage.js', 'app-report-export.js', 'app-document-editor.js', 'app-workspaces.js', 'app-workspace-desk.js', 'app-evidence-gallery.js', 'app-case-search.js', 'app.js'];
 
 // Separates the files, so a test can cut "from function X to the end of its file".
 export const END_OF_FILE = '// <end of app script file>';

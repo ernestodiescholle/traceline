@@ -139,10 +139,11 @@ function accountHolderDetails(markup) {
 }
 
 function renderRelationControls(module, assessmentMarkup = "") {
+  if (isDocumentBlock(module)) return "";
   if (project.canvas.connections.some(edge => edge.id === selectedExtraConnectionId && edge.targetId === module.id)) return "";
   const relationEnabled = Boolean(module.values.derivedFromId);
   const sourceOptions = `<option value="${CASE_ROOT_ID}" ${module.values.derivedFromId === CASE_ROOT_ID ? "selected" : ""}>Informationsgrundlage des Vorgangs</option>` + project.modules
-    .filter(item => item.id !== module.id && item.type !== 'todoCard')
+    .filter(item => item.id !== module.id && item.type !== 'todoCard' && !isDocumentBlock(item))
     .map((item) => `<option value="${escapeHtml(item.id)}" ${module.values.derivedFromId === item.id ? "selected" : ""}>${escapeHtml(moduleDisplayLabel(item))} – ${escapeHtml(moduleTitle(item))}</option>`)
     .join("");
   const selectedRelationType = module.values.relationType || "derived";
@@ -975,7 +976,9 @@ function renderInspector() {
   relationEnabledCheckbox?.addEventListener("change", () => {
     const currentIndex = project.modules.findIndex((item) => item.id === module.id);
     if (relationEnabledCheckbox.checked) {
-      const source = project.modules[currentIndex - 1];
+      let sourceIndex = currentIndex - 1;
+      while (sourceIndex >= 0 && isDocumentBlock(project.modules[sourceIndex])) sourceIndex--;
+      const source = project.modules[sourceIndex];
       module.values.derivedFromId = source?.id || CASE_ROOT_ID;
       module.values.relationEvaluation = {version:1,sourceId:module.values.derivedFromId,targetId:module.id,status:'existenceOnly'};
       module.values.relationBasis = source ? suggestRelationBasis(source, module) : ["other"];

@@ -110,7 +110,10 @@
       if (!accountHolderText && !qualifiedPersonRelation(module) && claimsPersonIdentity(narrative)) {
         issues.push(issue("error", "unbacked-person-attribution", "Der Berichtstext behauptet eine Personenidentität ohne dokumentierte geeignete Relation.", [module.id]));
       }
-      if (!narrative || narrative.includes("[Berichtstext ergänzen]")) {
+      const headingOnly = module.type === "freeText" && values.documentOnly === true && ["chapter", "sub"].includes(values.documentKind) && String(values.reportHeading || "").trim();
+      if (!narrative && headingOnly) {
+        // A chapter or sub-chapter heading from the document editor needs no text of its own.
+      } else if (!narrative || narrative.includes("[Berichtstext ergänzen]")) {
         issues.push(issue("warning", "missing-narrative", "Der Berichtstext ist noch nicht vollständig ausgearbeitet.", [module.id]));
       } else if (module.autoText === false && normalizedText(narrative).length < 45) {
         issues.push(issue("info", "short-manual-text", "Der manuell bearbeitete Berichtstext ist sehr kurz und sollte auf Verständlichkeit geprüft werden.", [module.id]));

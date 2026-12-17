@@ -110,6 +110,7 @@ runNavigation(`
   function readPendingCardContents() {}
   function requestAnimationFrame(fn) { fn(); }
   function focusCanvasLinkTarget() {}
+  function isDocumentBlock() { return false; }
   function openAttachmentPreview() { openedPreviews++; }
   function showToast(value) { message = value; }
 `);

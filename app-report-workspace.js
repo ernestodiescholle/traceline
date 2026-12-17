@@ -134,7 +134,18 @@ function reportLlmUnavailableReason() {
   return "";
 }
 
+// A document paragraph has no Canvas card. Jumps lead to its place in the report.
+function showReportDocumentBlock(id) {
+  reportListFilter = "all";
+  reportContextSelections.set(project.id, id);
+  setWorkView("report");
+  const button = reportModuleCard(id)?.querySelector("[data-focus-report-context]");
+  button?.focus({ preventScroll: true });
+  button?.scrollIntoView({ block: "center" });
+}
+
 function usedReportHeading(module, fact = reportFactFromModule(module)) {
+  if (module.type === "freeText" && module.values.documentOnly === true) return String(module.values.reportHeading || "").trim();
   const entry = project.report.graph?.sections[module.id];
   if (!fact.hasCustomHeading && module.autoText !== false && !module.narrative && entry?.legacy && entry.legacyText && entry.legacyHeading) return entry.legacyHeading;
   return fact.heading;
@@ -603,7 +614,7 @@ function bindReportRedactionActions() {
   elements.reportCanvas.querySelectorAll("[data-restore-redaction-order]").forEach((button) => button.addEventListener("click", restoreRedactionOrder));
 }
 
-function openReportHeaderEditor() {
+function openReportHeaderEditor(onSaved) {
   const owner = project;
   const fields = [...organizationProfileFields, ...caseFields.filter(f => ["author", "extension", "date"].includes(f.key))];
   const draft = { ...owner.case };
@@ -635,6 +646,7 @@ function openReportHeaderEditor() {
     renderCaseForm();
     scheduleSave();
     showToast("Kopfzeile gespeichert");
+    if (typeof onSaved === "function") onSaved();
   });
   dialog.classList.add("header-editor");
   dialog.setAttribute("aria-label", "Kopfzeile bearbeiten");
@@ -685,12 +697,12 @@ function openReportHeaderEditor() {
 }
 
 function renderReportWorkspaceToolbar() {
-  const stale = reportIncludedModules().some(module => reportParagraphNeedsReview(module) || !reportModuleText(module).trim());
+  const stale = reportIncludedModules().some(module => reportParagraphNeedsReview(module) || (!reportModuleText(module).trim() && !isDocumentHeading(module)));
   return `<section class="investigation-toolbar report-workspace-toolbar" aria-label="Berichtsarbeitsbereich">
       <div><strong>OSINT-Bericht</strong><span role="status">${stale ? "Recherchegrundlage geändert – Berichtstexte prüfen" : "Berichtstexte aktuell"}</span></div>
       <div class="report-workspace-actions">
         <button class="button secondary small" type="button" data-report-phrase-settings>Formulierungsbausteine</button>
-        <button class="button secondary small" type="button" data-open-report-preview>Berichtsvorschau öffnen</button>
+        <button class="button secondary small" type="button" data-open-report-preview>Dokument bearbeiten</button>
         <details class="report-export-options" data-report-section="export" ${openReportSections().has("export") ? "open" : ""}>
           <summary class="button secondary small">Exporteinstellungen</summary>
           <div class="report-output-options" aria-label="Optionen für den Berichtsexport">
@@ -1162,6 +1174,7 @@ function openReportContextDetails(event) {
   event.preventDefault();
   const id = node.dataset.reportContextNode;
   openOverviewEntityDetails(id, () => {
+    if (!elements.previewOverlay.hidden) closePreview({ restoreFocus: false });
     setWorkView("canvas");
     if (id !== CASE_ROOT_ID) focusCanvasNode(id, { fitTarget: true });
   }, { closeLabel: "Zurück zum Bericht" });
@@ -1355,7 +1368,10 @@ function renderReportContext(outline) {
   const cards = [...elements.reportCanvas.querySelectorAll(reportContextCardSelector)];
   const preferred = reportContextSelections.get(project.id);
   const selected = cards.find(card => reportContextCardId(card) === preferred) || cards[0];
-  const id = reportContextCardId(selected);
+  // The document can show paragraphs hidden by the report tab’s current filter.
+  // A paragraph removed in the document no longer counts as its selection.
+  const editorId = DocumentEditor.selectedId();
+  const id = (editorId && project.modules.some(module => module.id === editorId) ? editorId : null) || reportContextCardId(selected);
   for (const card of cards) {
     card.classList.toggle("report-context-selected", card === selected);
     card.querySelector("[data-focus-report-context]")?.setAttribute("aria-pressed", String(card === selected));
@@ -1376,13 +1392,23 @@ function renderReportContext(outline) {
   // Documentation keeps its told order for the direct view; the full path adds
   // every Canvas arrow leading to the card, in both modes.
   // A group step (arrow to a whole group) shows its cards, all marked, and the arrows into them.
-  const focus = entry?.card.members ? entry.card.members.map(card => card.id) : [id];
+  const selectedModule = modules.get(id);
+  const links = selectedModule?.values.documentLinks;
+  const documentBlock = selectedModule?.type === "freeText" && selectedModule.values.documentOnly === true;
+  const focus = documentBlock ? (Array.isArray(links) ? links.filter(key => modules.has(key)) : [])
+    : entry?.card.members ? entry.card.members.map(card => card.id) : [id];
+  if (!focus.length) {
+    reportContextPreview = null;
+    elements.reportContextZoom.hidden = true;
+    elements.reportContextBody.innerHTML = '<p class="hint">Dieser Absatz hat keinen Canvas-Bezug.</p>';
+    return;
+  }
   const groupEdges = entry?.card.members ? [
     ...(project.canvas.groupArrows || []).filter(arrow => arrow.groupId === id && modules.has(arrow.sourceId))
       .flatMap(arrow => focus.map(target => ({ id: `group-${arrow.id}-${target}`, sourceId: arrow.sourceId, targetId: target, label: "", color: "" }))),
     ...allConnections.filter(edge => focus.includes(edge.targetId) && !focus.includes(edge.sourceId)),
   ] : null;
-  const direct = groupEdges || (documentation ? reportContextEdges(id, allConnections, entry) : reportContextCanvasEdges(id, allConnections, "direct"));
+  const direct = groupEdges || (documentation ? reportContextEdges(id, allConnections, entry) : focus.flatMap(key => reportContextCanvasEdges(key, allConnections, "direct")));
   const connections = reportContextPathMode === "path"
     ? [...new Set([...direct, ...focus.flatMap(card => reportContextCanvasEdges(card, allConnections, "path"))])]
     : direct;
@@ -1495,7 +1521,7 @@ function renderModules() {
       <header class="report-card-header">
         <span class="drag-handle" draggable="true" title="Zum Verschieben ziehen">⠿</span>
         <div class="module-main">
-          ${reportContextHeading(`${paragraphNumber}. ${heading}`)}
+          ${reportContextHeading(`${paragraphNumber}. ${heading || "Freier Absatz"}`)}
         </div>
         <div class="module-actions">
           <span class="investigation-status">${inReport ? "Verwendete Fassung" : "Noch nicht im Bericht"}</span>
@@ -1505,7 +1531,7 @@ function renderModules() {
             <summary class="icon-button" aria-label="Weitere Absatzaktionen" title="Weitere Absatzaktionen">⋯</summary>
             <div>
               <button class="button secondary small" type="button" data-open-module-details="${escapeHtml(module.id)}">Details öffnen</button>
-              <button class="button secondary small" type="button" data-report-show-canvas="${escapeHtml(module.id)}">Im Canvas zeigen</button>
+              <button class="button secondary small" type="button" ${module.type === "freeText" && module.values.documentOnly === true ? "hidden" : ""} data-report-show-canvas="${escapeHtml(module.id)}">Im Canvas zeigen</button>
               <button class="button secondary small report-list-toggle ${includedInReport ? "included" : ""}" type="button" data-toggle-report-module="${escapeHtml(module.id)}">${includedInReport ? "Aus Bericht entfernen" : "In Bericht aufnehmen"}</button>
             </div>
           </details>
@@ -1609,7 +1635,7 @@ function handleReportEditorialClick(event) {
     return;
   }
   if (event.target.closest("[data-edit-header]")) openReportHeaderEditor();
-  if (event.target.closest("[data-open-report-preview]")) printProject();
+  if (event.target.closest("[data-open-report-preview]")) loadReportPreview(reportContextSelections.get(project.id));
 }
 
 function moveModule(id, direction) {

@@ -38,7 +38,7 @@ function openPersonAssessment(personId, moduleId, onSaved) {
   if (!person || !module) return;
   const existing = project.canvas.connections.find(e => e.sourceId === personId && e.targetId === moduleId && e.personAssessment);
   const assessment = existing?.personAssessment;
-  const sources = project.modules.filter(m => m.id !== personId && !m.values.canvasNote);
+  const sources = project.modules.filter(m => m.id !== personId && !m.values.canvasNote && !isDocumentBlock(m));
   smallCanvasDialog('Personenzuordnung prüfen', `<p><strong>${escapeHtml(moduleTitle(person))} ↔ ${escapeHtml(moduleTitle(module))}</strong></p><p class="hint">Bewerte diese konkrete Beziehung, nicht den gesamten Rechercheweg. Geteilte Bilder, gleiche Benutzernamen und Kontoexistenz allein beweisen keine Identität. Berichtstext und allgemeine Entitätsbewertung bleiben unverändert.</p><label class="field">Entscheidung<select name="status" required><option value="">Bitte bewusst auswählen …</option>${[['probable','Hohe Wahrscheinlichkeit'],['definite','Eindeutig zugeordnet'],['rejected','Nicht zuordnen']].map(([value,label]) => `<option value="${value}" ${assessment?.status === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label><label class="field">Begründung<textarea name="reason" required maxlength="2000" rows="3" placeholder="Welche dokumentierten Angaben tragen diese Zuordnung?">${escapeHtml(assessment?.reason || '')}</textarea></label><fieldset class="assessment-sources"><legend>Belegbezug – mindestens eine Quelle bei Zuordnung</legend>${sources.map(source => `<label><input type="checkbox" name="evidence" value="${escapeHtml(source.id)}" ${assessment?.evidenceIds?.includes(source.id) ? 'checked' : ''}> ${escapeHtml(moduleDisplayLabel(source))} · ${escapeHtml(moduleTitle(source))}</label>`).join('')}</fieldset>`, data => {
     const value = CanvasOrganization.normalizeAssessment({status:data.get('status'), reason:data.get('reason'), evidenceIds:data.getAll('evidence'), updatedAt:new Date().toISOString()}, project.modules, personId, moduleId);
     if (!value) { showToast('Bitte Entscheidung, Begründung und bei einer Zuordnung mindestens einen Belegbezug angeben.'); return false; }
@@ -68,7 +68,7 @@ function openPersonPins(personId, onSaved = () => {}) {
   const person = project.modules.find(m => m.id === personId && m.type === 'person');
   if (!person) return;
   const selected = new Set(CanvasOrganization.personEntries(project, personId).map(e => e.module.id));
-  const available = project.modules.filter(m => m.id !== personId && m.type !== 'person' && !m.values.canvasNote);
+  const available = project.modules.filter(m => m.id !== personId && m.type !== 'person' && !m.values.canvasNote && !isDocumentBlock(m));
   const dialog = smallCanvasDialog('Funde anheften', `<label class="field">Funde suchen<input type="search" data-pins-search placeholder="Name, Typ oder Benutzername"></label><p data-pins-count aria-live="polite"></p><div class="person-pins-list">${available.map(module => `<label data-pins-row><input type="checkbox" name="pin" value="${escapeHtml(module.id)}" ${selected.has(module.id) ? 'checked' : ''}><span><strong>${escapeHtml(moduleTitle(module))}</strong><small>${escapeHtml(moduleDisplayLabel(module))}${module.values.username ? ' · ' + escapeHtml(module.values.username) : ''}</small></span></label>`).join('')}</div><p data-pins-empty hidden>Keine passenden Funde.</p>`, data => {
     person.values.pinnedFindIds = CanvasOrganization.normalizePinnedFinds(data.getAll('pin'), project.modules, personId);
     commitCanvasGroupChange('Angeheftete Funde gespeichert – Bericht und Bewertungen bleiben unverändert');
@@ -615,7 +615,7 @@ function exportableCanvasMarkup(markup, includeInternal) {
 async function buildCanvasHtmlView({ includeInternal = false, onlyReport = false } = {}) {
   ensureCanvasPositions();
   const internalNote = module => module.type === "freeText" && module.values.includeInReport === false;
-  const modules = project.modules.filter(module => !isDocumentationWorkCard(module)
+  const modules = project.modules.filter(module => !isDocumentationWorkCard(module) && !isDocumentBlock(module)
     && (internalNote(module) ? includeInternal : !onlyReport || module.values.includeInReport !== false));
   const documentation = isDocumentationCase();
   const ids = new Set(documentation ? modules.map(module => module.id) : [CASE_ROOT_ID, ...modules.map(module => module.id)]);

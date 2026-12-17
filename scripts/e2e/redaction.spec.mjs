@@ -191,7 +191,7 @@ test('editing an OSINT paragraph keeps the draft in place until accepted', async
   const text = card.locator('[data-report-narrative]');
   const edit = card.getByRole('button', { name: 'Absatz bearbeiten' });
   const newText = 'Das synthetische Profil wurde am 20.11.2026 dokumentiert.';
-  const preview = page.getByRole('button', { name: 'Berichtsvorschau öffnen' });
+  const preview = page.getByRole('button', { name: 'Dokument bearbeiten' });
   await expect(page.locator('[data-module-id="canvas-only"]')).toHaveCount(0);
   await expect(page.getByText('Gesamttext bearbeiten', { exact: true })).toHaveCount(0);
   await edit.click();
