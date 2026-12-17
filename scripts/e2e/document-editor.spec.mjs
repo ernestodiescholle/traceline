@@ -29,11 +29,9 @@ test('document edits share the case, survive reload and reach Word', async ({pag
   const dialog = page.locator('dialog[open]');
   await dialog.locator('[name=heading]').fill('QA Zusatz');
   await dialog.locator('[name=text]').fill('Eigener Text');
-  await dialog.locator('summary').click();
-  await dialog.locator('[value=syn-offer]').check();
   await dialog.getByText('Speichern').click();
   await expect(paper.locator('.document-current')).toContainText('Eigener Text');
-  await expect(page.locator('#documentContext .report-context-diagram')).toBeVisible();
+  await expect(page.locator('#documentContext')).toContainText('ohne Canvas-Bezug');
   const download = page.waitForEvent('download');
   await page.locator('#wordExportButton').click();
   const zip = await JSZip.loadAsync(await readFile(await (await download).path()));
@@ -103,7 +101,7 @@ test('chapter order, context details, header dialog and edited vector PDF', asyn
   for (const value of ['QALayout','KapitelAlpha','FreierTesttext']) expect(text).toContain(value);
   expect(text).not.toContain('AusBerichtnehmen');
   await tools.getByText('Canvas-Ausschnitt').click();
-  await expect(page.locator('#documentContext')).toContainText('keinen Canvas-Bezug');
+  await expect(page.locator('#documentContext')).toContainText('ohne Canvas-Bezug');
   await paper.locator('.document-current + article h3').click();
   await page.locator('#documentContext .is-current').first().press('Enter');
   await expect(page.locator('.overview-entity-dialog')).toBeVisible();
@@ -111,13 +109,31 @@ test('chapter order, context details, header dialog and edited vector PDF', asyn
   await expect(page.locator('#previewOverlay')).toBeHidden();
 });
 
-test('a document paragraph never appears as a card on the Canvas', async ({page}) => {
+test('inserting shows the place, adds no canvas link and leaves the Canvas untouched', async ({page}) => {
   await openEditor(page);
+  const paper = page.locator('#previewContent');
+  const canvasBefore = await page.evaluate(() => window.eval('JSON.stringify({ c: project.canvas.connections, p: project.canvas.positions })'));
+  const current = paper.locator('.document-current');
+  await expect(current).toHaveCSS('background-color', 'rgb(242, 247, 253)');
+  // A collapsed export check stays above the report instead of covering it while scrolling.
+  const review = page.locator('#previewReview');
+  await expect(review).toHaveCSS('position', 'sticky');
+  await review.getByText('Ausblenden').click();
+  await expect(review).toHaveCSS('position', 'static');
+  const anchorId = await page.evaluate(() => window.eval('DocumentEditor.selectedId()'));
   await page.locator('#documentActions').getByText('Einfügen').click();
   const dialog = page.locator('dialog[open]');
+  await expect(dialog.locator('.document-insert-place')).toContainText('Wird eingefügt nach');
+  await expect(paper.locator('.document-insert-marker')).toHaveCount(1);
+  await expect(dialog.getByText('Canvas-Bezug hinzufügen')).toHaveCount(0);
+  await expect(dialog.locator('[name=links]')).toHaveCount(0);
   await dialog.locator('[name=text]').fill('QA nur im Dokument');
   await dialog.getByText('Speichern').click();
-  await expect(page.locator('#previewContent .document-current')).toContainText('QA nur im Dokument');
+  await expect(paper.locator('.document-insert-marker')).toHaveCount(0);
+  await expect(paper.locator('.document-current')).toContainText('QA nur im Dokument');
+  const stored = await page.evaluate(anchor => window.eval(`(() => { const i = project.modules.findIndex(m => m.values.text === 'QA nur im Dokument'); const m = project.modules[i]; return { links: m.values.documentLinks ?? null, previous: project.modules[i - 1].id === ${JSON.stringify(anchor)} }; })()`), anchorId);
+  expect(stored).toEqual({ links: null, previous: true });
+  expect(await page.evaluate(() => window.eval('JSON.stringify({ c: project.canvas.connections, p: project.canvas.positions })'))).toBe(canvasBefore);
   await page.locator('#closePreviewButton').click();
   await page.locator('[data-work-view="canvas"]').click();
   await expect(page.locator('#graphNodes')).not.toContainText('QA nur im Dokument');

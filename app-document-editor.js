@@ -145,15 +145,24 @@ const DocumentEditor = (() => {
     if (id) focusModule(id, true);
   }
 
+  // Own text of the report author. It stays in the report and never touches the Canvas.
   function insert(after) {
     const current = session;
-    smallCanvasDialog('Baustein einfügen', `
-      <label class="field">Art<select name="kind"><option value="plain">Freier Absatz</option><option value="chapter">Kapitel</option><option value="sub">Unterkapitel</option></select></label>
+    const target = session.blocks.get(after);
+    const anchor = target ? project.modules.find(module => module.id === after) : null;
+    const place = anchor ? `nach „${escapeHtml(usedReportHeading(anchor) || reportModuleText(anchor).slice(0, 60) || 'Absatz')}“` : 'am Ende des Berichts';
+    const marker = document.createElement('div');
+    marker.className = 'document-insert-marker';
+    marker.textContent = 'Neuer Abschnitt hier';
+    if (target) target.after(marker);
+    else paper().append(marker);
+    marker.scrollIntoView({ block: 'center' });
+    const dialog = smallCanvasDialog('Abschnitt einfügen', `
+      <p class="hint document-insert-place">Wird eingefügt ${place}. Die blaue Linie links im Dokument zeigt die Stelle.</p>
+      <label class="field">Art<select name="kind"><option value="plain">Absatz</option><option value="chapter">Kapitel</option><option value="sub">Unterkapitel</option></select></label>
       <label class="field">Überschrift<input name="heading"></label>
       <label class="field">Text<textarea name="text" rows="5"></textarea></label>
-      <details><summary>Canvas-Bezug hinzufügen</summary>
-        ${project.modules.filter(m => !m.values.documentOnly).map(m => `<label class="document-link"><input type="checkbox" name="links" value="${escapeHtml(m.id)}"> ${escapeHtml(moduleTitle(m) || moduleDisplayLabel(m))}</label>`).join('')}
-      </details>
+      <p class="hint">Der Abschnitt erscheint nur im Bericht. Der Canvas bleibt unverändert.</p>
       <span role="alert"></span>`, form => {
       if (!active() || current !== session) return;
       const text = form.get('text').trim(), heading = form.get('heading').trim(), kind = form.get('kind');
@@ -162,7 +171,7 @@ const DocumentEditor = (() => {
         return false;
       }
       const m = { id: createId(), type: 'freeText', autoText: false, narrative: text, images: [], attachments: [],
-        values: { documentOnly: true, documentKind: kind, documentLinks: form.getAll('links'), includeInReport: true, text, heading, reportHeading: heading, narrativeProvider: 'manual' } };
+        values: { documentOnly: true, documentKind: kind, includeInReport: true, text, heading, reportHeading: heading, narrativeProvider: 'manual' } };
       const index = project.modules.findIndex(module => module.id === after);
       project.modules.splice(index < 0 ? project.modules.length : index + 1, 0, m);
       lastHistoryAt = 0;
@@ -170,6 +179,8 @@ const DocumentEditor = (() => {
       renderModules();
       refresh(m.id);
     });
+    dialog.classList.add('document-insert-dialog');
+    dialog.addEventListener('close', () => marker.remove());
   }
 
   // Only the caption is text. Images themselves are managed on their card.

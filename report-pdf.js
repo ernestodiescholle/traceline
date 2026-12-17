@@ -53,6 +53,8 @@
     paper.className = 'preview-paper';
     paper.innerHTML = source.innerHTML;
     paper.querySelectorAll('.document-block-tools').forEach(tool => tool.remove());
+    paper.querySelectorAll('.document-insert-marker').forEach(marker => marker.remove());
+    paper.querySelectorAll('.document-current').forEach(node => node.classList.remove('document-current'));
     paper.querySelectorAll('.pdf-section-lead').forEach(lead => lead.replaceWith(...lead.childNodes));
     stage.append(paper); document.body.append(stage);
     try {

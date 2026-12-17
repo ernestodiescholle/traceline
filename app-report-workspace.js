@@ -1400,7 +1400,7 @@ function renderReportContext(outline) {
   if (!focus.length) {
     reportContextPreview = null;
     elements.reportContextZoom.hidden = true;
-    elements.reportContextBody.innerHTML = '<p class="hint">Dieser Absatz hat keinen Canvas-Bezug.</p>';
+    elements.reportContextBody.innerHTML = '<p class="hint">Eigener Abschnitt des Berichts – ohne Canvas-Bezug.</p>';
     return;
   }
   const groupEdges = entry?.card.members ? [
