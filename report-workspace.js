@@ -245,8 +245,10 @@
       entities.set(module.id, entity);
     }
     entities.set(rootId, { id: rootId, kind: "caseRoot", label: "Informationsgrundlage", values: { text: clean(project.case?.providedInfo) }, included: false, evidence: [], manualFacts: [], sources: {} });
+    // Report paragraphs written in the document are never part of a research relation.
+    const documentBlocks = new Set(project.modules.filter(module => module.type === "freeText" && module.values?.documentOnly === true).map(module => module.id));
     const add = (id, sourceId, targetId, values, relevant, primary) => {
-      if (!entities.has(sourceId) || !entities.has(targetId) || sourceId === targetId) return;
+      if (!entities.has(sourceId) || !entities.has(targetId) || sourceId === targetId || documentBlocks.has(sourceId) || documentBlocks.has(targetId)) return;
       // A note excluded from the report is an internal working step: it is
       // neither named nor quoted in any section. The target gets a hint instead.
       const internalSource = entities.get(sourceId).kind === "freeText" && !entities.get(sourceId).included;

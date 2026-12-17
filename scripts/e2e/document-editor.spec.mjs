@@ -156,8 +156,38 @@ test('document paragraphs never become derivation sources, canvas export cards o
   expect(await page.evaluate(id => window.eval(`project.modules.find(m => m.id === ${JSON.stringify(id)}).values.derivedFromId`), ids.next)).toBe(ids.previous);
   await page.evaluate(id => window.eval(`selectedModuleId = ${JSON.stringify(id)}; renderInspector();`), ids.block);
   await expect(page.locator('#relationEnabledCheckbox')).toHaveCount(0);
-  const exported = await page.evaluate(() => window.eval('buildCanvasHtmlView({ onlyReport: true })'));
-  expect(String(exported)).not.toContain('QA Dokumentabsatz ohne Canvas');
+  const exported = await page.evaluate(() => window.eval('buildCanvasHtmlView({ onlyReport: true })').then(view => JSON.stringify(view)));
+  expect(exported).toContain(await page.evaluate(id => window.eval(`moduleTitle(project.modules.find(m => m.id === ${JSON.stringify(id)}))`), ids.previous));
+  expect(exported).not.toContain('QA Dokumentabsatz ohne Canvas');
+});
+
+test('older links to a document paragraph are ignored, and only real paragraphs can be removed', async ({page}) => {
+  // Synthetic 0.24 test data from before the fix: a report paragraph chosen as source and person find,
+  // plus a research card that wrongly carries the paragraph flag.
+  await openEditor(page, data => {
+    const index = data.modules.findIndex(m => m.id === 'syn-offer');
+    data.modules.splice(index + 1, 0, { id: 'qa-legacy-block', type: 'freeText', autoText: false, narrative: 'QA alter Absatz', images: [], attachments: [],
+      values: { documentOnly: true, documentKind: 'plain', includeInReport: true, text: 'QA alter Absatz', heading: '', reportHeading: '', narrativeProvider: 'manual', attributionStatus: 'definite' } });
+    data.modules.find(m => m.id === 'syn-seller').values.derivedFromId = 'qa-legacy-block';
+    data.canvas.connections.push({ id: 'qa-legacy-edge', sourceId: 'syn-trader', targetId: 'qa-legacy-block', relationType: 'uses', includeInReport: false });
+    data.modules.find(m => m.id === 'syn-offer').values.documentOnly = true;
+  });
+  const result = await page.evaluate(() => window.eval(`(() => {
+    const seller = project.modules.find(m => m.id === 'syn-seller');
+    const block = 'qa-legacy-block';
+    return {
+      relations: CanvasOrganization.relations(project).filter(e => e.sourceId === block || e.targetId === block).length,
+      finds: CanvasOrganization.personEntries(project, 'syn-trader').some(e => e.module.id === block),
+      pinned: CanvasOrganization.normalizePinnedFinds([block, 'syn-shop'], project.modules, 'syn-trader'),
+      source: reportFactFromModule(seller).source?.id ?? null,
+      stored: seller.values.derivedFromId,
+    };
+  })()`));
+  expect(result).toEqual({ relations: 0, finds: false, pinned: ['syn-shop'], source: null, stored: 'qa-legacy-block' });
+  const paper = page.locator('#previewContent');
+  await expect(paper.locator('.document-current')).toContainText('Verkaufsanzeige');
+  await expect(paper.locator('.document-current [aria-label="Absatz entfernen"]')).toHaveCount(0);
+  await expect(paper.locator('[aria-label="Absatz entfernen"]')).toHaveCount(1);
 });
 
 test('chapter headings need no text and an emptied paragraph stays until it is removed', async ({page}) => {

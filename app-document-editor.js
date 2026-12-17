@@ -223,7 +223,7 @@ const DocumentEditor = (() => {
         nav.textContent = heading.textContent || 'Freier Absatz';
       };
       const lines = [...block.querySelectorAll(':scope > p:not(.source-line)')];
-      const text = lines.shift() || (m.values.documentOnly ? document.createElement('p') : null);
+      const text = lines.shift() || (isDocumentBlock(m) ? document.createElement('p') : null);
       if (text && !text.parentElement) block.append(text);
       if (text) {
         lines.forEach(line => line.remove());
@@ -245,7 +245,7 @@ const DocumentEditor = (() => {
         }));
         if (target) tools.lastChild.setAttribute('aria-label', delta < 0 ? 'Nach oben' : 'Nach unten');
       }
-      if (m.values.documentOnly === true) {
+      if (isDocumentBlock(m)) {
         tools.append(button('✕', () => remove(m)));
         tools.lastChild.title = 'Absatz entfernen';
         tools.lastChild.setAttribute('aria-label', 'Absatz entfernen');
@@ -259,7 +259,7 @@ const DocumentEditor = (() => {
     const current = session;
     const images = m.images.length ? ` Die ${m.images.length === 1 ? 'zugeordnete Abbildung wird' : `${m.images.length} zugeordneten Abbildungen werden`} mit entfernt.` : '';
     if (!await confirmAction(`Diesen Absatz aus dem Dokument entfernen?${images} Rückgängig machen ist danach im Vorgang möglich.`)) return;
-    if (!active() || current !== session || !project.modules.includes(m)) return;
+    if (!active() || current !== session || !project.modules.includes(m) || !isDocumentBlock(m)) return;
     const order = [...session.blocks.keys()];
     const next = order[order.indexOf(m.id) + 1] || order[order.indexOf(m.id) - 1] || null;
     deleteCanvasModule(m.id);

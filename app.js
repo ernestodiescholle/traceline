@@ -2408,8 +2408,15 @@ function explicitRelationEvaluation(sourceId, targetId, status, relationType) {
     ...(['probable', 'definite'].includes(status) && accountHolderPair(sourceId, targetId, relationType) ? {scope: 'accountHolder'} : {})};
 }
 
+// A stored link to a report paragraph (older 0.24 test data) is no derivation source.
+function derivationSource(module, moduleIndex = null) {
+  const id = module.values.derivedFromId;
+  const source = moduleIndex instanceof Map ? moduleIndex.get(id) : project.modules.find((item) => item.id === id);
+  return isDocumentBlock(source) ? undefined : source;
+}
+
 function reportAttributionContext(module) {
-  const source = project.modules.find(item => item.id === module.values.derivedFromId);
+  const source = derivationSource(module);
   const knownBasis = new Set(["profileImage", "username", "email", "phone", "displayName", "url", "organization", "location", "identifier", "payment"]);
   const basis = Array.isArray(module.values.relationBasis) ? module.values.relationBasis.filter(key => knownBasis.has(key)) : [];
   const customBasis = activeCustomRelationBasis(module.values);
@@ -2429,7 +2436,7 @@ function reportAttributionContext(module) {
 }
 
 function reportFactFromModule(module, moduleIndex = null) {
-  const source = moduleIndex instanceof Map ? moduleIndex.get(module.values.derivedFromId) : project.modules.find((item) => item.id === module.values.derivedFromId);
+  const source = derivationSource(module, moduleIndex);
   const sourceConfig = source ? accountReportConfig[source.type] : null;
   const attribution = reportAttributionContext(module);
   const config = accountReportConfig[module.type];

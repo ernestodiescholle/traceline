@@ -126,7 +126,7 @@ function collectReportData() {
   // never silently regenerates it from newer research inputs.
   const reportParagraphs = numberReportFigures(modules.flatMap((module, index) => {
     const text = reportModuleText(module);
-    if (!text && !module.images.length && !module.attachments.length && !module.values.documentOnly) return [];
+    if (!text && !module.images.length && !module.attachments.length && !isDocumentBlock(module)) return [];
     return [{ id: module.id, moduleIds: [module.id], modules: [module], title: usedReportHeading(module, facts[index]),
       text, style: module.autoText ? facts[index].style : "manual", status: facts[index].status }];
   }));

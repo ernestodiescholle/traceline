@@ -57,8 +57,11 @@
     }
     return { x: minX > maxX ? 0 : Math.max(minX, Math.min(maxX, dx)), y: minY > maxY ? 0 : Math.max(minY, Math.min(maxY, dy)) };
   }
+  // Paragraphs written in the report editor are no research findings. Older 0.24 test
+  // data may still name one as a source; such links are ignored, not rewritten.
+  const documentBlock = m => m?.type === 'freeText' && m.values?.documentOnly === true;
   function relations(project) {
-    const ids = new Set(project.modules.map(m => m.id));
+    const ids = new Set(project.modules.filter(m => !documentBlock(m)).map(m => m.id));
     return [
       ...project.modules.filter(m => m.values.derivedFromId).map(m => ({ sourceId: m.values.derivedFromId, targetId: m.id,
         relationType: m.values.relationType || 'derived', relationBasis: m.values.relationBasis || [], connectionLabel: m.values.connectionLabel || '', primary: true })),
@@ -108,7 +111,7 @@
     return [...entries.values()];
   }
   function normalizePinnedFinds(input, modules, personId) {
-    const valid = new Set(modules.filter(m => m.id !== personId && m.type !== 'person' && !m.values.canvasNote).map(m => m.id));
+    const valid = new Set(modules.filter(m => m.id !== personId && m.type !== 'person' && !m.values.canvasNote && !documentBlock(m)).map(m => m.id));
     return [...new Set(Array.isArray(input) ? input : [])].filter(id => typeof id === 'string' && valid.has(id));
   }
   // Undirected reachability discovers review candidates, never ownership. Root and other
