@@ -1,6 +1,6 @@
 {
   "name": "osint-berichtsbaukasten",
-  "version": "0.24.0",
+  "version": "0.24.1",
   "private": true,
   "homepage": "https://github.com/ernestodiescholle/traceline",
   "repository": { "type": "git", "url": "git+https://github.com/ernestodiescholle/traceline.git" },

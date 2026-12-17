@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.24.1 · in Vorbereitung
+
+- Eigene Abschnitte aus dem Dokument erscheinen auch bei älteren Testständen nicht als Quelle, Personenfund oder Beziehung im Bericht.
+- Nur eigene Abschnitte lassen sich im Dokument entfernen, Recherchekarten nie.
+- Das Windows-Setup gibt es wieder in der aktuellen Version.
+
 ## 0.24.0 · 17.12.2026
 
 - Der Bericht lässt sich jetzt direkt im Dokument nachbearbeiten (**Bericht → Dokument bearbeiten**): Texte anpassen, eigene Absätze und Kapitel einfügen. Der Canvas bleibt davon unberührt.
