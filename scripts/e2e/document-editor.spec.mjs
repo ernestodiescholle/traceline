@@ -14,7 +14,7 @@ async function openEditor(page, transform = () => {}) {
   await expect(page.locator('#previewContent .document-current')).toBeVisible();
 }
 
-test('document edits share the case, survive reload and reach Word', async ({page}) => {
+test('document edits share the case, survive reload and reach the internal DOCX generator', async ({page}) => {
   await openEditor(page);
   const paper = page.locator('#previewContent');
   await paper.locator('[data-edit-label="Organisation"]').fill('QA Studio');
@@ -267,12 +267,12 @@ test('one local rewrite uses only the selection, blocks changed numbers, and can
   const dialog = page.locator('.document-suggestion');
   await expect(dialog.getByRole('status')).toContainText('Inhaltsprüfung');
   expect(await page.evaluate(()=>window.qaInput)).toEqual(['rewrite','Alt 42']);
-  await expect(dialog.getByText('Markierten Text ersetzen')).toBeDisabled();
+  await expect(dialog.getByText('Übernehmen')).toBeDisabled();
   await page.evaluate(()=>{window.qaNext=true;});
   await dialog.getByText('Neuer Vorschlag').click();
   await expect(dialog.getByRole('status')).toHaveText('Neu 42');
   await expect(field).toHaveText('A Alt 42 B');
-  await dialog.getByText('Markierten Text ersetzen').click();
+  await dialog.getByText('Übernehmen').click();
   await expect(field).toHaveText('A Neu 42 B');
   await field.press('ControlOrMeta+z');
   await expect(field).toHaveText('A Alt 42 B');
@@ -313,4 +313,160 @@ test('optional hierarchical numbering stays outside editable headings', async ({
   expect(pages[0]).not.toContain('QAHaupt');
   expect(pages.slice(1).join('')).toContain('1.QAHaupt1.1.QAUnter');
 
+});
+test('two undos and redos after deleting, typing and inserting never mix old and new report text', async ({page}) => {
+  await openEditor(page);
+  await page.evaluate(() => window.eval("profileStore.phrases=[{id:'p1',title:'QA Probe',text:' [Probe]'}]"));
+  const field = page.locator('#previewContent .document-current [data-edit-label="Absatz bearbeiten"]');
+  await field.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await page.keyboard.type('QA Text');
+  await page.locator('#documentActions [aria-controls=documentPhrases]').click();
+  const insert = page.locator('#documentPhrases article').getByText('Einfügen');
+  await insert.click();
+  const check = async text => {
+    await expect(field).toHaveText(text,{timeout:1500});
+    expect(await page.evaluate(()=>window.eval("reportModuleText(project.modules.find(m=>m.id==='syn-offer'))"))).toBe(text);
+  };
+  await check('QA Text [Probe]');
+  for (const [command,text] of [['z','QA Text'],['z',''],['Shift+z','QA Text'],['Shift+z','QA Text [Probe]']]) {
+    await field.press('ControlOrMeta+' + command);
+    await check(text);
+  }
+  await insert.click();
+  await check('QA Text [Probe] [Probe]');
+  await field.press('ControlOrMeta+z');
+  await field.press('ControlOrMeta+z');
+  await check('QA Text');
+  await field.press('ControlOrMeta+Shift+z');
+  await check('QA Text [Probe]');
+  await field.press('End');
+  await page.keyboard.type(' Ende');
+  await field.press('ControlOrMeta+Shift+z');
+  await check('QA Text [Probe] Ende');
+  await field.evaluate(el=>{
+    el.textContent='Ungültiger Verlauf';
+    el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'historyUndo'}));
+  });
+  await check('QA Text [Probe]');
+  await field.press('ControlOrMeta+Shift+z');
+  await check('QA Text [Probe] Ende');
+  await page.locator('#closePreviewButton').click();
+  expect(await page.evaluate(()=>window.eval('saveDraft()'))).toBe(true);
+  await page.reload();
+  await page.locator('[data-open-case]').first().click();
+  await page.locator('#printButton').click();
+  await expect(page.locator('#previewContent')).toContainText('QA Text [Probe] Ende');
+  await expect(page.locator('#previewContent')).not.toContainText('Ungültiger Verlauf');
+});
+
+test('visible siblings share unique numbers with all eight outline settings', async ({page}) => {
+  await openEditor(page);
+  const runs = await page.evaluate(()=>window.eval(`(()=>{
+    const seed=project.modules.find(m=>m.id==='syn-offer');
+    const order=['entity','chapter','entity','sub','entity','chapter','entity','sub','entity'];
+    project.modules=order.map((kind,i)=>{
+      const m=structuredClone(seed);
+      m.id='qa-'+i;
+      if(kind!=='entity'){
+        m.type='freeText';m.autoText=false;m.narrative='';
+        m.values={documentOnly:true,documentKind:kind,includeInReport:true,heading:kind,reportHeading:kind};
+      }
+      return m;
+    });
+    return Array.from({length:8},(_,mask)=>{
+      Object.assign(project.report,{numberChapters:!!(mask&4),numberSubs:!!(mask&2),numberEntities:!!(mask&1)});
+      return collectReportData().reportParagraphs.map(p=>p.prefix?.trim()||'');
+    });
+  })()`));
+  for (const row of runs) {
+    expect(row).toHaveLength(9);
+    const numbers=row.filter(Boolean);
+    expect(new Set(numbers).size).toBe(numbers.length);
+  }
+  expect(runs[7]).toEqual(['1.','2.','2.1.','2.2.','2.2.1.','3.','3.1.','3.2.','3.2.1.']);
+  expect(runs[3]).toEqual(['1.','','2.','3.','3.1.','','4.','5.','5.1.']);
+});
+
+test('the paper fits with phrases and expanded review on laptop displays',async({page})=>{
+  await openEditor(page);
+  await page.locator('#documentActions [aria-controls=documentPhrases]').click();
+  const toggle=page.locator('#previewReview').getByText('Einblenden',{exact:true});
+  if(await toggle.isVisible()) await toggle.click();
+  await expect(page.locator('#previewReview ul')).toBeVisible();
+  for(const width of [1280,1440,1920]){
+    await page.setViewportSize({width,height:900});
+    await page.locator('#phraseDivider').press('ArrowLeft');
+    await expect.poll(()=>page.locator('.document-shell .preview-scroll').evaluate(el=>el.scrollWidth-el.clientWidth),{timeout:1700}).toBeLessThanOrEqual(1);
+  }
+});
+
+test('local wording keeps language edits selectable and blocks changed identifiers before copying or replacing', async ({page})=>{
+  await openEditor(page);
+  await page.evaluate(()=>window.eval(`
+    refreshLocalLlmStatus=async()=>{};
+    reportLlmUnavailableReason=()=>'';
+    textGenerationSettings={provider:'localLlm',model:'synthetic',status:'ready',runtimeAvailable:true};
+    requestLocalLlmText=async()=>window.qaOutput;
+  `));
+  const field=page.locator('#previewContent .document-current [data-edit-label="Absatz bearbeiten"]');
+  const source='Lena hat vermutlich nicht 30 Euro über https://test.example an @qa bezahlt.';
+  const proposal='Mira hat 30 Euro über https://test.example an @qa bezahlt.';
+  await field.fill(source);
+  await field.evaluate((el,text)=>{
+    window.qaOutput=text;
+    getSelection().selectAllChildren(el);
+    el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+  },proposal);
+  await page.locator('.document-menu').getByText('KI-Formulierungsvorschlag').click();
+  const dialog=page.locator('.document-suggestion');
+  const accept=dialog.getByText('Übernehmen');
+  const again=dialog.getByText('Neuer Vorschlag');
+  await expect(dialog.getByRole('status')).toHaveText(proposal);
+  await expect(dialog.locator('p:first-of-type mark').filter({hasText:'nicht'})).toHaveCount(1);
+  await expect(dialog.locator('[role=status] mark').first()).toHaveText('Mira');
+  await expect(accept).toBeEnabled();
+  for (const [from,to] of [['Euro','USD'],['test.example','other.example'],['@qa','@qb'],['30','40']]){
+    await page.evaluate(text=>{window.qaOutput=text;},proposal.replace(from,to));
+    await again.click();
+    await expect(dialog.getByRole('status')).toContainText('Inhaltsprüfung');
+    await expect(accept).toBeDisabled();
+    await expect(dialog.getByText('Kopieren')).toBeDisabled();
+  }
+  await expect(field).toHaveText(source);
+  await page.evaluate(text=>{window.qaOutput=text;},proposal);
+  await again.click();
+  await accept.click();
+  await expect(field).toHaveText(proposal);
+  await field.press('ControlOrMeta+z');
+  await expect(field).toHaveText(source);
+});
+
+test('two adjacent chapter headings share a PDF page and a subheading stays with the start of long text', async ({page})=>{
+  await openEditor(page);
+  const pages=await page.evaluate(async()=>{
+    const paper=window.eval(`(()=>{
+      const docs=['chapter','chapter','sub','plain'].map((documentKind,i)=>({
+        id:'qa-'+i,type:'freeText',autoText:false,images:[],attachments:[],
+        values:{documentOnly:true,documentKind,includeInReport:true,reportHeading:['Alpha','Bravo','Charlie',''][i]},
+        narrative:i===3?'Starttext '+('Langer Absatz. '.repeat(410))+'Endtext':''
+      }));
+      project.modules=docs;
+      project.report.chapterPages=true;
+      const root=document.createElement('article');
+      renderPrintReport(collectReportData(),null,root);
+      return root;
+    })()`);
+    const pdfjs=await window.loadPdfJs();
+    const blob=await window.ReportPdf.create(paper,window.eval('REPORT_LAYOUT'));
+    const loading=pdfjs.getDocument({data:new Uint8Array(await blob.arrayBuffer())});
+    try{
+      const pdf=await loading.promise, result=[];
+      for(let i=1;i<=pdf.numPages;i++) result.push((await (await pdf.getPage(i)).getTextContent()).items.map(item=>item.str).join('').replace(/\s/g,''));
+      return result;
+    }finally{await loading.destroy();}
+  });
+  expect(pages.find(text=>text.includes('Alpha'))).toContain('AlphaBravoCharlieStarttext');
+  expect(pages.join('')).toContain('Endtext');
 });

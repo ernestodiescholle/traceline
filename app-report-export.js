@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
-// TraceLine – OSINT report preview and export (PDF and Word).
+// TraceLine – OSINT preview and PDF export. The legacy DOCX generator remains internal.
 // Classic script, loaded before app.js; shares its global scope (moved unchanged from app.js).
 function validateForPrint() {
   return buildReportAnalysis().issues
@@ -130,24 +130,32 @@ function collectReportData() {
     return [{ id: module.id, moduleIds: [module.id], modules: [module], title: usedReportHeading(module, facts[index]),
       text, style: module.autoText ? facts[index].style : "manual", status: facts[index].status }];
   }));
-  let chapter = 0, sub = 0, entity = 0;
+  // Unnumbered levels are transparent. Numbered siblings, including findings
+  // before the first heading, share their visible parent's sequence.
   const settings = project.report;
+  const root = { prefix: "", count: 0 };
+  let chapter = root, sub = root, previous;
+  function child(parent) {
+    return { prefix: parent.prefix + (++parent.count) + ".", count: 0 };
+  }
   for (const paragraph of reportParagraphs) {
     const module = paragraph.modules[0];
     const kind = isDocumentBlock(module) ? module.values.documentKind : "entity";
     paragraph.kind = kind;
     if (kind === "chapter") {
-      chapter++;
-      if (settings.numberChapters) sub = entity = 0;
-      if (settings.numberChapters) paragraph.prefix = chapter + ". ";
-      paragraph.pageBreak = settings.chapterPages === true;
+      chapter = settings.numberChapters ? child(root) : root;
+      sub = chapter;
+      if (settings.numberChapters) paragraph.prefix = chapter.prefix + " ";
+      const emptyPrevious = previous?.kind === "chapter" && !previous.text.trim()
+        && !previous.modules.some(m => m.images.length || m.attachments?.length);
+      paragraph.pageBreak = settings.chapterPages === true && !emptyPrevious;
     } else if (kind === "sub") {
-      sub++;
-      if (settings.numberSubs) entity = 0;
-      if (settings.numberSubs) paragraph.prefix = (chapter && settings.numberChapters ? chapter + "." : "") + sub + ". ";
+      sub = settings.numberSubs ? child(chapter) : chapter;
+      if (settings.numberSubs) paragraph.prefix = sub.prefix + " ";
     } else if (kind === "entity" && settings.numberEntities && paragraph.title) {
-      paragraph.prefix = [settings.numberChapters && chapter, settings.numberSubs && sub, ++entity].filter(Boolean).join(".") + ". ";
+      paragraph.prefix = child(sub).prefix + " ";
     }
+    previous = paragraph;
   }
   const assignment = reportAssignment(c);
   const information = String(c.providedInfo || "").split(/\r?\n/).map((line) => line.trim().replace(/^[-•*]\s*/, "")).filter(Boolean);

@@ -3002,8 +3002,23 @@ body.case-mode-documentation [data-canvas-start] { display: none !important; }
 .kind-sample { background:white; color:#222; padding:12px; font:10.5pt 'Report Sans',sans-serif; }
 #previewContent .document-page-break { border-top:1px dashed #8295a8; padding-top:14px; }
 #documentOutline .document-sub { padding-left:25px; }
-@media(max-width:1150px) {
+@media(max-width:1200px) {
   .document-shell:has(#documentPhrases:not([hidden])) { flex-direction:column; }
   #documentPhrases:not([hidden]) { width:100%!important; height:40%; }
   #phraseDivider { display:none; }
 }
+
+/* Let the review stack above the paper when the editor's sidebars take space. */
+.document-shell:has(#documentPhrases:not([hidden]), #documentOutline:not([hidden])) .preview-scroll:has(.preview-review ul:not([hidden])) {
+  display:block;
+}
+.document-shell:has(#documentPhrases:not([hidden]), #documentOutline:not([hidden])) .preview-scroll .preview-review:has(ul:not([hidden])) {
+  position:sticky;
+  top:0;
+  max-height:32vh;
+  overflow:auto;
+}
+.document-suggestion h2 { display:flex; justify-content:space-between; align-items:center; }
+.document-suggestion mark { color:inherit; background:var(--warning-soft); border-radius:3px; }
+.document-suggestion [role=status] mark { background:var(--success-soft); border-bottom:1px solid var(--success); }
+.document-suggestion footer { margin-top:14px; }

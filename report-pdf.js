@@ -83,7 +83,7 @@
         for (const char of value) {
           const key = bold + char;
           if (/\s/u.test(char) || seenGlyphs.has(key)) continue;
-          if (!font.characterToGlyph(char.codePointAt(0))) throw new Error('PDF-Schrift unterstützt dieses Zeichen nicht: ' + char + '. Bitte DOCX verwenden.');
+          if (!font.characterToGlyph(char.codePointAt(0))) throw new Error('PDF-Schrift unterstützt dieses Zeichen nicht: ' + char + '. Bitte das Zeichen ersetzen.');
           seenGlyphs.add(key);
         }
       }
@@ -141,7 +141,16 @@
           }
         }
         if (element.matches('.evidence-appendix,.document-page-break')) forced.push(box.y);
-        if (element.matches('.report-page-header,.report-meta,.facts,.report-intro,.confidence-score,.signature-block,.evidence-figure,.investigation-export-paragraph,tr,p,li')) protect(box);
+        if (element.matches('.report-page-header,.report-meta,.facts,.report-intro,.confidence-score,.signature-block,.evidence-figure,.investigation-export-paragraph,tr,li')) protect(box);
+        if (element.matches('p')) {
+          if (box.h <= pageHeight / 3) protect(box);
+          else {
+            // Line boxes remain protected. Allow long paragraphs to flow
+            // across pages while keeping their first and last lines together.
+            protect({ y:box.y, h:36 });
+            protect({ y:box.y + box.h - 36, h:36 });
+          }
+        }
         // A short finding and its source should move to the next page together.
         // Leave long sections and illustrated reports to the paragraph rules.
         if (element.matches('.module-report:not(.has-evidence)') && box.h <= pageHeight / 3 && element.querySelector('.source-line')) protect(box);
@@ -168,9 +177,13 @@
         }
         if (element.matches('h1,h2,h3')) {
           // Keep a heading with at least two lines of the next content block.
-          const next = element.nextElementSibling || element.parentElement.nextElementSibling;
+          const following = element.parentElement.nextElementSibling;
+          const next = element.nextElementSibling || (following?.matches('.module-report')
+            ? following.querySelector('h3,p,figure') || following : following);
           const nextBox = next ? rect(next.getBoundingClientRect()) : box;
-          protect({ y: box.y, h: Math.max(box.h, nextBox.y - box.y + Math.min(nextBox.h, 36)) });
+          if (!next?.closest('.document-page-break') || next.closest('.module-report') === element.closest('.module-report')) {
+            protect({ y: box.y, h: Math.max(box.h, nextBox.y - box.y + Math.min(nextBox.h, 36)) });
+          } else protect(box);
         }
       }
       visit(paper);

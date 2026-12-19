@@ -21,7 +21,7 @@ test('OSINT shows review hints at the paragraph and keeps the path clear', async
   await expect(page.locator('#reportContext .context-checks')).toHaveCount(0);
 });
 
-test('an OSINT case has the same report header in preview, PDF and Word', async ({ page }, testInfo) => {
+test('an OSINT case has the same report header in preview, PDF and internal DOCX', async ({ page }, testInfo) => {
   const lines = ['QA Organisation', 'QA Abteilung', 'QA Sachgebiet'];
   await openSyntheticOsint(page, data => {
     Object.assign(data.case, { authority: lines[0], directorate: lines[1], organizationalUnit: lines[2] });

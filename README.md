@@ -46,7 +46,7 @@ Solche Warnungen erscheinen, weil die Pakete nicht mit einem kostenpflichtigen E
 | 🔗 **Bewertete Verbindungen** | Zu jeder Verbindung hältst du fest, welches Merkmal sie stützt und wie sicher du dir bist. |
 | 🔎 **Übersichten** | Die Rechercheübersicht zeigt den Weg vom Hinweis bis zum Ergebnis, die Personenübersicht fasst angeheftete Funde als Steckbrief zusammen. Beide lassen sich als PNG speichern. |
 | 📝 **Bericht mit Rückverweis** | Funde auswählen, Absätze ordnen und formulieren. Mit **Im Canvas zeigen** gelangst du von einem Absatz zur zugehörigen Karte und prüfst die Grundlage. |
-| 📄 **PDF und Word** | Vor dem Export prüft TraceLine gezielt, ob Quellen fehlen, eine Herleitung unklar ist oder Belegdateien noch keine Prüfsumme haben. |
+| 📄 **PDF-Export** | Vor dem Export prüft TraceLine gezielt, ob Quellen fehlen, eine Herleitung unklar ist oder Belegdateien noch keine Prüfsumme haben. |
 | 🗂️ **Dokumentation** | Ein zweiter Modus für chronologische Abläufe mit Checklisten und Vorlagen. |
 | 🔁 **Weitergabe und Sicherung** | Einzelne Vorgänge als ZIP weitergeben, Vollsicherungen übernehmen – mit Vergleich vor dem Import. |
 | 🤖 **Optionale lokale KI** | Formulierungshilfe mit einem selbst gewählten Sprachmodell, das komplett auf deinem Rechner läuft, zum Beispiel Gemma 4 12B ([Download und Einrichtung](docs/LOKALE-KI.md)). Ohne Modell funktioniert alles genauso. |
@@ -86,7 +86,7 @@ Fehlermeldungen, Verbesserungsvorschläge und Beiträge sind willkommen. Bitte v
 
 ## English
 
-**TraceLine by Scholle** is a local-first desktop workspace for open-source research. Capture every finding as a card with its evidence (screenshots, files, source, access time, SHA-256), connect the cards into a research trail, and write PDF or Word reports. In the report editor you can jump from a paragraph back to its card and check the sources and evidence. No account, no cloud, works offline. An optional local language model can help with wording; no model is bundled. The interface is in German. Release packages for macOS and Windows are not signed with a developer certificate and the macOS package is not notarized; verify them against `SHA256SUMS.txt`. To try the browser version with fictional data, run `npm ci` and `npm start` with Node.js 22 and visit `http://127.0.0.1:4273`.
+**TraceLine by Scholle** is a local-first desktop workspace for open-source research. Capture every finding as a card with its evidence (screenshots, files, source, access time, SHA-256), connect the cards into a research trail, and write PDF reports. In the report editor you can jump from a paragraph back to its card and check the sources and evidence. No account, no cloud, works offline. An optional local language model can help with wording; no model is bundled. The interface is in German. Release packages for macOS and Windows are not signed with a developer certificate and the macOS package is not notarized; verify them against `SHA256SUMS.txt`. To try the browser version with fictional data, run `npm ci` and `npm start` with Node.js 22 and visit `http://127.0.0.1:4273`.
 
 ## Lizenz
 

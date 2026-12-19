@@ -97,7 +97,7 @@ test('unavailable browser lock explains the protection and preserves the store',
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original);
 });
 
-test('Word retains entity images while appendix and confidence display stay independently optional', async ({ page }, testInfo) => {
+test('Internal DOCX retains entity images while appendix and confidence display stay independently optional', async ({ page }, testInfo) => {
   const item = { ...synthetic, id: 'docx-evidence-toggle', modules: [{
     id: 'image-evidence', type: 'tiktok', autoText: false,
     narrative: 'Ein künstlicher Bildbeleg wurde dokumentiert.',
@@ -173,7 +173,7 @@ for (const theme of ['light', 'dark', 'system']) {
 }
 
 for (const logo of [false, true]) {
-  test(`Word and PDF downloads and long evidence names; logo=${logo}`, async ({ page }, testInfo) => {
+  test(`Internal DOCX and PDF downloads and long evidence names; logo=${logo}`, async ({ page }, testInfo) => {
     await ready(page);
     page.on('dialog', dialog => dialog.accept());
     if (logo) {

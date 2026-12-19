@@ -26,11 +26,35 @@ function investigationIssueList(issues, outline) {
 
 // Word-level comparison for "Neue Fassung": added words are marked, dropped
 // ones struck through (longest common subsequence; paragraphs are short).
-function investigationWordDiff(before, after) {
+function investigationWordDiff(before, after, separate = false) {
   const a = String(before || "").split(/(\s+)/u).filter(Boolean), b = String(after || "").split(/(\s+)/u).filter(Boolean);
-  if (a.length * b.length > 250000) return escapeHtml(after);
+  if (a.length * b.length > 250000) {
+    if (!separate) return escapeHtml(after);
+    // Keep comparisons bounded for very long selections.
+    let left = 0, right = 0;
+    while (left < a.length && a[left] === b[left]) left++;
+    while (right < Math.min(a.length,b.length)-left && a.at(-right-1) === b.at(-right-1)) right++;
+    return [a,b].map(parts => escapeHtml(parts.slice(0,left).join("")) +
+      "<mark>" + escapeHtml(parts.slice(left,parts.length-right).join("")) + "</mark>" +
+      escapeHtml(parts.slice(parts.length-right).join("")));
+  }
   const table = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+  if (separate) {
+    // Preserve each side verbatim, including whitespace, for the editor.
+    const sides = ["", ""];
+    const mark = word => /\S/u.test(word) ? "<mark>" + escapeHtml(word) + "</mark>" : word;
+    let i = 0, j = 0;
+    while (i < a.length || j < b.length) {
+      if (i < a.length && a[i] === b[j]) {
+        sides[0] += escapeHtml(a[i++]);
+        sides[1] += escapeHtml(b[j++]);
+      } else if (j < b.length && (i === a.length || table[i][j+1] >= table[i+1][j])) {
+        sides[1] += mark(b[j++]);
+      } else sides[0] += mark(a[i++]);
+    }
+    return sides;
+  }
   // Each changed stretch reads as "old (struck) → new (marked)", not word by word interleaved.
   let html = "", i = 0, j = 0, removed = [], added = [];
   const flush = () => {

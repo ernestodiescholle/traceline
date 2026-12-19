@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
 
-// Editing decorates only the visible copy. PDF and Word always use fresh snapshots.
+// Editing decorates only the visible copy. PDF export always uses a fresh snapshot.
 const DocumentEditor = (() => {
   let session;
   const byId = id => document.getElementById(id);
@@ -327,14 +327,14 @@ const DocumentEditor = (() => {
     if (!Array.isArray(recent)) recent = [];
     function size(value = width, persist = false, openingOutline = false) {
       const outline = byId('documentOutline');
-      if (!panel.hidden && !outline.hidden && innerWidth < 1390 && innerWidth > 1150) {
+      if (!panel.hidden && !outline.hidden && innerWidth < 1450 && innerWidth > 1200) {
         const hide = openingOutline ? panel : outline;
         hide.hidden = true;
         byId('documentActions').querySelector('[aria-controls=' + hide.id + ']').setAttribute('aria-expanded','false');
         divider.hidden = panel.hidden;
       }
       const room = innerWidth - outline.offsetWidth;
-      const max = Math.min(780, Math.max(310, Math.min(innerWidth * .46, room - 825)));
+      const max = Math.min(780, Math.max(310, Math.min(innerWidth * .46, room - 882)));
       const pixels = Math.round(Math.min(max, Math.max(310, value || innerWidth * .31)));
       panel.style.width = pixels + 'px';
       for (const [key, n] of Object.entries({ min:310, max:Math.round(max), now:pixels })) divider.setAttribute('aria-value' + key, n);
@@ -375,31 +375,94 @@ const DocumentEditor = (() => {
       return saved;
     }
     document.addEventListener('selectionchange', rememberSelection, options);
-    // WebKit can group a programmatic insertion with the preceding typing.
-    // Keep an explicit boundary for the last insertion, scoped to this editor.
-    let insertion;
-    function restoreInsertion(event, redo) {
-      if (!insertion || !active() || insertion.field !== event.target || insertion.undone !== redo) return;
-      const {field, before, after} = insertion;
-      if (field.innerHTML !== (redo ? before : after).innerHTML) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const snapshot = redo ? after : before;
-      field.replaceChildren(...snapshot.cloneNode(true).childNodes);
-      getSelection().collapse(field, field.childNodes.length);
-      insertion.undone = !redo;
+    // Never mix browser undo records (which refer to live DOM nodes) with
+    // restored snapshots. Each editable field owns one bounded history.
+    const histories = new WeakMap();
+    let inserting = false;
+    function snapshot(field) {
+      const selection = getSelection();
+      function position(node, offset) {
+        if (!node || !field.contains(node)) return null;
+        const path = [];
+        while (node !== field) {
+          path.unshift(Array.prototype.indexOf.call(node.parentNode.childNodes, node));
+          node = node.parentNode;
+        }
+        return { path, offset };
+      }
+      return { content:field.cloneNode(true), start:position(selection.anchorNode,selection.anchorOffset),
+        end:position(selection.focusNode,selection.focusOffset) };
+    }
+    function history(field) {
+      if (!histories.has(field)) histories.set(field, { undo:[], redo:[], last:snapshot(field) });
+      return histories.get(field);
+    }
+    function restore(field, redo, nativeApplied = false) {
+      const h = history(field);
+      const state = (redo ? h.redo : h.undo).pop();
+      if (!state && !nativeApplied) return;
+      if (state) (redo ? h.undo : h.redo).push(nativeApplied ? h.last : snapshot(field));
+      const savedState = state || h.last;
+      field.replaceChildren(...savedState.content.cloneNode(true).childNodes);
+      const locate = point => point.path.reduce((node,i) => node.childNodes[i], field);
+      if (savedState.start && savedState.end) {
+        getSelection().setBaseAndExtent(locate(savedState.start),savedState.start.offset,locate(savedState.end),savedState.end.offset);
+      } else getSelection().collapse(field,field.childNodes.length);
+      h.last = savedState;
+      h.pending = h.group = null;
       lastHistoryAt = 0;
       field.oninput();
       flushNoteSave();
       rememberSelection();
     }
+    // Some menu commands cannot be cancelled in beforeinput. Intercept
+    // their input before the editable field writes the browser's stale DOM.
+    paper().addEventListener('input', event => {
+      if (!['historyUndo','historyRedo'].includes(event.inputType) || !histories.has(event.target)) return;
+      event.stopImmediatePropagation();
+      restore(event.target,event.inputType === 'historyRedo',true);
+    }, { ...options, capture:true });
     paper().addEventListener('keydown', event => {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z') restoreInsertion(event, event.shiftKey);
+      if (!event.target.matches('[data-edit-label]') || event.isComposing || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      event.preventDefault();
+      event.stopPropagation();
+      restore(event.target, key === 'y' || event.shiftKey);
     }, options);
     paper().addEventListener('beforeinput', event => {
-      if (event.cancelable && ['historyUndo','historyRedo'].includes(event.inputType)) restoreInsertion(event, event.inputType === 'historyRedo');
+      const field = event.target;
+      if (!field.matches('[data-edit-label]')) return;
+      if (['historyUndo','historyRedo'].includes(event.inputType)) {
+        if (event.cancelable) {
+          event.preventDefault();
+          restore(field,event.inputType === 'historyRedo');
+        }
+        return;
+      }
+      history(field).pending = snapshot(field);
     }, options);
-    paper().addEventListener('input', () => { insertion = null; }, options);
+    paper().addEventListener('input', event => {
+      const field = event.target;
+      if (!field.matches('[data-edit-label]')) return;
+      const h = history(field);
+      const before = h.pending || h.last;
+      const now = performance.now();
+      const group = !inserting && ['insertText','insertCompositionText','deleteContentBackward','deleteContentForward'].includes(event.inputType)
+        ? event.inputType : null;
+      const continuous = group && h.group === group && now - h.time < 900
+        && JSON.stringify(before.start) === JSON.stringify(h.last.end)
+        && JSON.stringify(before.start) === JSON.stringify(before.end);
+      if (!continuous) {
+        h.undo.push(before);
+        if (h.undo.length > 80) h.undo.shift();
+      }
+      h.redo.length = 0;
+      h.group = group;
+      h.time = now;
+      h.pending = null;
+      h.last = snapshot(field);
+    }, options);
     function write(target, value, replace = false) {
       if (!target || !target.field.isConnected || target.field.innerHTML !== target.original || !target.field.contains(target.range.startContainer)
           || !target.field.contains(target.range.endContainer) || target.range.toString() !== target.text || !active() || current !== session) {
@@ -413,13 +476,17 @@ const DocumentEditor = (() => {
       sel.removeAllRanges();
       sel.addRange(range);
       lastHistoryAt = 0;
-      const before = field.cloneNode(true);
+      const h = history(field);
+      h.pending = snapshot(field);
       const plain = field.getAttribute('aria-multiline') === 'true' ? value : value.replace(/\s*\n\s*/g,' ');
-      if (!document.execCommand('insertText', false, plain)) {
+      let ok;
+      inserting = true;
+      try { ok = document.execCommand('insertText', false, plain); }
+      finally { inserting = false; h.pending = null; }
+      if (!ok) {
         showToast('Einfügen nicht möglich. Bitte den Text kopieren.');
         return false;
       }
-      insertion = { field, before, after: field.cloneNode(true), undone:false };
       flushNoteSave();
       rememberSelection();
       return true;
@@ -472,22 +539,33 @@ const DocumentEditor = (() => {
       if (!panel.hidden) { size(); reload(); search.focus(); }
     };
 
+    function protectedValues(text) {
+      // Ignore sentence punctuation, keep complete handles, addresses and IDs.
+      const values = text.match(/(?:https?:\/\/|www\.)[^\s<>"„“]+|[\p{L}\d._%+-]+@[\p{L}\d.-]+|@[\p{L}\d_.-]+|[\p{L}\d_-]+(?:\.[\p{L}\d_-]+)*\.[a-z]{2,}(?:\/[^\s<>"„“]*)?|[+−-]?[\p{L}\d_-]*\d[\p{L}\d_-]*(?:[.,:/-]\d+)*|[€$£¥%]|\b(?:Euro|EUR|USD|GBP|CHF|Dollar)\b/giu) || [];
+      return values.map(value => value.replace(/[.,;:!?)]*$/u,'')).sort();
+    }
+
     function suggest(target) {
       const dialog = document.createElement('dialog');
       dialog.className = 'canvas-action-dialog document-suggestion';
-      dialog.innerHTML = '<h2>KI-Formulierungsvorschlag</h2><small>Original</small><p></p><small>Lokaler Vorschlag</small><p role="status"></p><footer></footer>';
+      dialog.innerHTML = '<h2>KI-Formulierungsvorschlag</h2><small>Original</small><p></p><small>Lokaler Vorschlag</small><p role="status"></p><small data-check>Bitte den Vorschlag vor der Übernahme inhaltlich prüfen.</small><footer></footer>';
       document.body.append(dialog);
-      dialog.querySelector('p').textContent = target.text;
+      const original = dialog.querySelector('p');
+      const hint = dialog.querySelector('[data-check]');
+      let suggestion;
       const output = dialog.querySelector('[role=status]');
       const valid = () => dialog.open && session === current && active();
       const again = button('Neuer Vorschlag', run);
-      const copyButton = button('Kopieren', () => copy(output.textContent));
-      const replace = button('Markierten Text ersetzen', () => {
+      const copyButton = button('Kopieren', () => copy(suggestion));
+      const replace = button('Übernehmen', () => {
         dialog.close();
-        write(target, output.textContent, true);
+        write(target, suggestion, true);
       });
       async function run() {
         again.disabled = copyButton.disabled = replace.disabled = true;
+        suggestion = '';
+        original.textContent = target.text;
+        hint.hidden = true;
         output.textContent = 'Formulierung wird lokal erstellt …';
         try {
           await refreshLocalLlmStatus();
@@ -499,16 +577,26 @@ const DocumentEditor = (() => {
             shouldStop: () => !valid() || textGenerationSettings.provider !== 'localLlm'
           });
           if (!valid()) return;
-          const tokens = text => (text.match(/https?:\/\/[^\s]+|[\p{L}\d._%+-]+@[\p{L}\d.-]+|[\p{L}\d_-]*\d[\p{L}\d_-]*(?:[.,:/-]\d+)*/gu) || []).sort();
-          if (result.reviewIssues?.length || !result.text.trim() || JSON.stringify(tokens(target.text)) !== JSON.stringify(tokens(result.text))) {
-            throw new Error('Der Vorschlag hat die Inhaltsprüfung nicht bestanden. Bitte erneut versuchen.');
+          if (!result.text.trim()) throw new Error('Das Modell hat keinen Vorschlag geliefert.');
+          if (JSON.stringify(protectedValues(target.text)) !== JSON.stringify(protectedValues(result.text))) {
+            throw new Error('Inhaltsprüfung: Zahlen, Beträge, Kennungen oder Links weichen ab. Bitte einen neuen Vorschlag erstellen.');
           }
-          output.textContent = result.text;
+          suggestion = result.text;
+          const [before, after] = investigationWordDiff(target.text, suggestion, true);
+          original.innerHTML = before;
+          output.innerHTML = after;
+          hint.hidden = false;
+          hint.textContent = result.reviewIssues?.length
+            ? 'Mögliche Bedeutungsänderung. Bitte Namen, Verneinungen und Aussagesicherheit prüfen.'
+            : 'Bitte den Vorschlag vor der Übernahme inhaltlich prüfen.';
           copyButton.disabled = replace.disabled = false;
         } catch (error) { if (valid()) output.textContent = errorText(error); }
         finally { again.disabled = false; }
       }
-      dialog.querySelector('footer').append(again,copyButton,replace,button('Schließen', () => dialog.close()));
+      const close = button('×', () => dialog.close());
+      close.setAttribute('aria-label','Schließen');
+      dialog.querySelector('h2').append(close);
+      dialog.querySelector('footer').append(again,copyButton,replace);
       dialog.onclose = () => dialog.remove();
       controller.signal.addEventListener('abort', () => dialog.close(), {once:true});
       dialog.showModal();

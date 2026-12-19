@@ -302,7 +302,7 @@ test('cancelled marquee never commits selection; blur/fullscreen/case reset clea
   }
 });
 
-test('PDF and Word use profile-free header and centered figure metadata, never excluded evidence', async ({ page }, info) => {
+test('PDF and internal DOCX use profile-free header and centered figure metadata, never excluded evidence', async ({ page }, info) => {
   await seed(page);
   const outputs = await page.evaluate(async () => {
     const p = window.eval('project'); p.case.authority = 'Testredaktion Nord'; p.case.directorate = 'Ressort Beispiel'; p.case.organizationalUnit = 'Prüfgruppe'; p.case.organizationExtra = 'Testanschrift 1';
