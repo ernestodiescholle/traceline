@@ -1,12 +1,11 @@
 # Änderungen
 
-## 0.25.0 · Lokaler Teststand
+## 0.25.0 · 19.12.2026 · macOS
 
 - Rückgängig und Wiederholen verwenden im Editor einen gemeinsamen Verlauf pro Textfeld für Eingaben, Bausteine und übernommene Vorschläge.
 - Änderungen an Formulierungen sind farblich markiert. Geänderte Zahlen, Beträge, erkannte Kennungen und Links verhindern die Übernahme. Die inhaltliche Prüfung bleibt bei der bearbeitenden Person.
 - Gliederung und PDF zählen gleichrangige Einträge fortlaufend. Leere Kapitel erzwingen keine zusätzliche Seite vor dem nächsten Kapitel. Lange Absätze können unter ihrer Überschrift beginnen und auf der nächsten Seite weiterlaufen.
 - Mit offenen Seitenleisten steht die Exportprüfung über dem Dokument.
-
 - Im Dokument ersetzen durchsuchbare Formulierungsbausteine den Canvas-Ausschnitt. Die Breite ist anpassbar. Im Reiter Bericht bleibt der Canvas-Ausschnitt verfügbar.
 - Markierter Text lässt sich als Baustein speichern oder lokal umformulieren. Erst nach Bestätigung ersetzt ein Vorschlag die Auswahl.
 - Innerhalb der Rechercheergebnisse stehen Fließtext, Kapitel, Unterkapitel und Zwischenüberschriften zur Verfügung. Kapitel lassen sich mit ihrem Inhalt verschieben. Nummerierung und PDF-Seitenwechsel sind optional.
