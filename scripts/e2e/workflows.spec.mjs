@@ -119,7 +119,7 @@ test('Word retains entity images while appendix and confidence display stay inde
     await option.setChecked(enabled);
     await page.locator('#printButton').click();
     const download = page.waitForEvent('download');
-    await page.locator('#wordExportButton').click();
+    await page.evaluate(() => window.eval('exportDocxReport()'));
     const result = await download;
     const target = testInfo.outputPath(`word-appendix-${enabled}.docx`);
     await result.saveAs(target);
@@ -137,7 +137,7 @@ test('Word retains entity images while appendix and confidence display stay inde
   await confidenceOption.setChecked(false);
   await page.locator('#printButton').click();
   const download = page.waitForEvent('download');
-  await page.locator('#wordExportButton').click();
+  await page.evaluate(() => window.eval('exportDocxReport()'));
   const result = await download;
   const target = testInfo.outputPath('word-without-confidence.docx');
   await result.saveAs(target);
@@ -193,7 +193,7 @@ for (const logo of [false, true]) {
     await expect(page.locator('#previewOverlay').getByRole('button', { name: /Pages/i })).toHaveCount(0);
     for (const [button, extension, magic] of [['wordExportButton', 'word.docx', 'PK'], ['systemPrintButton', 'report.pdf', '%PDF']]) {
       const download = page.waitForEvent('download');
-      await page.locator(`#${button}`).click();
+      if (button === 'wordExportButton') await page.evaluate(() => window.eval('exportDocxReport()')); else await page.locator(`#${button}`).click();
       const result = await download;
       const target = testInfo.outputPath(extension);
       await result.saveAs(target);

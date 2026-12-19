@@ -110,7 +110,7 @@
       if (!accountHolderText && !qualifiedPersonRelation(module) && claimsPersonIdentity(narrative)) {
         issues.push(issue("error", "unbacked-person-attribution", "Der Berichtstext behauptet eine Personenidentität ohne dokumentierte geeignete Relation.", [module.id]));
       }
-      const headingOnly = module.type === "freeText" && values.documentOnly === true && ["chapter", "sub"].includes(values.documentKind) && String(values.reportHeading || "").trim();
+      const headingOnly = module.type === "freeText" && values.documentOnly === true && ["chapter", "sub", "intermediate"].includes(values.documentKind) && String(values.reportHeading || "").trim();
       if (!narrative && headingOnly) {
         // A chapter or sub-chapter heading from the document editor needs no text of its own.
       } else if (!narrative || narrative.includes("[Berichtstext ergänzen]")) {

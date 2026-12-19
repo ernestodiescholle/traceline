@@ -130,6 +130,25 @@ function collectReportData() {
     return [{ id: module.id, moduleIds: [module.id], modules: [module], title: usedReportHeading(module, facts[index]),
       text, style: module.autoText ? facts[index].style : "manual", status: facts[index].status }];
   }));
+  let chapter = 0, sub = 0, entity = 0;
+  const settings = project.report;
+  for (const paragraph of reportParagraphs) {
+    const module = paragraph.modules[0];
+    const kind = isDocumentBlock(module) ? module.values.documentKind : "entity";
+    paragraph.kind = kind;
+    if (kind === "chapter") {
+      chapter++;
+      if (settings.numberChapters) sub = entity = 0;
+      if (settings.numberChapters) paragraph.prefix = chapter + ". ";
+      paragraph.pageBreak = settings.chapterPages === true;
+    } else if (kind === "sub") {
+      sub++;
+      if (settings.numberSubs) entity = 0;
+      if (settings.numberSubs) paragraph.prefix = (chapter && settings.numberChapters ? chapter + "." : "") + sub + ". ";
+    } else if (kind === "entity" && settings.numberEntities && paragraph.title) {
+      paragraph.prefix = [settings.numberChapters && chapter, settings.numberSubs && sub, ++entity].filter(Boolean).join(".") + ". ";
+    }
+  }
   const assignment = reportAssignment(c);
   const information = String(c.providedInfo || "").split(/\r?\n/).map((line) => line.trim().replace(/^[-•*]\s*/, "")).filter(Boolean);
   const includeEvidenceAppendix = project.report.includeEvidenceAppendix !== false;
@@ -209,9 +228,9 @@ function renderConfidenceScores(modules) {
 
 function renderPrintParagraph(paragraph, includeConfidenceScores = true) {
   const figures = paragraph.modules.flatMap((module) => module.images.map((image) => ({ module, image })));
-  const chapter = paragraph.modules[0]?.values?.documentKind === "chapter";
-  return `<article class="module-report ${figures.length ? "has-evidence" : ""}">
-    ${paragraph.title ? `<h3${chapter ? ' class="document-chapter"' : ''}>${escapeHtml(paragraph.title)}</h3>` : ""}
+  const style = ({ chapter: "document-chapter", sub: "document-subheading", intermediate: "document-intermediate" })[paragraph.kind] || "";
+  return `<article class="module-report ${paragraph.pageBreak ? "document-page-break " : ""}${figures.length ? "has-evidence" : ""}">
+    ${paragraph.title ? `<h3 class="${escapeHtml(String(style))}">${paragraph.prefix ? `<span class="document-number">${escapeHtml(paragraph.prefix)}</span>` : ""}<span class="document-heading">${escapeHtml(paragraph.title)}</span></h3>` : ""}
     ${paragraphs(paragraph.text)}
     ${includeConfidenceScores ? renderConfidenceScores(paragraph.modules) : ""}
     ${paragraph.modules.filter(module => !module.images.length).map(renderReportSource).join('')}
@@ -637,9 +656,8 @@ async function exportDocxReport() {
   activeReportExports++;
   const label = "Microsoft-Word-Datei";
   const button = elements.wordExportButton;
-  button.disabled = true;
-  const previousLabel = button.textContent;
-  button.textContent = "DOCX wird erstellt …";
+  const previousLabel = button?.textContent;
+  if (button) { button.disabled = true; button.textContent = "DOCX wird erstellt …"; }
   clearExportResult();
   try {
     const warnings = validateForPrint();
@@ -665,8 +683,7 @@ async function exportDocxReport() {
     alert(`Die ${label} konnte nicht erstellt werden. Bitte prüfe die Anlagen und versuche den Export erneut.`);
   } finally {
     activeReportExports--;
-    button.disabled = false;
-    button.textContent = previousLabel;
+    if (button) { button.disabled = false; button.textContent = previousLabel; }
   }
 }
 

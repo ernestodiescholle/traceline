@@ -35,7 +35,7 @@ test('an OSINT case has the same report header in preview, PDF and Word', async 
 
   for (const [button, filename] of [['wordExportButton', 'kopf.docx'], ['systemPrintButton', 'kopf.pdf']]) {
     const download = page.waitForEvent('download');
-    await page.locator(`#${button}`).click();
+    if (button === 'wordExportButton') await page.evaluate(() => window.eval('exportDocxReport()')); else await page.locator(`#${button}`).click();
     await (await download).saveAs(testInfo.outputPath(filename));
   }
   const word = await JSZip.loadAsync(await readFile(testInfo.outputPath('kopf.docx')));
@@ -86,7 +86,7 @@ for (const withProfileLogo of [true, false]) test(`a case logo file missing from
   }
   for (const [button, filename] of [['wordExportButton', 'fremd.docx'], ['systemPrintButton', 'fremd.pdf']]) {
     const download = page.waitForEvent('download');
-    await page.locator(`#${button}`).click();
+    if (button === 'wordExportButton') await page.evaluate(() => window.eval('exportDocxReport()')); else await page.locator(`#${button}`).click();
     await (await download).saveAs(testInfo.outputPath(filename));
   }
   const word = await JSZip.loadAsync(await readFile(testInfo.outputPath('fremd.docx')));

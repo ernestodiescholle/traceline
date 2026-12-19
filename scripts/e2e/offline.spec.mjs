@@ -35,7 +35,7 @@ test('both modes, reports and exports stay local', async ({ page }) => {
   await page.locator('#printButton').click();
   for (const button of ['wordExportButton', 'systemPrintButton']) {
     const download = page.waitForEvent('download');
-    await page.locator(`#${button}`).click();
+    if (button === 'wordExportButton') await page.evaluate(() => window.eval('exportDocxReport()')); else await page.locator(`#${button}`).click();
     await download;
   }
   await page.evaluate(() => window.eval('closePreview()'));

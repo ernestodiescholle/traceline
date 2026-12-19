@@ -708,6 +708,7 @@ function renderReportWorkspaceToolbar() {
           <div class="report-output-options" aria-label="Optionen für den Berichtsexport">
             <button type="button" class="button secondary small" data-edit-header>Kopfzeile bearbeiten</button>
             <label class="report-output-option"><input type="checkbox" data-report-confidence-scores ${project.report.includeConfidenceScores !== false ? "checked" : ""} /><span><strong>Confidence anzeigen</strong><small>Confidence-Score im Bericht anzeigen</small></span></label>
+            ${[["numberChapters","Kapitel nummerieren"],["numberSubs","Unterkapitel nummerieren"],["numberEntities","Entitätsüberschriften nummerieren"],["chapterPages","Kapitel auf neuer Seite beginnen"]].map(([key,label]) => `<label class="report-output-option"><input type="checkbox" data-layout-key="${key}" ${project.report[key] ? "checked" : ""}><span>${label}</span></label>`).join("")}
             <label class="report-output-option"><input type="checkbox" data-report-evidence-appendix ${project.report.includeEvidenceAppendix !== false ? "checked" : ""} /><span><strong>Anlagenverzeichnis aufnehmen</strong><small>Optional als neue letzte Seite; freigegebene Bilder bleiben enthalten</small></span></label>
           </div>
         </details>
@@ -926,6 +927,10 @@ function bindReportWorkspaceActions() {
     renderModules();
     scheduleSave();
   }));
+  elements.reportCanvas.querySelectorAll("[data-layout-key]").forEach(box => box.onchange = () => {
+    project.report[box.dataset.layoutKey] = box.checked;
+    scheduleSave();
+  });
   elements.reportCanvas.querySelectorAll("[data-report-evidence-appendix]").forEach((checkbox) => checkbox.addEventListener("change", () => {
     project.report.includeEvidenceAppendix = checkbox.checked;
     scheduleSave();

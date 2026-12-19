@@ -76,7 +76,7 @@ test('legacy paragraphs survive an edit, rejection and explicit review across re
     await expect(page.locator('#previewContent')).not.toContainText('changed.example.test');
     for (const [button, extension] of [['systemPrintButton', 'pdf'], ['wordExportButton', 'docx']]) {
       const download = page.waitForEvent('download');
-      await page.locator('#' + button).click();
+      if (button === 'wordExportButton') await page.evaluate(() => window.eval('exportDocxReport()')); else await page.locator('#' + button).click();
       await (await download).saveAs(info.outputPath(`report-${logo}.${extension}`));
     }
     await page.keyboard.press('Escape');

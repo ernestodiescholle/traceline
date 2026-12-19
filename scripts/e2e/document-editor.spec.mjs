@@ -23,17 +23,18 @@ test('document edits share the case, survive reload and reach Word', async ({pag
   const tools = page.locator('#documentActions');
   await tools.getByText('Gliederung').click();
   await expect(page.locator('#documentOutline')).toBeVisible();
-  await tools.getByText('Canvas-Ausschnitt').click();
-  await expect(page.locator('#documentContext .report-context-diagram')).toBeVisible();
+  await tools.getByText('Formulierungsbausteine').click();
+  await expect(page.locator('#documentPhrases')).toBeVisible();
   await tools.getByText('Einfügen').click();
   const dialog = page.locator('dialog[open]');
+  await dialog.locator('[name=kind]').selectOption('sub');
   await dialog.locator('[name=heading]').fill('QA Zusatz');
   await dialog.locator('[name=text]').fill('Eigener Text');
   await dialog.getByText('Speichern').click();
   await expect(paper.locator('.document-current')).toContainText('Eigener Text');
-  await expect(page.locator('#documentContext')).toContainText('ohne Canvas-Bezug');
+  await expect(tools.getByText('Canvas-Ausschnitt')).toHaveCount(0);
   const download = page.waitForEvent('download');
-  await page.locator('#wordExportButton').click();
+  await page.evaluate(() => window.eval('exportDocxReport()'));
   const zip = await JSZip.loadAsync(await readFile(await (await download).path()));
   const xml = await zip.file('word/document.xml').async('string');
   for (const text of ['QA Bericht','QA manuell','QA Zusatz','Eigener Text']) expect(xml).toContain(text);
@@ -100,10 +101,10 @@ test('chapter order, context details, header dialog and edited vector PDF', asyn
   }, [...pdf]);
   for (const value of ['QALayout','KapitelAlpha','FreierTesttext']) expect(text).toContain(value);
   expect(text).not.toContain('AusBerichtnehmen');
-  await tools.getByText('Canvas-Ausschnitt').click();
-  await expect(page.locator('#documentContext')).toContainText('ohne Canvas-Bezug');
-  await paper.locator('.document-current + article h3').click();
-  await page.locator('#documentContext .is-current').first().press('Enter');
+  await page.locator('#closePreviewButton').click();
+  await expect(tools.getByText('Canvas-Ausschnitt')).toHaveCount(0);
+  await page.locator('[data-module-id="syn-offer"] [data-focus-report-context]').click();
+  await page.locator('#reportContext .is-current').first().press('Enter');
   await expect(page.locator('.overview-entity-dialog')).toBeVisible();
   await dialog.locator('[data-popup-navigate]').click();
   await expect(page.locator('#previewOverlay')).toBeHidden();
@@ -221,4 +222,95 @@ test('chapter headings need no text and an emptied paragraph stays until it is r
   await expect(page.locator('.report-workspace-toolbar [role=status]')).toHaveText('Berichtstexte aktuell');
   await page.evaluate(() => window.eval('undoProject()'));
   await expect.poll(present).toBe(true);
+});
+
+test('phrase search keeps the caret and supports favorites and recent inserts', async ({page}) => {
+  await openEditor(page);
+  await page.evaluate(() => window.eval("profileStore.phrases=[{id:'p1',title:'QA Probe',category:'Tests',text:'Antwort'}]"));
+  const field = page.locator('#previewContent .document-current [data-edit-label="Absatz bearbeiten"]');
+  await page.setViewportSize({width:1800,height:950});
+  await field.fill('AB');
+  await field.press('End');
+  await field.press('ArrowLeft');
+  await page.locator('#documentActions [aria-controls=documentPhrases]').click();
+  const panel = page.locator('#documentPhrases');
+  const initialWidth = (await panel.boundingBox()).width;
+  await page.locator('#phraseDivider').press('ArrowLeft');
+  expect((await panel.boundingBox()).width).toBeGreaterThan(initialWidth);
+  await page.locator('#documentActions [aria-controls=documentOutline]').click();
+  expect((await page.locator('.document-shell .preview-scroll').boundingBox()).width).toBeGreaterThan(793);
+  await panel.locator('input').fill('Probe');
+  await panel.getByLabel('Als Favorit markieren').click();
+  await panel.getByText('Favoriten',{exact:true}).click();
+  await panel.getByText('Einfügen').click();
+  await expect(field).toHaveText('AAntwortB');
+  await panel.getByText('Zuletzt').click();
+  await expect(panel.locator('article p')).toHaveText('Antwort');
+});
+
+test('one local rewrite uses only the selection, blocks changed numbers, and can be undone', async ({page}) => {
+  await openEditor(page);
+  await page.evaluate(() => window.eval(`
+    refreshLocalLlmStatus=async()=>{};
+    reportLlmUnavailableReason=()=>'';
+    generateLocalReportBlock=async(task,{sourceText})=>{
+      window.qaInput=[task,sourceText];
+      return {text: window.qaNext ? 'Neu 42' : 'Neu 43'};
+    }`));
+  const field = page.locator('#previewContent .document-current [data-edit-label="Absatz bearbeiten"]');
+  await field.fill('A Alt 42 B');
+  await field.evaluate(el => {
+    getSelection().setBaseAndExtent(el.firstChild,2,el.firstChild,8);
+    el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:200,clientY:240}));
+  });
+  await page.locator('.document-menu').getByText('KI-Formulierungsvorschlag').click();
+  const dialog = page.locator('.document-suggestion');
+  await expect(dialog.getByRole('status')).toContainText('Inhaltsprüfung');
+  expect(await page.evaluate(()=>window.qaInput)).toEqual(['rewrite','Alt 42']);
+  await expect(dialog.getByText('Markierten Text ersetzen')).toBeDisabled();
+  await page.evaluate(()=>{window.qaNext=true;});
+  await dialog.getByText('Neuer Vorschlag').click();
+  await expect(dialog.getByRole('status')).toHaveText('Neu 42');
+  await expect(field).toHaveText('A Alt 42 B');
+  await dialog.getByText('Markierten Text ersetzen').click();
+  await expect(field).toHaveText('A Neu 42 B');
+  await field.press('ControlOrMeta+z');
+  await expect(field).toHaveText('A Alt 42 B');
+  await field.press('ControlOrMeta+Shift+z');
+  await expect(field).toHaveText('A Neu 42 B');
+  await field.press('ControlOrMeta+z');
+  await expect(field).toHaveText('A Alt 42 B');
+});
+
+test('optional hierarchical numbering stays outside editable headings', async ({page}) => {
+  await openEditor(page);
+  await page.evaluate(()=>window.eval('Object.assign(project.report,{numberChapters:true,numberSubs:true,chapterPages:true})'));
+  for (const [kind,label,prefix] of [['chapter','QA Haupt','1.'],['sub','QA Unter','1.1.']]) {
+    await page.locator('#documentActions').getByText('Einfügen').click();
+    const dialog = page.locator('dialog[open]');
+    await dialog.locator('[name=kind]').selectOption(kind);
+    await dialog.locator('[name=heading]').fill(label);
+    await dialog.getByText('Speichern').click();
+    const block = page.locator('#previewContent .document-current');
+    await expect(block.locator('.document-number')).toHaveText(prefix);
+    await expect(block.locator('.document-heading')).toHaveText(label);
+    if (kind==='chapter') await expect(block).toHaveClass(/document-page-break/);
+  }
+  await expect(page.locator('#wordExportButton')).toHaveCount(0);
+  const waiting = page.waitForEvent('download');
+  await page.locator('#systemPrintButton').click();
+  const pdf = await readFile(await (await waiting).path());
+  const pages = await page.evaluate(async bytes => {
+    const pdfjs = await window.loadPdfJs();
+    const loading = pdfjs.getDocument({data: Uint8Array.from(bytes)});
+    const doc = await loading.promise;
+    const texts = [];
+    try {
+      for (let i=1;i<=doc.numPages;i++) texts.push((await (await doc.getPage(i)).getTextContent()).items.map(item => item.str).join('').replace(/\s/g,''));
+      return texts;
+    } finally { await loading.destroy(); }
+  }, [...pdf]);
+  expect(pages[0]).not.toContain('QAHaupt');
+  expect(pages.slice(1).join('')).toContain('1.QAHaupt1.1.QAUnter');
+
 });

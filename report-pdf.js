@@ -140,7 +140,7 @@
             }
           }
         }
-        if (element.matches('.evidence-appendix')) forced.push(box.y);
+        if (element.matches('.evidence-appendix,.document-page-break')) forced.push(box.y);
         if (element.matches('.report-page-header,.report-meta,.facts,.report-intro,.confidence-score,.signature-block,.evidence-figure,.investigation-export-paragraph,tr,p,li')) protect(box);
         // A short finding and its source should move to the next page together.
         // Leave long sections and illustrated reports to the paragraph rules.

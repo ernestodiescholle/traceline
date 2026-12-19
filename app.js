@@ -843,7 +843,7 @@ function isDocumentBlock(module) {
 
 // A chapter or sub-chapter from the document editor may consist of its heading only.
 function isDocumentHeading(module) {
-  return isDocumentBlock(module) && ["chapter", "sub"].includes(module.values.documentKind) && Boolean(String(module.values.reportHeading || "").trim());
+  return isDocumentBlock(module) && ["chapter", "sub", "intermediate"].includes(module.values.documentKind) && Boolean(String(module.values.reportHeading || "").trim());
 }
 
 function canvasModuleVisible(module) {
@@ -1912,7 +1912,6 @@ const elements = {
   previewReview: document.querySelector("#previewReview"),
   previewCasesButton: document.querySelector("#previewCasesButton"),
   exportResult: document.querySelector("#exportResult"),
-  wordExportButton: document.querySelector("#wordExportButton"),
   mediaPreviewOverlay: document.querySelector("#mediaPreviewOverlay"),
   mediaPreviewTitle: document.querySelector("#mediaPreviewTitle"),
   mediaPreviewContent: document.querySelector("#mediaPreviewContent"),
@@ -4993,7 +4992,7 @@ window.addEventListener("resize", positionTopbarMoreMenu);
 document.querySelector("#printButton").addEventListener("click", () => {
   if (!isDocumentationCase()) printProject();
 });
-elements.wordExportButton.addEventListener("click", exportDocxReport);
+
 document.querySelector("#closePreviewButton").addEventListener("click", closePreview);
 elements.previewCasesButton.addEventListener("click", closePreviewToDashboard);
 elements.closeMediaPreviewButton.addEventListener("click", closeAttachmentPreview);

@@ -2784,7 +2784,7 @@ dependencies = [
 
 [[package]]
 name = "osint-berichtsbaukasten"
-version = "0.24.1"
+version = "0.25.0"
 dependencies = [
  "base64 0.22.1",
  "cfb 0.14.0",

@@ -146,6 +146,32 @@ const DocumentEditor = (() => {
   }
 
   // Own text of the report author. It stays in the report and never touches the Canvas.
+  const kinds = { plain: '¶  Absatz · Fließtext', chapter: '1.  Kapitel', sub: '1.1  Unterkapitel', intermediate: 'Fett · Zwischenüberschrift' };
+  const kindOptions = selected => Object.entries(kinds).map(([key,label]) =>
+    `<option value="${key}" ${key === selected ? 'selected' : ''}>${label}</option>`).join('');
+
+  function changeKind(m) {
+    const current = session;
+    smallCanvasDialog('Abschnitt ändern', `
+      <label class="field">Art<select name="kind">${kindOptions(m.values.documentKind)}</select></label>
+      <label class="field">Überschrift<input name="heading" value="${escapeHtml(usedReportHeading(m))}"></label>
+      <label class="field">Text<textarea name="text" rows="5">${escapeHtml(reportModuleText(m))}</textarea></label>
+      <span role="alert"></span>`, form => {
+      if (!active() || current !== session) return;
+      const kind = form.get('kind'), heading = form.get('heading').trim(), text = form.get('text');
+      if (kind !== 'plain' && !heading) {
+        document.querySelector('dialog[open] [role=alert]').textContent = 'Bitte Überschrift eingeben.';
+        return false;
+      }
+      Object.assign(m.values, { documentKind: kind, heading, reportHeading: heading });
+      if (text !== reportModuleText(m)) setReportModuleText(m,text,'manual');
+      lastHistoryAt = 0;
+      save();
+      renderModules();
+      refresh(m.id);
+    });
+  }
+
   function insert(after) {
     const current = session;
     const target = session.blocks.get(after);
@@ -159,13 +185,14 @@ const DocumentEditor = (() => {
     marker.scrollIntoView({ block: 'center' });
     const dialog = smallCanvasDialog('Abschnitt einfügen', `
       <p class="hint document-insert-place">Wird eingefügt ${place}. Die blaue Linie links im Dokument zeigt die Stelle.</p>
-      <label class="field">Art<select name="kind"><option value="plain">Absatz</option><option value="chapter">Kapitel</option><option value="sub">Unterkapitel</option></select></label>
+      <label class="field">Art<select name="kind">${kindOptions('plain')}</select></label>
+      <div class="kind-sample"></div>
       <label class="field">Überschrift<input name="heading"></label>
       <label class="field">Text<textarea name="text" rows="5"></textarea></label>
       <p class="hint">Der Abschnitt erscheint nur im Bericht. Der Canvas bleibt unverändert.</p>
       <span role="alert"></span>`, form => {
       if (!active() || current !== session) return;
-      const text = form.get('text').trim(), heading = form.get('heading').trim(), kind = form.get('kind');
+      const text = form.get('text').trim(), kind = form.get('kind'), heading = kind === 'plain' ? '' : form.get('heading').trim();
       if (kind === 'plain' ? !text : !heading) {
         document.querySelector('dialog[open] [role=alert]').textContent = kind === 'plain' ? 'Bitte Text eingeben.' : 'Bitte Überschrift eingeben.';
         return false;
@@ -180,6 +207,14 @@ const DocumentEditor = (() => {
       refresh(m.id);
     });
     dialog.classList.add('document-insert-dialog');
+    const select = dialog.querySelector('select');
+    select.onchange = () => {
+      const sample = dialog.querySelector('.kind-sample');
+      sample.dataset.kind = select.value;
+      sample.textContent = {plain:'Ein Absatz ohne Überschrift.',chapter:'Rechercheergebnisse',sub:'Weitere Quellen',intermediate:'Feststellungen'}[select.value];
+      dialog.querySelector('[name=heading]').parentElement.hidden = select.value === 'plain';
+    };
+    select.onchange();
     dialog.addEventListener('close', () => marker.remove());
   }
 
@@ -202,25 +237,29 @@ const DocumentEditor = (() => {
     bindHeader();
     session.blocks.clear();
     const outline = byId('documentOutline');
-    outline.replaceChildren(button('Kopfzeile & Fallinformationen', () => paper().parentElement.scrollTop = 0));
+    outline.replaceChildren();
+    let depth = 0;
     const lookup = new Map(project.modules.map(m => [m.id, m]));
     paper().querySelectorAll('article.module-report').forEach((block, i) => {
       const paragraph = data.reportParagraphs[i], m = lookup.get(paragraph.id);
       if (!m) return;
       session.blocks.set(m.id, block);
-      const nav = button(paragraph.title || 'Freier Absatz', () => focusModule(m.id, true));
+      const prefix = paragraph.prefix || '';
+      const nav = button(prefix + (paragraph.title || 'Freier Absatz'), () => focusModule(m.id, true));
       nav.dataset.target = m.id;
-      if (m.values.documentKind === 'sub') nav.classList.add('document-sub');
-      outline.append(nav);
+      if (paragraph.kind === 'chapter') depth = 1;
+      if (paragraph.kind === 'sub') depth = 2;
+      if (paragraph.kind !== 'chapter' && depth) nav.classList.add(paragraph.kind === 'entity' && depth === 2 ? 'document-nested' : 'document-sub');
+      if (!isDocumentBlock(m) || ['chapter','sub'].includes(paragraph.kind) || (paragraph.kind === 'plain' && paragraph.title)) outline.append(nav);
       block.onfocusin = block.onclick = () => focusModule(m.id);
-      const heading = block.querySelector('h3');
+      const heading = block.querySelector('.document-heading');
       if (heading) edit(heading, 'Überschrift', value => {
         m.values.reportHeading = value;
-        nav.textContent = value || 'Absatz';
+        nav.textContent = prefix + (value || 'Absatz');
       });
       if (heading) heading.onblur = () => {
         heading.textContent = usedReportHeading(m);
-        nav.textContent = heading.textContent || 'Freier Absatz';
+        nav.textContent = prefix + (heading.textContent || 'Freier Absatz');
       };
       const lines = [...block.querySelectorAll(':scope > p:not(.source-line)')];
       const text = lines.shift() || (isDocumentBlock(m) ? document.createElement('p') : null);
@@ -238,6 +277,9 @@ const DocumentEditor = (() => {
       tools.firstChild.title = 'Danach einfügen';
       tools.firstChild.setAttribute('aria-label', 'Danach einfügen');
       for (const [delta, label] of [[-1,'↑'], [1,'↓']]) {
+        const following = delta > 0 && ['chapter','sub'].includes(paragraph.kind) ? data.reportParagraphs.slice(i + 1) : [];
+        if (delta > 0 && paragraph.kind === 'chapter' && !following.some(p => p.kind === 'chapter')) continue;
+        if (delta > 0 && paragraph.kind === 'sub' && !following.some(p => ['chapter','sub'].includes(p.kind))) continue;
         const target = data.reportParagraphs[i + delta];
         if (target) tools.append(button(label, () => {
           reorderModule(m.id, target.id, delta < 0 ? 'before' : 'after');
@@ -246,6 +288,10 @@ const DocumentEditor = (() => {
         if (target) tools.lastChild.setAttribute('aria-label', delta < 0 ? 'Nach oben' : 'Nach unten');
       }
       if (isDocumentBlock(m)) {
+        const change = button('¶', () => changeKind(m));
+        change.title = 'Abschnitt ändern';
+        change.setAttribute('aria-label', change.title);
+        tools.append(change);
         tools.append(button('✕', () => remove(m)));
         tools.lastChild.title = 'Absatz entfernen';
         tools.lastChild.setAttribute('aria-label', 'Absatz entfernen');
@@ -267,22 +313,233 @@ const DocumentEditor = (() => {
     refresh(next);
   }
 
-  function toggleContext() {
-    const panel = byId('documentContext');
-    if (!panel.hidden) {
-      session.anchor.replaceWith(elements.reportContext);
-      if (session.wasCollapsed !== elements.reportContextBody.hidden) toggleReportContext();
-      panel.hidden = true;
-      return;
+  function mountWritingTools() {
+    const current = session;
+    const panel = byId('documentPhrases'), divider = byId('phraseDivider');
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const recentKey = 'traceline.phrase-recent.' + activeWorkspaceId;
+    let recent = [], width, saved, popup, drag;
+    try {
+      recent = JSON.parse(localStorage.getItem(recentKey) || '[]');
+      width = Number(localStorage.getItem('traceline.phrase-width'));
+    } catch { /* Device settings are optional. */ }
+    if (!Array.isArray(recent)) recent = [];
+    function size(value = width, persist = false, openingOutline = false) {
+      const outline = byId('documentOutline');
+      if (!panel.hidden && !outline.hidden && innerWidth < 1390 && innerWidth > 1150) {
+        const hide = openingOutline ? panel : outline;
+        hide.hidden = true;
+        byId('documentActions').querySelector('[aria-controls=' + hide.id + ']').setAttribute('aria-expanded','false');
+        divider.hidden = panel.hidden;
+      }
+      const room = innerWidth - outline.offsetWidth;
+      const max = Math.min(780, Math.max(310, Math.min(innerWidth * .46, room - 825)));
+      const pixels = Math.round(Math.min(max, Math.max(310, value || innerWidth * .31)));
+      panel.style.width = pixels + 'px';
+      for (const [key, n] of Object.entries({ min:310, max:Math.round(max), now:pixels })) divider.setAttribute('aria-value' + key, n);
+      if (persist) {
+        width = pixels;
+        try { localStorage.setItem('traceline.phrase-width', String(width)); } catch {}
+      }
     }
-    session.wasCollapsed = elements.reportContextBody.hidden;
-    session.anchor = document.createComment('report-context');
-    elements.reportContext.before(session.anchor);
-    panel.append(elements.reportContext);
-    panel.hidden = false;
-    if (!session.id) focusModule(session.blocks.keys().next().value);
-    if (session.wasCollapsed) toggleReportContext();
-    renderReportContext();
+    divider.onpointerdown = e => {
+      drag = e.pointerId;
+      divider.setPointerCapture(drag);
+      e.preventDefault();
+    };
+    divider.onpointermove = e => { if (drag === e.pointerId) size(innerWidth - e.clientX); };
+    divider.onlostpointercapture = () => { drag = null; size(panel.offsetWidth, true); };
+    divider.onkeydown = e => {
+      if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      size(panel.offsetWidth + (e.key === 'ArrowLeft' ? 24 : -24), true);
+    };
+    window.addEventListener('resize', () => size(), options);
+    panel.innerHTML = '<header><strong>Formulierungsbausteine</strong></header><input type="search" aria-label="Bausteine suchen" placeholder="Titel oder Text suchen …"><select aria-label="Kategorie"><option>Alle Kategorien</option></select><div class="phrase-tabs"></div><div class="phrase-results"></div>';
+    const search = panel.querySelector('input'), categories = panel.querySelector('select');
+    const results = panel.querySelector('.phrase-results'), tabs = panel.querySelector('.phrase-tabs');
+    let filter = 'Alle';
+    function remember(id) {
+      recent = [id, ...recent.filter(key => key !== id)].slice(0, 12);
+      try { localStorage.setItem(recentKey, JSON.stringify(recent)); } catch {}
+    }
+    function rememberSelection() {
+      const sel = getSelection();
+      if (!sel.rangeCount) return;
+      const range = sel.getRangeAt(0);
+      const el = range.startContainer;
+      const field = (el.nodeType === 1 ? el : el.parentElement)?.closest('[data-edit-label]');
+      if (!field || !paper().contains(field) || !field.contains(range.endContainer)) return;
+      saved = { range: range.cloneRange(), field, text: range.toString(), original: field.innerHTML };
+      return saved;
+    }
+    document.addEventListener('selectionchange', rememberSelection, options);
+    // WebKit can group a programmatic insertion with the preceding typing.
+    // Keep an explicit boundary for the last insertion, scoped to this editor.
+    let insertion;
+    function restoreInsertion(event, redo) {
+      if (!insertion || !active() || insertion.field !== event.target || insertion.undone !== redo) return;
+      const {field, before, after} = insertion;
+      if (field.innerHTML !== (redo ? before : after).innerHTML) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const snapshot = redo ? after : before;
+      field.replaceChildren(...snapshot.cloneNode(true).childNodes);
+      getSelection().collapse(field, field.childNodes.length);
+      insertion.undone = !redo;
+      lastHistoryAt = 0;
+      field.oninput();
+      flushNoteSave();
+      rememberSelection();
+    }
+    paper().addEventListener('keydown', event => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z') restoreInsertion(event, event.shiftKey);
+    }, options);
+    paper().addEventListener('beforeinput', event => {
+      if (event.cancelable && ['historyUndo','historyRedo'].includes(event.inputType)) restoreInsertion(event, event.inputType === 'historyRedo');
+    }, options);
+    paper().addEventListener('input', () => { insertion = null; }, options);
+    function write(target, value, replace = false) {
+      if (!target || !target.field.isConnected || target.field.innerHTML !== target.original || !target.field.contains(target.range.startContainer)
+          || !target.field.contains(target.range.endContainer) || target.range.toString() !== target.text || !active() || current !== session) {
+        showToast('Bitte die Einfügestelle im Dokument erneut auswählen.');
+        return false;
+      }
+      const {field,range} = target;
+      field.focus({preventScroll:true});
+      if (!replace) range.collapse(false);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      lastHistoryAt = 0;
+      const before = field.cloneNode(true);
+      const plain = field.getAttribute('aria-multiline') === 'true' ? value : value.replace(/\s*\n\s*/g,' ');
+      if (!document.execCommand('insertText', false, plain)) {
+        showToast('Einfügen nicht möglich. Bitte den Text kopieren.');
+        return false;
+      }
+      insertion = { field, before, after: field.cloneNode(true), undone:false };
+      flushNoteSave();
+      rememberSelection();
+      return true;
+    }
+    async function copy(value) {
+      try { await navigator.clipboard.writeText(value); showToast('Text kopiert'); return true; }
+      catch { showToast('Bitte den Text markieren und manuell kopieren.'); return false; }
+    }
+    function render() {
+      const favorites = phraseFavorites();
+      const items = findPhrases(search.value, categories.selectedIndex ? categories.value : undefined, favorites);
+      const shown = filter === 'Favoriten' ? items.filter(p => favorites.has(p.id)) :
+        filter === 'Zuletzt' ? recent.map(id => items.find(p => p.id === id)).filter(Boolean) : items;
+      results.replaceChildren();
+      for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.textContent === filter));
+      if (!shown.length) results.textContent = 'Keine passenden Bausteine.';
+      for (const phrase of shown) {
+        const card = document.createElement('article');
+        card.innerHTML = phraseRowContent(phrase) + '<p></p><footer></footer>';
+        card.querySelector('p').textContent = phrase.text;
+        const fav = favorites.has(phrase.id);
+        const star = button(fav ? '★' : '☆', () => { savePhraseFavorite(phrase.id, !fav); render(); });
+        star.setAttribute('aria-label', fav ? 'Aus Favoriten entfernen' : 'Als Favorit markieren');
+        card.querySelector('footer').append(star, button('Kopieren', async () => {
+          if (await copy(phrase.text)) remember(phrase.id);
+        }), button('Einfügen', () => { if (write(saved, phrase.text)) remember(phrase.id); }));
+        results.append(card);
+      }
+    }
+    function reload() {
+      const old = categories.selectedIndex ? categories.value : null;
+      categories.length = 1;
+      for (const name of phraseCategories()) categories.add(new Option(name,name,false,name === old));
+      render();
+    }
+    function create(text = '') {
+      if (text.length > 1000) return showToast('Bitte höchstens 1.000 Zeichen markieren.');
+      openPhraseEditor();
+      const input = byId('newPhraseInput');
+      input.value = text;
+      input.closest('dialog').addEventListener('close', () => { if (current === session) reload(); }, { once:true });
+    }
+    panel.querySelector('header').append(button('×', () => byId('documentActions').querySelector('[aria-controls=documentPhrases]').click()));
+    panel.append(button('+ Neuer Baustein', () => create()));
+    for (const name of ['Alle','Favoriten','Zuletzt']) tabs.append(button(name, () => { filter = name; render(); }));
+    search.oninput = categories.onchange = render;
+    current.size = size;
+    current.toggle = () => {
+      divider.hidden = panel.hidden = !panel.hidden;
+      if (!panel.hidden) { size(); reload(); search.focus(); }
+    };
+
+    function suggest(target) {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'canvas-action-dialog document-suggestion';
+      dialog.innerHTML = '<h2>KI-Formulierungsvorschlag</h2><small>Original</small><p></p><small>Lokaler Vorschlag</small><p role="status"></p><footer></footer>';
+      document.body.append(dialog);
+      dialog.querySelector('p').textContent = target.text;
+      const output = dialog.querySelector('[role=status]');
+      const valid = () => dialog.open && session === current && active();
+      const again = button('Neuer Vorschlag', run);
+      const copyButton = button('Kopieren', () => copy(output.textContent));
+      const replace = button('Markierten Text ersetzen', () => {
+        dialog.close();
+        write(target, output.textContent, true);
+      });
+      async function run() {
+        again.disabled = copyButton.disabled = replace.disabled = true;
+        output.textContent = 'Formulierung wird lokal erstellt …';
+        try {
+          await refreshLocalLlmStatus();
+          if (!valid()) return;
+          const reason = reportLlmUnavailableReason();
+          if (reason) throw new Error(reason);
+          const result = await generateLocalReportBlock('rewrite', {
+            sourceText:target.text, instruction:'Nur den markierten Text sachlich umformulieren. Keine Ergänzungen. Namen, Zahlen, Kennungen, URLs, Verneinungen und Sicherheit der Aussagen unverändert lassen.',
+            shouldStop: () => !valid() || textGenerationSettings.provider !== 'localLlm'
+          });
+          if (!valid()) return;
+          const tokens = text => (text.match(/https?:\/\/[^\s]+|[\p{L}\d._%+-]+@[\p{L}\d.-]+|[\p{L}\d_-]*\d[\p{L}\d_-]*(?:[.,:/-]\d+)*/gu) || []).sort();
+          if (result.reviewIssues?.length || !result.text.trim() || JSON.stringify(tokens(target.text)) !== JSON.stringify(tokens(result.text))) {
+            throw new Error('Der Vorschlag hat die Inhaltsprüfung nicht bestanden. Bitte erneut versuchen.');
+          }
+          output.textContent = result.text;
+          copyButton.disabled = replace.disabled = false;
+        } catch (error) { if (valid()) output.textContent = errorText(error); }
+        finally { again.disabled = false; }
+      }
+      dialog.querySelector('footer').append(again,copyButton,replace,button('Schließen', () => dialog.close()));
+      dialog.onclose = () => dialog.remove();
+      controller.signal.addEventListener('abort', () => dialog.close(), {once:true});
+      dialog.showModal();
+      run();
+    }
+    function dismiss() { popup?.remove(); popup = null; }
+    document.addEventListener('pointerdown', e => { if (!popup?.contains(e.target)) dismiss(); }, options);
+    document.addEventListener('keydown', e => {
+      if (popup && e.key === 'Escape') { e.stopImmediatePropagation(); dismiss(); }
+    }, { ...options, capture:true });
+    paper().addEventListener('contextmenu', event => {
+      const target = rememberSelection();
+      if (!target?.text.trim() || !target.field.contains(event.target) || !target.field.closest('.report-section')) return;
+      event.preventDefault();
+      dismiss();
+      popup = document.createElement('div');
+      popup.className = 'document-menu';
+      popup.append(button('Kopieren', () => { dismiss(); copy(target.text); }),
+        button('KI-Formulierungsvorschlag', () => { dismiss(); suggest(target); }),
+        button('Als Baustein speichern', () => { dismiss(); create(target.text); }));
+      elements.previewOverlay.append(popup);
+      popup.style.left = Math.max(0,Math.min(event.clientX,innerWidth-popup.offsetWidth))+'px';
+      popup.style.top = Math.max(0,Math.min(event.clientY,innerHeight-popup.offsetHeight))+'px';
+    }, options);
+    current.dispose = () => {
+      controller.abort();
+      dismiss();
+      divider.hidden = panel.hidden = true;
+      panel.replaceChildren();
+      divider.onpointerdown = divider.onpointermove = divider.onlostpointercapture = divider.onkeydown = null;
+    };
   }
 
   function open(data, logo, focusId) {
@@ -303,8 +560,9 @@ const DocumentEditor = (() => {
       control.setAttribute('aria-expanded', 'false');
       return control;
     }
-    tools.replaceChildren(panelButton('Gliederung', 'documentOutline', nav => { nav.hidden = !nav.hidden; }));
-    if (workView === 'report') tools.append(panelButton('Canvas-Ausschnitt', 'documentContext', toggleContext));
+    tools.replaceChildren(panelButton('Gliederung', 'documentOutline', nav => { nav.hidden = !nav.hidden; session.size(undefined,false,!nav.hidden); }));
+    mountWritingTools();
+    tools.append(panelButton('Formulierungsbausteine', 'documentPhrases', session.toggle));
     tools.append(button('＋ Einfügen', () => insert(session.id)), button('Kopfzeile & Logo', () => {
       const current = session;
       openReportHeaderEditor(async () => {
@@ -324,10 +582,10 @@ const DocumentEditor = (() => {
     if (!session) return;
     const { owner, timer, id } = session;
     clearTimeout(timer);
-    if (!byId('documentContext').hidden) toggleContext();
+    session.dispose();
     byId('documentOutline').hidden = byId('documentActions').hidden = true;
     byId('previewTitle').textContent = 'Berichtsvorschau';
-    byId('documentHint').textContent = ' Darstellung vor dem PDF- oder DOCX-Export prüfen';
+    byId('documentHint').textContent = ' Darstellung vor dem PDF-Export prüfen';
     session = null;
     if (owner !== project) return;
     flushNoteSave();

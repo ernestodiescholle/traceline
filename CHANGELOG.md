@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.25.0 · Lokaler Teststand
+
+- Im Dokument ersetzen durchsuchbare Formulierungsbausteine den Canvas-Ausschnitt. Die Breite ist anpassbar. Im Reiter Bericht bleibt der Canvas-Ausschnitt verfügbar.
+- Markierter Text lässt sich als Baustein speichern oder lokal umformulieren. Erst nach Bestätigung ersetzt ein Vorschlag die Auswahl.
+- Innerhalb der Rechercheergebnisse stehen Fließtext, Kapitel, Unterkapitel und Zwischenüberschriften zur Verfügung. Kapitel lassen sich mit ihrem Inhalt verschieben. Nummerierung und PDF-Seitenwechsel sind optional.
+- Der Dokumenteditor bietet PDF als Ausgabeformat an. Der Import von Word-Dokumenten bleibt erhalten.
+
 ## 0.24.1 · 17.12.2026
 
 - Eigene Abschnitte aus dem Dokument erscheinen auch bei älteren Testständen nicht als Quelle, Personenfund oder Beziehung im Bericht.

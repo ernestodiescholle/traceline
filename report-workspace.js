@@ -17,6 +17,7 @@
       : candidate?.includeEvidence !== false;
     const includeConfidenceScores = candidate?.includeConfidenceScores !== false;
     return {
+      ...Object.fromEntries(["numberChapters", "numberSubs", "numberEntities", "chapterPages"].filter(key => candidate?.[key] === true).map(key => [key, true])),
       intro: normalizeBlock(candidate?.intro),
       conclusion: normalizeBlock(candidate?.conclusion),
       includeEvidenceAppendix,
@@ -61,9 +62,29 @@
     const from = modules.findIndex(module => module.id === sourceId);
     const to = modules.findIndex(module => module.id === targetId);
     if (from < 0 || to < 0 || from === to + (placement === "after" ? 1 : -1)) return false;
-    const [module] = modules.splice(from, 1);
-    const target = modules.findIndex(module => module.id === targetId);
-    modules.splice(target + (placement === "after" ? 1 : 0), 0, module);
+    // A heading owns the following blocks up to the next peer or higher heading.
+    const level = m => m.type === "freeText" && m.values?.documentOnly === true
+      ? (m.values.documentKind === "chapter" ? 1 : m.values.documentKind === "sub" ? 2 : 3) : 3;
+    const depth = level(modules[from]);
+    const endOf = index => {
+      let end = index + 1;
+      while (end < modules.length && level(modules[end]) > depth) end++;
+      return end;
+    };
+    const end = endOf(from);
+    let at = to;
+    if (to < from && placement === "before" && depth < 3) {
+      let peer = to;
+      while (peer >= 0 && level(modules[peer]) > depth) peer--;
+      if (peer >= 0 && level(modules[peer]) === depth) at = peer;
+    }
+    if (to >= from && to < end) {
+      if (placement !== "after" || end === modules.length) return false;
+      at = end;
+    }
+    if (placement === "after") at = endOf(at);
+    const group = modules.splice(from, end - from);
+    modules.splice(at > from ? at - group.length : at, 0, ...group);
     return true;
   }
 
