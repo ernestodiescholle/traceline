@@ -1,6 +1,6 @@
 # Änderungen
 
-## 0.25.1
+## 0.25.1 · 21.12.2026 · macOS und Windows
 
 - Automatisch ergänzte Canvas-Standardpositionen reiner Berichtsabsätze und Kapitel lösen beim Start keine Speichersperre mehr aus. Abweichende Berichtstexte und geänderte Kartenpositionen bleiben geschützt.
 
