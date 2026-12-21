@@ -65,3 +65,33 @@ test('Startprüfung: abweichender gelesener Dateiinhalt sperrt die Ablage nicht,
   })()`));
   expect(result).toEqual(['ok', 'STORAGE_CACHE_DIVERGENCE']);
 });
+
+test('Desktop-Start akzeptiert nur automatisch ergänzte Positionen reiner Berichtsblöcke', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => !document.body.inert);
+  const result = await page.evaluate(() => window.eval(`(() => {
+    const disk = normalizeProject({ id: 'qa-report', version: 6, updatedAt: '2026-12-19T10:00:00Z',
+      modules: ['card', 'paragraph', 'chapter', 'sub'].map((id, i) => ({
+        id, type: 'freeText', values: { documentOnly: i > 0, documentKind: id }, narrative: 'Test'
+      })) });
+    ensureCanvasPositions(disk);
+    const cached = structuredClone(disk);
+    for (const id of ['paragraph', 'chapter', 'sub']) delete disk.canvas.positions[id];
+    const before = JSON.stringify([cached, disk]);
+    const compare = (a, b) => {
+      try { assertCompatibleDesktopCache(a, b); return 'ok'; } catch (error) { return error.code; }
+    };
+    const accepted = compare(cached, disk);
+    const unchanged = before === JSON.stringify([cached, disk]);
+    const edited = structuredClone(cached);
+    edited.modules[1].narrative = 'Neue Fassung';
+    const moved = structuredClone(cached);
+    moved.canvas.positions.sub.x++;
+    const card = structuredClone(disk);
+    delete card.canvas.positions.card;
+    const saved = structuredClone(disk);
+    saved.canvas.positions.paragraph = { x: 8, y: 12 };
+    return [accepted, unchanged, compare(edited, disk), compare(moved, disk), compare(cached, card), compare(cached, saved)];
+  })()`));
+  expect(result).toEqual(['ok', true, ...Array(4).fill('STORAGE_CACHE_DIVERGENCE')]);
+});

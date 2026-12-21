@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.25.1
+
+- Automatisch ergänzte Canvas-Standardpositionen reiner Berichtsabsätze und Kapitel lösen beim Start keine Speichersperre mehr aus. Abweichende Berichtstexte und geänderte Kartenpositionen bleiben geschützt.
+
 ## 0.25.0 · 19.12.2026 · macOS
 
 - Rückgängig und Wiederholen verwenden im Editor einen gemeinsamen Verlauf pro Textfeld für Eingaben, Bausteine und übernommene Vorschläge.

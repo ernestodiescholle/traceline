@@ -574,6 +574,19 @@ async function reconcileDesktopGeneration() {
 function assertCompatibleDesktopCache(cached, native, rawCache = cached, rawNative = native) {
   const fingerprint = (item, compareCache = false) => {
     const snapshot = cloneWithoutBinaries(item);
+    // Opening the canvas may fill in positions for report-only blocks after
+    // the native save. Ignore only exact cache defaults on the comparison copy.
+    if (compareCache && snapshot.canvas?.coordinateVersion === 2) {
+      const positions = snapshot.canvas.positions;
+      snapshot.modules.forEach((card, index) => {
+        const saved = native.modules[index];
+        const point = positions[card.id];
+        if (!point || Object.hasOwn(native.canvas.positions, card.id)
+          || !isDocumentBlock(card) || !isDocumentBlock(saved) || saved.id !== card.id) return;
+        const expected = defaultCanvasPosition(index);
+        if (point.x === expected.x && point.y === expected.y) delete positions[card.id];
+      });
+    }
     // v264 synthesized probableMatch on read, and a grade when both fields
     // were absent. Only undo that exact cache default on a comparison copy.
     if (compareCache) snapshot.modules.forEach((card, index) => {

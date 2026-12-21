@@ -3728,6 +3728,10 @@ function createWebEntityFromModuleNotes(sourceModule, url) {
   showToast("URL als Webseiten-Entität übernommen");
 }
 
+function defaultCanvasPosition(index) {
+  return { x: 220 + (index % 3) * 320, y: -60 + Math.floor(index / 3) * 280 };
+}
+
 function ensureCanvasPositions(item = project) {
   const canvas = item.canvas ||= { positions: {}, connections: [] };
   canvas.positions ||= {};
@@ -3744,10 +3748,7 @@ function ensureCanvasPositions(item = project) {
   }
   canvas.positions[CASE_ROOT_ID] ||= { ...ROOT_LOGICAL_POSITION };
   item.modules.forEach((module, index) => {
-    canvas.positions[module.id] ||= {
-      x: 220 + (index % 3) * 320,
-      y: -60 + Math.floor(index / 3) * 280,
-    };
+    canvas.positions[module.id] ||= defaultCanvasPosition(index);
   });
 }
 
