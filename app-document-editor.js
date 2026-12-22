@@ -108,8 +108,9 @@ const DocumentEditor = (() => {
       if (!event?.formatOnly) update(multiline ? text : text.replace(/\n+/g, ' '));
       save(true);
     };
-    node.addEventListener('compositionend', () => node.oninput());
-    node.addEventListener('blur', () => { if (active()) flushNoteSave(); });
+    node.oncompositionend = () => node.oninput();
+    if (!node._bound) node.addEventListener('blur', () => { if (active()) { flushNoteSave(); lastHistoryAt = 0; } });
+    node._bound = true;
   }
 
   function caseField(node, key, label, multiline = false) {
@@ -248,11 +249,28 @@ const DocumentEditor = (() => {
 
   function refresh(id = session.id) {
     if (!active()) return;
-    // A synchronous update already includes pending changes from the card list.
-    session.observer?.takeRecords();
+    session.revision++;
+    const viewport = paper().parentElement;
+    const edge = viewport.getBoundingClientRect().top;
+    const anchor = [...session.blocks].find(([,el]) => el.getBoundingClientRect().bottom > edge);
+    const top = anchor?.[1].getBoundingClientRect().top;
+    const old = session.blocks;
+    session.blocks = new Map();
     const data = collectReportData();
-    renderPrintReport(data, session.logo, paper());
+    const stage = document.createElement('article');
+    renderPrintReport(data, session.logo, stage);
+    const section = stage.querySelectorAll(':scope > .report-section')[3];
+    const fresh = section.querySelectorAll('article');
+    for (const [i,row] of data.reportParagraphs.entries()) {
+      const node = old.get(row.id);
+      if (!node || node._owner !== project || node._renderKey !== renderKey(row)) continue;
+      fresh[i].replaceWith(node);
+      node.querySelectorAll('.document-block-tools,.live-block-actions,.live-review').forEach(el => el.remove());
+    }
+    paper().replaceChildren(...stage.childNodes);
     bindPaper(data);
+    if (anchor && session.blocks.has(anchor[0])) viewport.scrollTop += session.blocks.get(anchor[0]).getBoundingClientRect().top-top;
+    session.updateCheck?.();
     renderPreviewReview(session.direct);
     if (session.blocks.has(id || session.id)) focusModule(id || session.id,!!id);
     else session.id = null;
@@ -468,14 +486,7 @@ const DocumentEditor = (() => {
     const positions = new Map([...session.blocks].map(([id,node]) => [id,node.getBoundingClientRect().top]));
     if (!reorderModule(source,target,placement,reset)) return;
     refresh(null);
-    const block = session.blocks.get(source);
-    if (block) {
-      focusModule(source);
-      const box = block.getBoundingClientRect();
-      if (box.top < paper().parentElement.getBoundingClientRect().top || box.top > innerHeight-50)
-        block.scrollIntoView({block:'center'});
-      revealHeading(block);
-    }
+    if (session.blocks.has(source)) focusModule(source);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     for (const [id,node] of session.blocks) {
       const delta = positions.get(id) - node.getBoundingClientRect().top;
@@ -505,12 +516,9 @@ const DocumentEditor = (() => {
       nav.classList.toggle('active',session.id === m.id);
       if (!session.blocks.has(m.id)) nav.title = included ? 'Angaben vervollständigen' : 'Nicht im Bericht';
       const toggle = button(included ? '−' : '+',() => {
-        m.values.includeInReport = !included;
+        setReportIncluded(m,!included);
         if (session.side?.id === m.id) closeSide();
-        retireLegacyReportTransitions();
-        renderModules();
-        save();
-        refresh(included ? null : m.id);
+        refresh(null);
       });
       toggle.title = included ? 'Aus Bericht entfernen' : 'In Bericht aufnehmen';
       toggle.setAttribute('aria-label',toggle.title);
@@ -535,6 +543,12 @@ const DocumentEditor = (() => {
       outline.append(row);
     }
     outline.scrollTop = top;
+  }
+
+  function renderKey(row) {
+    return JSON.stringify([row.title,row.text,row.kind,row.prefix,row.pageBreak,row.figureOffset,project.report.includeConfidenceScores,
+      row.modules.map(m => [reportSourceText(m),m.values.accessed,m.values.includeAccessed,m.reportAssessmentVisible,
+        m.images.map(i => [i.id,i.name,i.caption]),m.type !== 'freeText' && confidenceAssessment(m).level])]);
   }
 
   function bindPaper(data) {
@@ -568,6 +582,8 @@ const DocumentEditor = (() => {
       if (paragraph.kind === 'sub') depth = 2;
       if (paragraph.kind !== 'chapter' && depth) nav.classList.add(paragraph.kind === 'entity' && depth === 2 ? 'document-nested' : 'document-sub');
       session.links.set(m.id,nav);
+      block._owner = project;
+      block._renderKey = renderKey(paragraph);
       block.dataset.liveId = m.id;
       block.onfocusin = block.onclick = () => focusModule(m.id);
       const heading = block.querySelector('.document-heading');
@@ -1153,11 +1169,17 @@ const DocumentEditor = (() => {
     }));
     tools.append(button('KI-Redaktion',() => openSide('all')),button('Exporteinstellungen',() => openSide('layout')));
     bindPaper(data);
-    // The existing workflow redraws the card list on proposal, review and AI changes.
-    // Keep the editor subscribed without replacing the active typing surface.
     const current = session;
-    current.observer = new MutationObserver(() => {
-      if (!active() || current !== session || !current.side) return;
+    current.revision = 0;
+    current.changed = () => {
+      const revision = current.revision;
+      queueMicrotask(() => {
+      if (!active() || current !== session || revision !== current.revision) return;
+      if (paper().contains(document.activeElement)) {
+        document.activeElement.addEventListener('blur',current.changed,{once:true});
+        return;
+      }
+      if (!current.side) return refresh(null);
       const {kind,id} = current.side;
       const m = id && project.modules.find(item => item.id === id);
       if (id && !m) closeSide();
@@ -1167,8 +1189,27 @@ const DocumentEditor = (() => {
         openSide(kind,m);
         byId('documentPhrases').scrollTop = top;
       }
-    });
-    current.observer.observe(elements.reportCanvas,{childList:true});
+      });
+    };
+    async function travel(redo) {
+      flushNoteSave();
+      if (applyingHistory || !(redo ? redoStack : undoStack).length) return;
+      closeSide();
+      paper().inert = true;
+      try {
+        await (redo ? redoProject() : undoProject());
+        if (current !== session || project.id !== current.owner.id) return;
+        current.owner = project;
+        lastHistoryAt = 0;
+        refresh(null);
+      } finally { paper().inert = false; }
+    }
+    for (const [redo,title] of [[false,'Rückgängig'],[true,'Wiederholen']]) {
+      const control = button(redo ? '↷':'↶',() => travel(redo));
+      control.title = title;
+      control.setAttribute('aria-label',title);
+      tools.prepend(control);
+    }
     paper().parentElement.scrollTop = 0;
     if (focusId) focusModule(focusId, true);
   }
@@ -1177,7 +1218,7 @@ const DocumentEditor = (() => {
     if (!session) return;
     const { owner, timer, id, direct, previousView } = session;
     session.cleanupCheck?.();
-    session.observer.disconnect();
+    session.revision++;
     closeSide();
     byId('closePreviewButton').textContent = 'Zurück zur Bearbeitung';
     clearTimeout(timer);
@@ -1198,5 +1239,5 @@ const DocumentEditor = (() => {
     }
   }
 
-  return { open, close, direct: () => active() && session.direct, openReview, selectedId: () => active() ? session.id : null };
+  return { open, close, changed: change => session?.changed?.(change), direct: () => session?.direct && !elements.previewOverlay.hidden, openReview, selectedId: () => active() ? session.id : null };
 })();

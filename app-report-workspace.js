@@ -1503,6 +1503,17 @@ function reportModuleCard(id) {
   return elements.reportCanvas.querySelector(`.module-card[data-module-id="${CSS.escape(id)}"]`);
 }
 
+function reportChanged(change) {
+  DocumentEditor.changed(change);
+}
+
+function setReportIncluded(module,included) {
+  lastHistoryAt = 0;
+  module.values.includeInReport = included;
+  retireLegacyReportTransitions();
+  scheduleSave();
+}
+
 function renderModules() {
   retireLegacyReportTransitions();
   syncReportGraph({ notify: true });
@@ -1511,7 +1522,7 @@ function renderModules() {
     return;
   }
   if (workView === "report" && caseMode() === "documentationReport") { renderInvestigationReport(); return; }
-  if (DocumentEditor.direct()) return;
+  if (DocumentEditor.direct()) return reportChanged({art:'data'});
   const scrollTop = elements.reportCanvas.scrollTop;
   const focusedField = document.activeElement;
   const focusedCard = focusedField.closest(".module-card");
