@@ -271,11 +271,12 @@ function reportRedactionJobSource(job, inOrder = null) {
   return { ...project.report[job.key], order, sourceText, model };
 }
 
-function createReportRedactionJobs(scope, target = "both") {
+function createReportRedactionJobs(scope, target = "both", selection = null) {
   retireLegacyReportTransitions();
   const modules = scope === "all" ? reportIncludedModules() : project.modules.filter((module) => module.id === scope);
   const jobs = [];
   const add = (job) => {
+    if (selection && !selection.has(job.kind + ":" + job.key)) return;
     job.original = reportRedactionJobSource(job);
     job.fingerprint = ReportWorkspace.sourceFingerprint(job.original);
     jobs.push(job);
@@ -384,6 +385,55 @@ function redactionSummaryText(session) {
   return `${proposalCountText(session.proposals.length)}${issues}${failed}.`;
 }
 
+function redactionFormatting(job, suggestion) {
+  const key = job.kind === 'module' ? 'module:' + job.key : job.key;
+  const before = job.original.text || '', after = suggestion.text || '';
+  const format = project.report.formats?.[key];
+  if (job.target === 'heading' || !Array.isArray(format?.runs) ||
+      format.hash !== ReportWorkspace.inputFingerprint(before) || before === after) return null;
+  const styles = reportStyles(before,format);
+  const runs = [];
+  for (const run of format.runs) {
+    if (!Array.isArray(run)) continue;
+    const [start,end,code] = run;
+    if (!code || styles[start] !== code || end > before.length || end <= start) continue;
+    const word = before.slice(start,end);
+    const pos = after.indexOf(word);
+    if (pos >= 0 && pos === after.lastIndexOf(word) && before.indexOf(word) === before.lastIndexOf(word))
+      runs.push([pos,pos + word.length,code]);
+  }
+  runs.sort((a,b) => a[0]-b[0]);
+  const safe = runs.filter(([start,end],i) => (!i || runs[i-1][1] <= start) && (!runs[i+1] || runs[i+1][0] >= end));
+  return {key,lost:format.runs.length-safe.length,format:{runs:safe,hash:ReportWorkspace.inputFingerprint(after)}};
+}
+
+function staleConclusion(job) {
+  return job.kind === 'document' && job.key === 'conclusion' &&
+    ReportWorkspace.sourceFingerprint(reportRedactionJobSource(job)) !== job.fingerprint;
+}
+
+async function renewConclusion() {
+  const session = reportRedactionSession;
+  if (!session || session.active) return;
+  if (session.scope !== 'all') return generateReportDocumentProposal('conclusion');
+  const item = session.proposals.find(p => staleConclusion(p.job));
+  if (!item) return;
+  const job = {...item.job};
+  job.original = reportRedactionJobSource(job);
+  job.fingerprint = ReportWorkspace.sourceFingerprint(job.original);
+  session.active = true;
+  session.cancelRequested = false;
+  renderModules();
+  try {
+    const suggestion = await generateReportRedactionProposal(job,session.instruction,session.proposals.filter(p => p !== item));
+    if (reportRedactionSession === session && !session.cancelRequested && suggestion) {
+      Object.assign(item,{job,suggestion});
+      session.armedProposal = null;
+    }
+  } catch (error) { showToast(errorText(error)); }
+  finally { session.active = false; if (session === reportRedactionSession) renderModules(); }
+}
+
 function renderReportRedactionResult(scope) {
   const session = reportRedactionSession;
   if (!session || session.projectId !== project.id || session.scope !== scope) return "";
@@ -394,10 +444,12 @@ function renderReportRedactionResult(scope) {
   if (session.active) return `<div class="report-redaction-progress" role="status" aria-live="polite"><strong>${session.cancelRequested ? "Wird angehalten …" : "Lokales Modell arbeitet …"}</strong><span data-redaction-progress>${progress}</span><span data-redaction-elapsed>0 Sekunden</span><button class="button secondary small" type="button" data-stop-redaction ${session.cancelRequested ? "disabled" : ""}>Generierung abbrechen</button><small>Der laufende Modellprozess wird beendet. Es wird nichts automatisch übernommen.</small></div>`;
   const checkedCount = session.proposals.filter(({ suggestion }) => !suggestion.reviewIssues?.length).length;
   const results = session.proposals.map(({ job, suggestion }, index) => {
+    if (staleConclusion(job)) return '<p>Abschluss veraltet. <button type="button" class="button secondary" data-renew-conclusion>Neu erstellen</button></p>';
     const overridden = session.armedProposal === session.proposals[index];
     const actions = `<button class="button ${overridden ? "danger" : "primary"} small" type="button" data-accept-redaction="${index}">${overridden ? "Trotz Hinweis übernehmen" : "Übernehmen"}</button>
       <button class="button secondary small" type="button" data-discard-redaction-proposal="${index}">Verwerfen</button>`;
-    const version = renderOsintProposedVersion(job.original, suggestion, actions);
+    const lost = redactionFormatting(job,suggestion)?.lost;
+    const version = (lost ? '<p role="status">Nicht eindeutig zuordenbare Formatierungen entfallen bei Übernahme (' + lost + ').</p>' : '') + renderOsintProposedVersion(job.original, suggestion, actions);
     return scope === "all"
       ? `<details class="report-redaction-proposal" ${overridden || session.focusProposal === session.proposals[index] ? "open" : ""}><summary>${escapeHtml(job.label)}</summary>${version}</details>`
       : `<section class="report-redaction-proposal" aria-label="${escapeHtml(job.label)}">${version}</section>`;
@@ -414,6 +466,15 @@ function renderReportRedactionResult(scope) {
   </div>`;
 }
 
+function renderRedactionChoices() {
+  const items = reportIncludedModules().map(m => ['module:' + m.id,usedReportHeading(m)]);
+  if (project.report.intro.text.trim()) items.unshift(['document:intro','Einleitung']);
+  if (project.report.conclusion.text.trim()) items.push(['document:conclusion','Abschluss']);
+  return '<details data-job-list><summary>Abschnitte auswählen (' + items.length + ')</summary>' +
+    items.map(([id,text]) => '<label style="display:block"><input type="checkbox" checked data-job value="' +
+      escapeHtml(id) + '"> ' + escapeHtml(text) + '</label>').join('') + '</details>';
+}
+
 function renderReportRedactionControls(module = null) {
   const scope = module?.id || "all";
   const key = `${project.id}::${scope}`;
@@ -426,6 +487,7 @@ function renderReportRedactionControls(module = null) {
     <summary>${module ? "Mit KI bearbeiten" : "Gesamten Bericht redigieren (KI)"}</summary>
     <p class="hint">${module ? "Keine Textmarkierung nötig. Die Entitätsdaten und Belege bleiben unverändert; nur die Berichtsfassung wird redigiert." : `Prüft ${reportIncludedModules().length === 1 ? "den Baustein" : `die ${reportIncludedModules().length} Bausteine`} im Bericht samt Überschriften sowie vorhandene Einleitung und Abschluss abschnittsweise mit Blick auf benachbarte Satzanfänge. Ausgeschlossene Bausteine, Quellen, Belege und Reihenfolge bleiben unverändert. Bei vielen Abschnitten kann dies mehrere Minuten dauern.`}</p>
     ${module ? `<label class="field">Bearbeiten<select data-redaction-target><option value="both" ${draft.target === "both" ? "selected" : ""}>Überschrift und Berichtstext</option><option value="heading" ${draft.target === "heading" ? "selected" : ""}>Nur Überschrift</option><option value="text" ${draft.target === "text" ? "selected" : ""}>Nur Berichtstext</option></select></label>` : ""}
+    ${module ? '' : renderRedactionChoices()}
     <label class="field">Änderungsauftrag<textarea data-redaction-instruction rows="3" placeholder="Zum Beispiel: sachlicher formulieren und abwechslungsreiche Satzanfänge verwenden">${escapeHtml(draft.instruction)}</textarea></label>
     ${reason ? `<p class="hint">${escapeHtml(reason)}</p><button class="button secondary small" type="button" data-redaction-settings>Einstellungen öffnen</button>` : ""}
     <button class="button secondary small" type="button" data-start-redaction ${reason || busy ? "disabled" : ""}>${module ? "Vorschlag für diesen Baustein erstellen" : "Vorschläge für gesamten Bericht erstellen"}</button>
@@ -443,7 +505,10 @@ async function startReportRedaction(scope, sourceControls) {
   const instruction = controls.querySelector("[data-redaction-instruction]").value.trim();
   if (!instruction) { showToast("Bitte beschreibe die gewünschte Änderung."); return; }
   if (instruction.length > 2000) { showToast("Bitte den Änderungsauftrag auf höchstens 2.000 Zeichen kürzen. Es wurde nichts abgeschnitten."); return; }
-  const jobs = createReportRedactionJobs(scope, controls.querySelector("[data-redaction-target]")?.value || "both");
+  const selection = controls.querySelector('[data-job-list]') ?
+    new Set([...controls.querySelectorAll('[data-job]:checked')].map(box => box.value)) : null;
+  if (selection && !selection.size) return showToast('Bitte mindestens einen Abschnitt auswählen.');
+  const jobs = createReportRedactionJobs(scope, controls.querySelector("[data-redaction-target]")?.value || "both",selection);
   if (!jobs.length) { showToast("Noch keine vollständigen Bausteine im Bericht vorhanden."); return; }
   const target = controls.querySelector("[data-redaction-target]")?.value || "both";
   reportRedactionDrafts.set(`${project.id}::${scope}`, { instruction, target });
@@ -533,7 +598,7 @@ function restoreRedactionOrder() {
   retireLegacyReportTransitions();
   renderModules();
   scheduleSave();
-  showToast("Reihenfolge wiederhergestellt – die Vorschläge passen wieder. Rückgängig ist über ⌘/Strg+Z möglich.");
+  showToast("Reihenfolge wiederhergestellt – die Vorschläge passen wieder. Über den Verlauf kannst du die Übernahme rückgängig machen.");
 }
 
 function acceptReportRedaction(selection) {
@@ -545,10 +610,14 @@ function acceptReportRedaction(selection) {
     return;
   }
   retireLegacyReportTransitions();
-  const selected = selection === "all"
+  let selected = selection === "all"
     ? session.proposals.filter(({ suggestion }) => !suggestion.reviewIssues?.length)
     : session.proposals.filter((_, index) => String(index) === selection);
   const stale = ({ job }) => ReportWorkspace.sourceFingerprint(reportRedactionJobSource(job)) !== job.fingerprint;
+  if (selection === 'all') {
+    const changesBody = selected.some(p => p.job.kind === 'module' && p.job.target !== 'heading' && p.job.original.text !== p.suggestion.text);
+    selected = selected.filter(({job}) => job.kind !== 'document' || job.key !== 'conclusion' || (!changesBody && !staleConclusion(job)));
+  }
   if (selected.some(stale)) {
     // Only the order changed: keep the proposals, mark them and offer to
     // restore the order instead of making the user wait for new ones.
@@ -572,6 +641,11 @@ function acceptReportRedaction(selection) {
   }
   lastHistoryAt = 0;
   selected.forEach(({ job, suggestion }) => {
+    const transfer = redactionFormatting(job,suggestion);
+    if (transfer) {
+      if (transfer.format.runs.length) project.report.formats[transfer.key] = transfer.format;
+      else delete project.report.formats[transfer.key];
+    }
     const provider = suggestion.reviewIssues?.length ? "manual" : "localLlm";
     if (job.kind === "module") {
       const module = project.modules.find((item) => item.id === job.key);
@@ -592,6 +666,7 @@ function acceptReportRedaction(selection) {
 }
 
 function bindReportRedactionActions(container = elements.reportCanvas) {
+  container.querySelectorAll('[data-renew-conclusion]').forEach(button => button.onclick = renewConclusion);
   container.querySelectorAll("[data-redaction-scope]").forEach((controls) => {
     const remember = () => {
       reportRedactionDrafts.set(`${project.id}::${controls.dataset.redactionScope}`, { instruction: controls.querySelector("[data-redaction-instruction]").value, target: controls.querySelector("[data-redaction-target]")?.value || "both" });

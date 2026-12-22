@@ -569,3 +569,24 @@ test('live report runs a scoped edit and the global review with an isolated mode
   await expect.poll(() => page.evaluate(() => window.qaCalls)).toBeGreaterThan(1);
   await expect(block).toContainText('Das TikTok-Profil qa_user');
 });
+
+test('redaction selection, stale conclusion and exact formatting transfer', async ({page}) => {
+  await page.goto('/');
+  const result = await page.evaluate(f => {
+    project = normalizeProject(f);
+    project.report.conclusion.text = 'Vorläufiges Ergebnis.';
+    project.report.intro.text = 'Einleitung.';
+    const m = project.modules[0];
+    const previous = 'A Test A';
+    project.report.formats = {['module:'+m.id]:{hash:ReportWorkspace.inputFingerprint(previous),runs:[[0,1,1],[2,6,2]]}};
+    const transfer = redactionFormatting({key:m.id,kind:'module',original:{text:previous}}, {text:'Neu Test A'});
+    const choices = new Set(['document:intro','module:'+m.id,'document:conclusion']);
+    const jobs = createReportRedactionJobs('all','both',choices);
+    choices.delete('document:intro');
+    const subset = createReportRedactionJobs('all','both',choices);
+    const fresh = !staleConclusion(jobs.at(-1));
+    setReportModuleText(m,'Neuer Wortlaut','manual');
+    return [transfer.lost,transfer.format.runs,jobs.map(j=>j.key),subset.map(j=>j.key),fresh,staleConclusion(jobs.at(-1)),m.values.includeInReport];
+  },fixture);
+  expect(result).toEqual([1,[[4,8,2]],['intro','qa-profile','conclusion'],['qa-profile','conclusion'],true,true,true]);
+});
