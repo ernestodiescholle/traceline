@@ -257,6 +257,16 @@
     return target?.kind === "person" && source?.kind !== "caseRoot" && ["derived", "assignedTo", "sameEntity", "belongsTo"].includes(type);
   }
 
+  // The analyst's own fields. A "Weitere Angabe" reports them unless switched
+  // off; every other entity only reports fields released there explicitly.
+  // Fields left over from an earlier type carry no flag and stay silent, so
+  // existing cases keep their texts and fingerprints.
+  function reportedCustomFields(type, fields) {
+    return (Array.isArray(fields) ? fields : [])
+      .filter(field => field && (type === "custom" ? field.report !== false : field.report === true) && String(field.key || "").trim() && String(field.value || "").trim())
+      .map(field => ({ key: String(field.key), value: String(field.value) }));
+  }
+
   function buildFactGraph(project, { registry, relationRegistry = [], basisRegistry = [], factForModule, rootId = "case-information-root" }) {
     const entities = new Map(), relations = new Map(), incoming = new Map(), outgoing = new Map();
     const hidden = new Set(["internalNotes", "note", "notes", "customColor", "customIcon", "canvasColor", "noteHtml", "researchOverviewVisibility"]);
@@ -268,8 +278,10 @@
       const values = Object.fromEntries((definition.fields || []).filter(reportField)
         .filter(field => module.values[field.key] != null && module.values[field.key] !== "")
         .map(field => [field.key, String(module.values[field.key])]));
-      if (Array.isArray(module.values.customFields)) values.customFields = module.values.customFields
-        .filter(field => String(field.key || "").trim() && String(field.value || "").trim()).map(field => ({ key: field.key, value: field.value }));
+      const customFields = module.values.customFields;
+      if (Array.isArray(customFields) && (module.type === "custom" || !customFields.length || customFields.some(field => typeof field?.report !== "boolean"))) values.customFields = customFields
+        .filter(field => field && field.report !== false && (module.type === "custom" || field.report !== true) && String(field.key || "").trim() && String(field.value || "").trim()).map(field => ({ key: field.key, value: field.value }));
+      const ownFields = module.type === "custom" ? [] : reportedCustomFields(module.type, customFields);
       if (Array.isArray(module.values.links)) values.links = module.values.links.map(link => ({ url: clean(link.url), label: clean(link.label) }));
       // The explicit release list is authoritative; the raw note kept in the text
       // provenance only counts for legacy projects without that list.
@@ -280,7 +292,7 @@
       const entity = {
         id: module.id, kind: module.type, label: fact.label, heading: fact.heading, hasCustomHeading: fact.hasCustomHeading,
         subject: fact.subject, platform: fact.platform, subjectNoun: fact.subjectNoun, idLabel: fact.idLabel,
-        primaryValue: fact.primaryValue, values, fields: (fact.fields || []).filter(reportField), evidence,
+        primaryValue: fact.primaryValue, values, fields: (fact.fields || []).filter(reportField), ...(ownFields.length ? { ownFields } : {}), evidence,
         status: module.values.attributionStatus || "probable", style: fact.style,
         included: module.values.includeInReport !== false,
         sources: { source: clean(module.values.source), url: clean(module.values.url), accessed: module.values.includeAccessed ? clean(module.values.accessed) : "" },
@@ -404,7 +416,9 @@
     // Research paths before observations such as "erwähnt" or "veröffentlicht".
     if (!cycle) sectionRelations.sort((a, b) => Number(a.type !== 'derived') - Number(b.type !== 'derived') || chain.indexOf(a.id) - chain.indexOf(b.id));
     const sectionIds = new Set([id, ...sectionRelations.flatMap(edge => [edge.sourceId, edge.targetId])]);
-    const sectionFacts = facts.filter(entity => sectionIds.has(entity.id)).map(entity => entity.id === id ? entity : {...entity, manualFacts: []});
+    // Released notes and own fields belong to the entity's own paragraph only.
+    const asNeighbour = ({ ownFields, ...entity }) => ({ ...entity, manualFacts: [] });
+    const sectionFacts = facts.filter(entity => sectionIds.has(entity.id)).map(entity => entity.id === id ? entity : asNeighbour(entity));
     // The fingerprint covers exactly what this paragraph may say. Ancestors,
     // their notes and the case information only drive dependency tracking;
     // changing them no longer marks every descendant text as outdated.
@@ -416,7 +430,7 @@
     // The fingerprint above keeps the full path: same inputs, no new proposals.
     const { told, untoldOrigin } = cycle ? { told: sectionRelations, untoldOrigin: false } : bridgeHiddenStations(graph, relations, sectionRelations, id);
     const toldIds = new Set([id, ...told.flatMap(edge => [edge.sourceId, edge.targetId])]);
-    const toldFacts = facts.filter(entity => toldIds.has(entity.id)).map(entity => entity.id === id ? entity : {...entity, manualFacts: []});
+    const toldFacts = facts.filter(entity => toldIds.has(entity.id)).map(entity => entity.id === id ? entity : asNeighbour(entity));
     const internalSources = [...graph.relations.values()].filter(edge => edge.targetId === id && edge.internalSource).map(edge => edge.sourceId);
     // Additional connections to this finding that are not chosen for the report:
     // shown as a hint, never told and outside the fingerprint.
@@ -532,5 +546,5 @@
   }
 
   root.ReportWorkspace = { relationGrade, isAccountFact, isAccountHolderPair, personRelation, counts, filterModules, reorder, markTransitionValidity, retireTransitions, normalizeDocument, transitionKey, sourceFingerprint, isUnchangedProposal, createRedactionProposals,
-    canonical, inputFingerprint, normalizeGraphState, buildFactGraph, planReportSection, dependentSections, reconcileGraph, acceptGraphProposal, rejectGraphProposal };
+    canonical, inputFingerprint, normalizeGraphState, reportedCustomFields, buildFactGraph, planReportSection, dependentSections, reconcileGraph, acceptGraphProposal, rejectGraphProposal };
 })(globalThis);

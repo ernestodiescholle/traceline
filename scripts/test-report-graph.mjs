@@ -226,4 +226,31 @@ for (const value of ['', 'üß😀', { text: 'abc'.repeat(6000) }, Array.from({l
   assert.equal(b.narrative, 'Akzeptierter Text b.', 'A rejected draft preserves the used text');
   assert.equal(W.normalizeGraphState(f.state).sections.b.error, f.state.sections.b.error, 'Diagnostic survives restart');
 }
+// Own fields: every entity may report them; leftovers without a flag stay silent.
+{
+  const section = customFields => {
+    const person = module('person', 'person', { name: 'QA Person', ...(customFields ? { customFields } : {}) });
+    const plan = W.planReportSection(W.buildFactGraph({ id: 'own', case: {}, modules: [person], canvas: { connections: [], positions: {} }, report: {} }, options), 'person');
+    return { plan, text: R.graphRuleDraft(plan) };
+  };
+  const plain = section(), leftover = section([{ id: 'a', key: 'Altfeld', value: 'Rest 77' }]);
+  assert.equal(leftover.text, plain.text);
+  assert.equal(section([{ id: 'n', key: '', value: '', report: true }]).plan.inputFingerprint, plain.plan.inputFingerprint);
+  assert.equal(section([{ id: 'n', key: 'Priorität', value: 'hoch', report: false }]).plan.inputFingerprint, plain.plan.inputFingerprint);
+  const own = section([{ id: 'n', key: 'Gerätenummer', value: 'A-17', report: true }, { id: 'i', key: 'Priorität', value: 'intern-hoch', report: false }]);
+  assert.notEqual(own.plan.inputFingerprint, plain.plan.inputFingerprint);
+  assert(own.text.includes('Als Gerätenummer ist „A-17“ angegeben.') && !own.text.includes('intern-hoch'));
+  assert.equal(R.reviewGraphContract(own.text, own.plan).findings.length, 0);
+  assert(R.reviewGraphContract(own.text.replace('A-17', 'A-18'), own.plan).findings.some(item => item.code === 'VALUE_MISSING' && item.message.includes('Gerätenummer')));
+  const instruction = 'Flüssiger formulieren', ask = { sourceText: own.text, instruction, reportPlan: own.plan };
+  const prompt = L.buildMessages({}, { task: 'rewrite', ...ask });
+  assert(prompt.userPrompt.includes('{"feld":"Gerätenummer","wert":"A-17"}') && !JSON.stringify(prompt).includes('intern-hoch'));
+  // The model may rephrase the field, but neither drop nor alter its value.
+  const review = output => L.reviewOutput(output, {}, { task: 'editSection', scope: 'text', ...ask });
+  assert.equal(review(own.text.replace('Als Gerätenummer ist „A-17“ angegeben.', 'Die Gerätenummer lautet „A-17“.')).ok, true);
+  for (const output of [own.text.replace('A-17', 'A-18'), own.text.replace(' Als Gerätenummer ist „A-17“ angegeben.', '')]) {
+    assert(review(output).errors.some(error => error.includes('Gerätenummer')), output);
+  }
+}
+
 console.log(`Report graph: ${Object.keys(registry).length} registry types; dependencies, convergence, chains/cycles, fingerprints, legacy/restart, acceptance, rejection, visual isolation and manual text: PASS`);

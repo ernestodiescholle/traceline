@@ -239,14 +239,17 @@ function renderAccessTimeControl(module) {
 
 const MAX_CUSTOM_FIELDS = 20;
 function renderCustomFieldsEditor(module) {
-  if (module.type !== "custom") return "";
+  // Every OSINT entity may carry own fields; working papers have their own editors.
+  if (module.type !== "custom" && (["freeText", "docCard", "todoCard"].includes(module.type) || isDocumentationCase())) return "";
   const fields = Array.isArray(module.values.customFields) ? module.values.customFields : [];
+  const reported = field => module.type === "custom" ? field.report !== false : field.report === true;
   return `<div class="custom-fields-editor">
     <div class="custom-fields-heading"><strong>Eigene Datenfelder</strong><button class="button secondary small" id="addCustomFieldButton" type="button" ${fields.length >= MAX_CUSTOM_FIELDS ? 'disabled' : ''}>＋ Feld hinzufügen</button></div>
     <p class="hint">${fields.length} / ${MAX_CUSTOM_FIELDS} Felder${fields.length >= MAX_CUSTOM_FIELDS ? ' · Grenze erreicht. Vorhandene Felder bleiben bearbeitbar.' : ''}</p>
     ${fields.length ? fields.map((field, index) => `<div class="custom-field-row" data-custom-field-row="${index}">
-      <input data-custom-field-key="${index}" value="${escapeHtml(field.key || "")}" placeholder="Feldname" aria-label="Name des eigenen Feldes" />
-      <input data-custom-field-value="${index}" value="${escapeHtml(field.value || "")}" placeholder="Wert" aria-label="Wert des eigenen Feldes" />
+      <div class="field"><input data-custom-field-key="${index}" value="${escapeHtml(field.key || "")}" placeholder="Feldname" aria-label="Name des eigenen Feldes" />
+      <input data-custom-field-value="${index}" value="${escapeHtml(field.value || "")}" placeholder="Wert" aria-label="Wert des eigenen Feldes" /></div>
+      <label class="custom-field-report"><input data-custom-field-report="${index}" type="checkbox" ${reported(field) ? "checked" : ""} />Im Bericht ausgeben</label>
       <button class="icon-button danger" data-remove-custom-field="${index}" type="button" title="Eigenes Feld entfernen" aria-label="Eigenes Feld entfernen">×</button>
     </div>`).join("") : '<p class="hint">Zum Beispiel „Gerätenummer“, „Forum“, „Status“ oder andere fallspezifische Angaben.</p>'}
   </div>`;
@@ -276,6 +279,11 @@ function changeModuleType(module, selection) {
   if (preset) Object.assign(module.values, preset.values);
   delete module.values.needsClassification;
   module.type = nextType;
+  // Own fields keep their place in the report when a "Weitere Angabe" is classified.
+  if (previousType === "custom" && nextType !== "custom" && Array.isArray(module.values.customFields)) {
+    if (module.values.customFields.length) module.values.customFields.forEach(field => { field.report = field.report !== false; });
+    else delete module.values.customFields;
+  }
   if (nextType === "custom") {
     module.values.customFields ||= [];
     module.values.customColor ||= module.values.canvasColor || "#123c66";
@@ -900,9 +908,9 @@ function renderInspector() {
   });
 
   elements.inspector.querySelector("#addCustomFieldButton")?.addEventListener("click", () => {
-    module.values.customFields ||= [];
+    if (!Array.isArray(module.values.customFields)) module.values.customFields = [];
     if (module.values.customFields.length >= MAX_CUSTOM_FIELDS) return;
-    module.values.customFields.push({ id: createId(), key: "", value: "" });
+    module.values.customFields.push({ id: createId(), key: "", value: "", ...(module.type === "custom" ? {} : { report: true }) });
     renderInspector();
     scheduleSave();
   });
@@ -917,9 +925,21 @@ function renderInspector() {
       scheduleNoteSave();
     });
   });
+  elements.inspector.querySelectorAll("[data-custom-field-report]").forEach((control) => {
+    control.addEventListener("change", () => {
+      const field = module.values.customFields?.[Number(control.dataset.customFieldReport)];
+      if (!field) return;
+      if (module.type === "custom" && control.checked) delete field.report;
+      else field.report = control.checked;
+      syncReportGraph({ notify: true });
+      refreshModuleAfterInput(module);
+      scheduleSave();
+    });
+  });
   elements.inspector.querySelectorAll("[data-remove-custom-field]").forEach((button) => {
     button.addEventListener("click", () => {
       module.values.customFields.splice(Number(button.dataset.removeCustomField), 1);
+      if (!module.values.customFields.length && module.type !== "custom") delete module.values.customFields;
       syncReportGraph({ notify: true });
       renderInspector();
       if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();

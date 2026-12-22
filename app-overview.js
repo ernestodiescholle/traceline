@@ -596,7 +596,7 @@ function exportableCanvasMarkup(markup, includeInternal) {
     toggle.replaceWith(badge);
   });
   content.querySelectorAll("button, input, textarea, select, iframe, object, embed, video, audio, script, style, link, .graph-port, .graph-resize-handle, .graph-evidence-nav, .graph-document-inline").forEach(element => element.remove());
-  if (!includeInternal) content.querySelectorAll(".graph-internal-note").forEach(element => element.remove());
+  if (!includeInternal) content.querySelectorAll(".graph-internal-note, [data-internal-field]").forEach(element => element.remove());
   content.querySelectorAll("img").forEach(image => {
     if (image.closest(".graph-entity-image")) image.removeAttribute("src");
     else image.remove();
@@ -717,7 +717,8 @@ async function canvasHtmlDetails(snapshot, connections, { includeInternal, onlyR
     const attachments = (module.attachments || []).filter(file => !onlyReport || file.includeInReport !== false)
       .map(file => ({ name: String(file.name || ""), type: String(file.type || ""), size: Number(file.size) || 0, sha256: String(file.sha256 || "") }));
     const note = includeInternal ? String(module.values.internalNotes || "").trim() : "";
-    const fields = graphEntityDetails(visible, Infinity, false).map(field => {
+    // Own fields switched off for the report are internal, like notes.
+    const fields = graphEntityDetails(visible, Infinity, false).filter(field => includeInternal || !field.internal).map(({ internal, ...field }) => {
       const time = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(field.value);
       return time ? { ...field, value: `${time[3]}.${time[2]}.${time[1]}, ${time[4]}:${time[5]} Uhr` } : field;
     });

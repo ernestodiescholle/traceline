@@ -420,7 +420,7 @@ function isModuleComplete(module) {
   // A document paragraph stays in place while it is empty, so it can be refilled or removed there.
   if (module.type === "freeText") return Boolean(module.values.text?.trim() || isDocumentBlock(module));
   if ([...(module.images || []), ...(module.attachments || [])].some(file => file.includeInReport !== false)) return true;
-  if (module.type === "custom" && module.values.customFields?.some(field => String(field.key || "").trim() && String(field.value || "").trim())) return true;
+  if (ReportWorkspace.reportedCustomFields(module.type, module.values.customFields).length) return true;
   return moduleTypes[module.type].fields.some((field) => !["accessed", "source", "note", "notes", "internalNotes", "customColor", "customIcon", "accountCategory", "platform"].includes(field.key) && field.report !== false && Boolean(String(module.values[field.key] || "").trim()));
 }
 

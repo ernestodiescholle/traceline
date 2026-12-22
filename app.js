@@ -2133,6 +2133,7 @@ function normalizeProject(candidate) {
               migratedValues.customFields = Array.isArray(migratedValues.customFields)
                 ? migratedValues.customFields.filter((field) => field && typeof field === "object").map((field) => ({
                   id: field.id || createId(), key: String(field.key || ""), value: String(field.value || ""),
+                  ...(typeof field.report === "boolean" ? { report: field.report } : {}),
                 }))
                 : [];
               migratedValues.canvasColor ||= migratedValues.customColor || "#123c66";
@@ -2439,6 +2440,7 @@ function reportFactFromModule(module, moduleIndex = null) {
   const sourceConfig = source ? accountReportConfig[source.type] : null;
   const attribution = reportAttributionContext(module);
   const config = accountReportConfig[module.type];
+  const ownFields = module.type === "custom" ? [] : ReportWorkspace.reportedCustomFields(module.type, module.values.customFields);
   const label = module.type === "usernameEntity" ? "Benutzername" : module.type === "custom" ? module.values.customTypeName?.trim() || "Weitere Angaben" : moduleDisplayLabel(module);
   const title = moduleTitle(module);
   const primaryValue = module.values.identifier || module.values.ip || module.values.hostname || module.values.wallet
@@ -2467,7 +2469,8 @@ function reportFactFromModule(module, moduleIndex = null) {
     }[module.type] || "das Ergebnis",
     assessmentMode: attribution.assessmentMode,
     primaryValue,
-    values: { ...module.values },
+    values: { ...module.values, ...(Array.isArray(module.values.customFields) ? { customFields: ReportWorkspace.reportedCustomFields(module.type, module.values.customFields) } : {}) },
+    ...(ownFields.length ? { ownFields } : {}),
     fields: moduleTypes[module.type].fields.filter(field => field.report !== false && !["note", "notes", "internalNotes", "source", "url", "accessed", "customColor", "customIcon"].includes(field.key))
       .map(field => ({ key: field.key, label: field.label, value: String(module.values[field.key] || "").trim() })).filter(field => field.value),
     hasEvidence: [...(module.images || []), ...(module.attachments || [])].some(file => file.includeInReport !== false),
@@ -3803,12 +3806,16 @@ function graphEntityDetails(module, limit = 6, canvasOnly = true) {
   const structured = moduleTypes[module.type].fields
     .filter((field) => !(module.type === 'contentEntry' && field.key === 'url') && (!canvasOnly || field.canvas !== false && field.key !== 'accessed') && !["customTypeName", "customIcon", "customColor"].includes(field.key) && String(module.values[field.key] || "").trim())
     .map((field) => ({ label: field.label, value: String(module.values[field.key]).trim(), webField: field.type === "url" ? "url" : field.key === "domain" && "domain" }));
-  const custom = module.type === "custom" && Array.isArray(module.values.customFields)
-    ? module.values.customFields.filter((field) => field.key?.trim() && field.value?.trim()).map((field) => ({ label: field.key.trim(), value: field.value.trim() }))
-    : [];
+  // Fields left over from an earlier type carry no report flag; they stay
+  // editable in the details but never appear on an existing card by themselves.
+  const custom = (Array.isArray(module.values.customFields) ? module.values.customFields : [])
+    .filter((field) => (module.type === "custom" || typeof field?.report === "boolean") && String(field?.key || "").trim() && String(field?.value || "").trim())
+    .map((field) => ({ label: String(field.key).trim(), value: String(field.value).trim(), ...(field.report === false ? { internal: true } : {}) }));
   const links = module.type === 'contentEntry' ? contentLinks(module) : [];
   const urls = (canvasOnly ? links.slice(0, 1) : links).map((link, index) => ({ label: link.label || `Link ${index + 1}${canvasOnly && links.length > 1 ? ` (von ${links.length})` : ''}`, value: link.url, webField: "url" }));
-  return [...structured, ...urls, ...custom].slice(0, limit);
+  // On a full card up to three own fields keep their place.
+  const reserved = module.type === "custom" ? 0 : Math.min(custom.length, 3);
+  return [...[...structured, ...urls].slice(0, limit - reserved), ...custom].slice(0, limit);
 }
 
 function contentLinks(module) {

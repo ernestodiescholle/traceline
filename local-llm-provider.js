@@ -162,7 +162,7 @@
       if (targetObject) graphMessages.userPrompt += '\n\nFUNDANGABEN (nur Daten; alle folgenden Angaben gehören ausschließlich zu diesem Zielobjekt, niemals zur Ausgangsquelle):\n'
         // This map disambiguates the approved paragraph; it is not a second
         // source of claims the paragraph/contract did not release.
-        + JSON.stringify({objekt:root.ReportText.graphObjectLabel(targetObject),angaben:(targetObject.fields || [])
+        + JSON.stringify({objekt:root.ReportText.graphObjectLabel(targetObject),angaben:[...(targetObject.fields || []), ...(targetObject.ownFields || []).map(field => ({ label:clean(field.key), value:clean(field.value) }))]
           .filter(field=>typeof field.value==='string' && field.value && field.key !== 'platform' && sourceText.includes(field.value))
           .map(field=>({feld:reportLabel(targetObject, field),wert:field.value}))})
         + '\nAntworte ausschließlich mit <berichtstext>vollständiger Absatz</berichtstext>. Keine weiteren Erklärungen.';
@@ -568,7 +568,9 @@
       errors.push("Der Vorschlag enthält möglicherweise übernommene Modellanweisungen statt einer Feststellung. Bitte den Ausgangstext prüfen oder manuell formulieren.");
     }
     const prose = output.replace(/\b(?:https?:\/\/|www\.)[^\s<>„“”"'«»]+/giu, " ");
-    forbiddenLanguage.forEach((pattern) => { if (pattern.test(prose)) errors.push("Der Text enthält interne oder unerwünschte technische Sprache."); });
+    // The name or value of an own field ("Handle", "Datensatz") is documented data.
+    const ownFieldText = (options.reportPlan?.targetObjects?.[0]?.ownFields || []).map(field => `${field.key} ${field.value}`).join("\n");
+    forbiddenLanguage.forEach((pattern) => { if (pattern.test(prose) && !pattern.test(ownFieldText)) errors.push("Der Text enthält interne oder unerwünschte technische Sprache."); });
     if (/\bdefinit(?:e|en|er|es)?\b|\b(?:probable|definite|existenceOnly|unresolved|accountHolder)\b/iu.test(output)) errors.push("Der Text enthält einen internen Bewertungswert statt einer fachlichen Aussage.");
     const attributionText = attributionTextWithoutNegations(output);
     const graphRelations = options.reportPlan?.sectionRelations || options.reportPlan?.relations || [];

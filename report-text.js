@@ -184,8 +184,16 @@
     return "";
   }
 
+  // The analyst's own fields, named exactly as entered.
+  function ownFieldFindings(fact) {
+    const fields = (fact.ownFields || []).filter(field => cleanPart(field.key) && cleanPart(field.value));
+    if (!fields.length) return [];
+    if (fields.length === 1) return [`Als ${cleanPart(fields[0].key)} ist ${quote(fields[0].value)} angegeben.`];
+    return [`Als weitere Angaben sind ${joinNatural(fields.map(field => `${cleanPart(field.key)} ${quote(field.value)}`))} dokumentiert.`];
+  }
+
   function explicitFindings(fact) {
-    const findings = [];
+    const findings = ownFieldFindings(fact);
     const custom = (fact.customRelationBasis || []).filter(value => typeof value === 'string' && value.trim());
     if (custom.length) findings.push(`Vom Bearbeiter angegebene Verknüpfungsmerkmale: ${custom.map(quote).join('; ')}.`);
     (fact.additionalRelations || []).forEach((relation) => {
@@ -205,7 +213,7 @@
     const noun = fact.subjectNoun || "Profil";
     const source = fact.source || {};
     const relationBasis = fact.relationBasis || [];
-    if (!["username", "displayName", "profileName", "profileId", "accountId", "email", "number", "url", "description", "headline", "tenant", "meetingId"].some(key => cleanPart(values[key]))) return [];
+    if (!["username", "displayName", "profileName", "profileId", "accountId", "email", "number", "url", "description", "headline", "tenant", "meetingId"].some(key => cleanPart(values[key]))) return ownFieldFindings(fact);
     // A recovery result is not a public profile. Only use this wording when the
     // recorded source explicitly identifies the recovery method.
     if (fact.kind === "genericAccount" && /kontowiederherstellung|recovery|konto finden/iu.test([values.source, values.url, values.platform].join(" "))) {
@@ -499,7 +507,7 @@
         }
       }
     }
-    if (!findings.length) return [];
+    if (!findings.length) return ownFieldFindings(fact);
     const assessment = fact.includeAssessment === false || (fact.assessmentMode !== "relationship" && fact.attributionAllowed !== true)
       ? "" : assessmentText(fact.status, fact.assessmentSubject || subject.toLocaleLowerCase("de-DE"), fact.relationBasis, style, fact.kind === "person", fact.assessmentMode === "relationship");
     const explicit = explicitFindings(fact);
@@ -525,7 +533,7 @@
   function canGroupAccounts(group, next) {
     if (!group.length || !accountKinds.has(next.kind) || next.manualText || next.hasCustomHeading) return false;
     const first = group[0];
-    if (first.manualText || first.hasCustomHeading || group.some(item => item.hasEvidence || item.values?.description) || next.hasEvidence || next.values?.description) return false;
+    if (first.manualText || first.hasCustomHeading || group.some(item => item.hasEvidence || item.values?.description || item.ownFields?.length) || next.hasEvidence || next.values?.description || next.ownFields?.length) return false;
     if (first.style !== next.style || first.status !== next.status) return false;
     const username = normalizeValue(next.values?.username);
     if (!username || !group.every(item => normalizeValue(item.values?.username) === username)) return false;
@@ -1644,6 +1652,13 @@
           fail({id:entity.id+':'+key,participants:[entity.id]},'VALUE_MISSING',`Konkrete Angabe fehlt: ${value}`);
         }
       }
+      // An own field may hold a short word ("ja"): it must stand on its own.
+      for (const field of entity.ownFields || []) {
+        const value = cleanPart(field.value);
+        if (!new RegExp(`(?<![\\p{L}\\p{N}])${value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?![\\p{L}\\p{N}])`,'u').test(text)) {
+          fail({id:entity.id+':own:'+field.key,participants:[entity.id]},'VALUE_MISSING',`Angabe aus dem eigenen Feld ${quote(field.key)} fehlt oder wurde verändert: ${value}`);
+        }
+      }
     }
     // Presence of a value is not enough: a model must not move the target's
     // ID, URL or display name into the source object's apposition. Check
@@ -1658,7 +1673,8 @@
         const owner = mentions.filter(mention=>mention.start<=match.index).at(-1)?.entity
           || (mentions.length===1 ? mentions[0].entity : contract.byId.get(plan.id));
         const expected = match[1].startsWith('Anzeige') ? [owner?.values.displayName,owner?.values.profileName] : [owner?.values.username];
-        if (!expected.includes(match[2])) fail({id:plan.id,participants:owner ? [owner.id] : []},'VALUE_ROLE_CHANGED','Benutzername und Anzeigename dürfen nicht vertauscht oder neu behauptet werden.',sentence);
+        const own = (contract.byId.get(plan.id)?.ownFields || []).some(field => cleanPart(field.value) === match[2] && cleanPart(field.key).endsWith(match[1]));
+        if (!own && !expected.includes(match[2])) fail({id:plan.id,participants:owner ? [owner.id] : []},'VALUE_ROLE_CHANGED','Benutzername und Anzeigename dürfen nicht vertauscht oder neu behauptet werden.',sentence);
       }
       if (!mentions.length) continue;
       // A value inside a longer documented value is part of that value
@@ -1715,10 +1731,13 @@
         featureProse = featureProse.slice(0,start) + ' ' + featureProse.slice(start + literal.length);
       }
     }
+    // An own field may be called "Zahlung": its name is data, not a claimed match.
+    const ownSentences = ownFieldFindings(contract.byId.get(plan.id) || {}).map(line => line.replace(/„[^“]*“/gu,''));
     for (const [key, language] of Object.entries(graphFeatureLanguage)) {
       // Quoted values ("muster.zahlung@…") are data, never a mention of a payment.
       if (language.match.test(key === 'payment' ? featureProse.replace(/„[^“]*“/gu,'') : featureProse) && !contract.facts.some(fact=>fact.kind==='feature' && fact.value===key)
-        && !contract.facts.some(fact=>fact.kind==='customFeature' && language.match.test(fact.value))) fail({id:plan.id},'INVENTED_FEATURE','Eine nicht dokumentierte Merkmalsübereinstimmung wurde ergänzt.');
+        && !contract.facts.some(fact=>fact.kind==='customFeature' && language.match.test(fact.value))
+        && !ownSentences.some(line => language.match.test(line))) fail({id:plan.id},'INVENTED_FEATURE','Eine nicht dokumentierte Merkmalsübereinstimmung wurde ergänzt.');
     }
     if (/Gesichtserkennung|biometrisch\w*/iu.test(text) && !contract.entities.some(entity=>JSON.stringify(entity.values).match(/Gesichtserkennung|biometrisch/iu))) fail({id:plan.id},'INVENTED_METHOD','Eine nicht dokumentierte Untersuchungsmethode wurde ergänzt.');
     const definiteSentences = [], linkAssessments = [];

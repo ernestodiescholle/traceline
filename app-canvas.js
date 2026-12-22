@@ -530,7 +530,7 @@ function graphNodeTemplate(module) {
       </div>` : ""}
       ${isCanvasNote || isTodo ? "" : `
       <div class="graph-evidence-preview">${graphEvidenceMarkup(module)}</div>
-      ${details.length ? `<dl class="graph-entity-details">${details.map((detail) => `<div><dt>${escapeHtml(detail.label)}</dt>${detail.html ? `<dd class="graph-note-rich">${detail.html}</dd>` : `<dd title="${escapeHtml(detail.value)}">${canvasWebMarkup(detail)}</dd>`}</div>`).join("")}</dl>` : ""}
+      ${details.length ? `<dl class="graph-entity-details">${details.map((detail) => `<div${detail.internal ? " data-internal-field" : ""}><dt>${escapeHtml(detail.label)}</dt>${detail.html ? `<dd class="graph-note-rich">${detail.html}</dd>` : `<dd title="${escapeHtml(detail.value)}">${canvasWebMarkup(detail)}</dd>`}</div>`).join("")}</dl>` : ""}
       ${module.type === "docCard" ? docBlocksMarkup(module) : ""}`}
       ${internalNote ? `<section class="graph-internal-note" title="${escapeHtml(internalNote)}"><strong>Notiz</strong><p>${escapeHtml(internalNote)}</p></section>` : ""}
       ${!isCanvasNote && module.images.length + (module.attachments?.length || 0) ? `<button type="button" class="graph-file-open" data-edit-node="${escapeHtml(module.id)}" data-open-evidence>${module.images.length + (module.attachments?.length || 0)} Beleg(e) ansehen</button>` : ''}

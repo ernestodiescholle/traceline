@@ -4,6 +4,7 @@
 
 - „Bericht“ öffnet direkt das Dokument mit Gliederung, Entitätsdetails, Formulierungsbausteinen und Exportprüfung.
 - Die Gliederung ist von Anfang an farbig: Ohne Kapitel hat jeder Abschnitt seine eigene Farbe, ein Kapitel teilt seine Farbe mit allem, was dazugehört. Unterkapitel und Einträge sind eingerückt und mit Linien verbunden.
+- Jede OSINT-Entität kann bis zu 20 eigene Felder mit frei gewähltem Namen erhalten. Sie erscheinen auf der Karte, in der Suche und im Bericht; die lokale KI übernimmt sie, und ein fehlender oder geänderter Wert im Vorschlag wird gemeldet. Pro Feld lässt sich „Im Bericht ausgeben“ abschalten. Bestehende Vorgänge bleiben unverändert.
 - „Änderungen“ bündelt Recherche- und KI-Vorschläge. Für die KI-Redaktion lassen sich einzelne Abschnitte auswählen.
 - In den Entitätsdetails lassen sich unter „Bericht“ Formulierungsbausteine an der Schreibstelle einfügen. „Verknüpfung“ ist in drei Fragen gegliedert, seltene Optionen sind eingeklappt.
 - Bei neuen OSINT-Vorgängen ist die Confidence-Anzeige zunächst ausgeschaltet.
