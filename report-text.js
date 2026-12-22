@@ -1158,6 +1158,8 @@
       if (!pathVerb.test(unquote(passage)) || /\b(?:könnten?|würden?)\b/iu.test(passage)) continue;
       const from = graphPathRole(passage, source), to = graphPathRole(passage, target);
       if (graphMentionIndex(passage, source) < 0 || graphMentionIndex(passage, target) < 0) continue;
+      // Two untitled notes share one name: their direction cannot be read here.
+      if (graphMentionIndex(passage, source) === graphMentionIndex(passage, target)) { if (!isReversed(passage)) state = 'kept'; continue; }
       // Two sentences form one step only if the first really opens a search.
       if (joined && from !== 'start') continue;
       if (from === 'target' || to === 'start') { if (!joined) return 'reversed'; continue; }

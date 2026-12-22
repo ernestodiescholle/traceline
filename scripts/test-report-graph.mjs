@@ -314,6 +314,9 @@ for (const value of ['', 'üß😀', { text: 'abc'.repeat(6000) }, Array.from({l
   const accounts = 'Die Recherche führte vom Instagram-Profil „qa_a“ über übereinstimmende technische Kennungen und Profilbilder zum TikTok-Konto „qa_b“. ';
   assert(tiktok.codes(accounts + 'Diese ist eindeutig zuzuordnen.').includes('EVALUATION_SCOPE'));
   assert.deepEqual([...tiktok.codes(accounts + 'Diese Verknüpfung ist eindeutig gegeben.')], []);
+  // Two untitled notes carry the same name, so no reversed path may be claimed.
+  const notes = pair('freeText', { text: 'Erste Angabe.' }, 'freeText', { text: 'Zweite Angabe.' }, []);
+  assert.match(notes.sourceText, /von der Notiz führte die Recherche zur Notiz/u); assert(!notes.codes(notes.sourceText).includes('PATH_DIRECTION'));
   // Own fields: same details in any order, or the named property for "ja"/"nein".
   const kept = (value, text, key = 'Auffälligkeit') => !R.ownFieldIssue(text, { key, value });
   const mark = 'Kratzer hinten links, Aufkleber „Beispiel“';
