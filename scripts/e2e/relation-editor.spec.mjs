@@ -5,6 +5,7 @@
 // order of the controls, "Was führte zu diesem Fund?" from input to proposal,
 // persistence, the relation type hint, extra connections and clean-up.
 // Synthetic data only.
+import { openPart } from './live-report-helpers.mjs';
 import { test, expect } from './workspace-test-fixture.mjs';
 
 async function seed(page) {
@@ -37,11 +38,11 @@ test('editor order: type and grade in view, features and finding, arrow styling 
   const box = page.locator('#inspector [data-primary-relation]');
   for (const selector of ['#derivedFromSelect', '#relationTypeSelect', '#attributionStatusSelect', '#relationFindingInput', '#primaryRelationReportCheckbox']) await expect(box.locator(selector)).toBeVisible();
   // Type before grade before features before finding: the order of the decision.
-  const order = await box.evaluate(root => ['#relationTypeSelect', '#attributionStatusSelect', '[data-relation-features]', '#relationFindingInput', '.arrow-appearance']
+  const order = await box.evaluate(root => ['#relationTypeSelect', '#attributionStatusSelect', '[data-relation-features]', '#primaryRelationReportCheckbox', '#relationFindingInput', '.arrow-appearance']
     .map(selector => root.querySelector(selector)).map((node, index, all) => index === 0 || (all[index - 1].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) > 0));
   expect(order.every(Boolean)).toBe(true);
   await expect(box.locator('#connectionLabelInput')).toBeHidden();
-  await box.locator('.arrow-appearance > summary').click();
+  await openPart(page,'relation');
   await expect(box.locator('#connectionLabelInput')).toBeVisible();
   // No feature and no grade: the list stays folded. With "wahrscheinlich" a
   // feature is needed for the report, so the list opens by itself.
@@ -78,6 +79,7 @@ test('finding: typed once, proposal after leaving the field, own text kept, pers
   expect(await page.evaluate(() => project.modules.find(m => m.id === 'pay').values.relationFinding)).toBe(finding);
   await page.evaluate(() => { selectedEdgeTargetId = 'pay'; selectedExtraConnectionId = null; openModuleDetails('pay', 'relation'); });
   await expect(page.locator('#relationFindingInput')).toHaveValue(finding);
+  await openPart(page,'relation');
   await page.locator('#disconnectRelationButton').click();
   expect(await page.evaluate(() => Object.hasOwn(project.modules.find(m => m.id === 'pay').values, 'relationFinding'))).toBe(false);
 });

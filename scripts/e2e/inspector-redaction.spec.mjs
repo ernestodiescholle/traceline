@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
+import { openPart } from './live-report-helpers.mjs';
 import { test, expect } from './workspace-test-fixture.mjs';
 
 test('reported manual allegation is a proposal source, not an entity fact; provenance and note isolation',async({page})=>{
@@ -20,6 +21,7 @@ test('reported manual allegation is a proposal source, not an entity fact; prove
     }}};
   },{original,revised});
   await page.goto('/');await page.locator('[data-open-case]').click();await page.evaluate(()=>window.openModuleDetails('document','report'));
+  await openPart(page,'ai');
   const text=page.locator('#module-narrative');await text.fill(manual);
   await page.locator('#localLlmInstructionInput').fill('Formuliere den Absatz flüssiger.');
   await page.locator('#refineNarrativeButton').click();
@@ -57,6 +59,7 @@ test('inspector rewrite uses visible manual additions, previews changes and bloc
   await page.goto('/');
   await page.locator('[data-open-case]').click();
   await page.evaluate(() => window.openModuleDetails('qa-facebook', 'report'));
+  await openPart(page,'ai');
   const presets = page.locator('[data-narrative-preset]');
   // "Kürzer" was removed after the v173 model review; the others remain.
   await expect(presets).toHaveCount(3);
@@ -107,6 +110,7 @@ test('inspector rewrite uses visible manual additions, previews changes and bloc
   await submit.click();
   await expect(page.locator('#acceptNarrativeProposalButton')).toBeVisible();
   await page.locator('[data-inspector-tab="relation"]').click();
+  await openPart(page,'relation');
   await page.locator('#attributionStatusSelect').selectOption('existenceOnly');
   await page.locator('[data-inspector-tab="report"]').click();
   await expect(page.locator('.inspector-narrative-proposal')).toContainText('Ausgangstext geändert');
@@ -140,6 +144,7 @@ test('a fact review failure leaves a readable editable candidate and keeps the r
   await page.goto('/');
   await page.locator('[data-open-case]').click();
   await page.evaluate(() => window.openModuleDetails('fb', 'report'));
+  await openPart(page,'ai');
   await page.locator('#localLlmInstructionInput').fill('Formuliere flüssiger.');
   await page.locator('#refineNarrativeButton').click();
   await expect(page.locator('#rejectedNarrativeText')).toHaveValue(candidate);

@@ -1,4 +1,4 @@
-import {sectionTool,outline,moveSection} from './live-report-helpers.mjs';
+import {sectionTool,outline,moveSection,openPart,proposedText} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -233,12 +233,13 @@ test('accepting a note graph projection does not feed research context back into
 test('UI add/remove/features/evaluation, accept/reject, unchanged export, restart', async ({ page }) => {
   await seed(page);
   await page.evaluate(() => openModuleDetails('domain', 'relation'));
-  await page.locator('#relationEnabledCheckbox').check();
+  await page.locator('#connectRelationButton').click();
   await page.locator('#derivedFromSelect').selectOption('email');
   await page.locator('#relationTypeSelect').selectOption('derived');
   // Without a grade the feature list is folded ("Merkmal auswählen").
   await page.locator('#inspector [data-primary-relation] .relation-feature-more > summary').click();
   await page.locator('[data-relation-basis="email"]').check();
+  await openPart(page,'relation');
   await page.locator('[data-add-custom-basis]').click();
   await page.locator('[data-custom-basis="0"]').fill('gleicher Betreiberhinweis');
   await page.locator('#attributionStatusSelect').selectOption('definite');
@@ -255,10 +256,11 @@ test('UI add/remove/features/evaluation, accept/reject, unchanged export, restar
   await page.locator('[data-inspector-tab="relation"]').click();
   await page.locator('[data-custom-basis-enabled="0"]').uncheck();
   await page.locator('[data-relation-basis="email"]').uncheck();
+  await openPart(page,'relation');
   await page.locator('#disconnectRelationButton').click();
   await page.locator('[data-inspector-tab="report"]').click();
-  await expect(panel(page).locator('.graph-proposal-text')).not.toContainText('qa@example.test');
-  await expect(panel(page).locator('.graph-proposal-text')).not.toContainText('Betreiberhinweis');
+  await expect.poll(() => proposedText(page,'domain')).not.toContain('qa@example.test');
+  expect(await proposedText(page,'domain')).not.toContain('Betreiberhinweis');
   await expect(page.locator('#module-narrative')).toHaveValue(proposal);
   await panel(page).locator('[data-graph-reject]').click();
   expect((await entry(page)).status).toBe('PROPOSAL_REJECTED');
@@ -290,7 +292,7 @@ test('a revised vehicle draft keeps all recorded values and enters the report on
   await expect(page.locator('#module-narrative')).toHaveValue(previous);
   expect(await exported()).toBe(previous);
 
-  const candidate = await proposal.textContent();
+  const candidate = await proposedText(page, 'vehicle');
   await panel(page, 'vehicle').locator('[data-graph-accept]').click();
   await expect(page.locator('#module-narrative')).toHaveValue(candidate);
   expect(await exported()).toBe(candidate);

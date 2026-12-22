@@ -262,3 +262,29 @@ test('section tools open from the margin button and close with Escape', async ({
   await block.getByText('Mehr ▾').click();
   await expect(block.locator('.section-menu')).toBeVisible();
 });
+
+test('the export check scrolls only its list, title and filter stay free of it', async ({ page }) => {
+  await open(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const show = page.locator('#documentActions').getByRole('button', { name: /Exportprüfung/ });
+  await show.click();
+  const review = page.locator('#previewReview'), list = review.locator('ul');
+  // Enough entries to scroll, whatever the case itself reports.
+  await list.evaluate(node => { while (node.children.length < 25) node.append(node.children[0].cloneNode(true)); });
+  await list.evaluate(node => { node.scrollTop = 333; });
+  const state = await review.evaluate(node => {
+    const box = n => n.getBoundingClientRect(), ul = node.querySelector('ul');
+    const title = node.querySelector('.report-review-heading'), filter = node.querySelector('.review-filters');
+    const dialog = node.closest('dialog');
+    return { scrolled: ul.scrollTop, outer: [node.scrollHeight - node.clientHeight, dialog.scrollHeight - dialog.clientHeight],
+      titleEnd: box(title).bottom, filterStart: box(filter).top, filterEnd: box(filter).bottom, listStart: box(ul).top,
+      listEnd: box(ul).bottom, back: box([...dialog.querySelectorAll('button')].at(-1)).top,
+      hit: title.contains(document.elementFromPoint(box(title).left + 20, box(title).top + box(title).height / 2)) };
+  });
+  expect(state.scrolled).toBeGreaterThan(300);
+  expect(Math.max(...state.outer)).toBeLessThanOrEqual(1);
+  expect(state.filterStart).toBeGreaterThanOrEqual(state.titleEnd - 1);
+  expect(state.listStart).toBeGreaterThanOrEqual(state.filterEnd - 1);
+  expect(state.back).toBeGreaterThanOrEqual(state.listEnd);
+  expect(state.hit).toBe(true);
+});

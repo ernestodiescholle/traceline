@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
+import { openPart, proposedText } from './live-report-helpers.mjs';
 import {test,expect} from './workspace-test-fixture.mjs';
 
 async function seed(page){
@@ -18,7 +19,7 @@ const panel=(page,id)=>page.locator(`#inspector [data-graph-proposal="${id}"]`);
 
 test('published/mentions UI changes affect only the proposed predicate and preserve the finding',async({page})=>{
   await seed(page);await page.evaluate(()=>openModuleDetails('target','relation'));
-  await page.locator('#relationEnabledCheckbox').check();await page.locator('#derivedFromSelect').selectOption('source');
+  await page.locator('#connectRelationButton').click();await page.locator('#derivedFromSelect').selectOption('source');
   await page.locator('#relationTypeSelect').selectOption('published');await page.locator('[data-inspector-tab="report"]').click();
   await expect(panel(page,'target')).toContainText('Auf dem TikTok-Konto „@quelle_qa“ wurde das WhatsApp-Konto „ziel_qa“ veröffentlicht.');
   for(const value of ['Ziel QA','23456002','+49123450000']) await expect(panel(page,'target')).toContainText(value);
@@ -28,33 +29,33 @@ test('published/mentions UI changes affect only the proposed predicate and prese
   await page.locator('[data-inspector-tab="relation"]').click();await page.locator('#relationTypeSelect').selectOption('mentions');
   await page.locator('[data-inspector-tab="report"]').click();
   await expect(panel(page,'target').locator('.graph-proposal-text')).toContainText('erwähnt');
-  await expect(panel(page,'target').locator('.graph-proposal-text')).not.toContainText('veröffentlicht');
+  await expect.poll(()=>proposedText(page,'target')).not.toContain('veröffentlicht');
   await expect(page.locator('#module-narrative')).toHaveValue(accepted);
   await panel(page,'target').locator('[data-graph-accept]').click();
   const mention=await page.locator('#module-narrative').inputValue();
-  await page.locator('[data-inspector-tab="relation"]').click();await page.locator('#disconnectRelationButton').click();
+  await page.locator('[data-inspector-tab="relation"]').click();await openPart(page,'relation');await page.locator('#disconnectRelationButton').click();
   await page.locator('[data-inspector-tab="report"]').click();
-  await expect(panel(page,'target').locator('.graph-proposal-text')).not.toContainText('@quelle_qa');
+  await expect.poll(()=>proposedText(page,'target')).not.toContain('@quelle_qa');
   await expect(page.locator('#module-narrative')).toHaveValue(mention);
 });
 
 test('custom comparison is natural and disabling it invalidates only the proposal, including after reload',async({page})=>{
   await seed(page);await page.evaluate(()=>openModuleDetails('website','relation'));
-  await page.locator('#relationEnabledCheckbox').check();await page.locator('#derivedFromSelect').selectOption('source');
+  await page.locator('#connectRelationButton').click();await page.locator('#derivedFromSelect').selectOption('source');
   await page.locator('#relationTypeSelect').selectOption('derived');
-  await page.locator('[data-add-custom-basis]').click();await page.locator('[data-custom-basis="0"]').fill('Identisches Impressum');
+  await openPart(page,'relation');await page.locator('[data-add-custom-basis]').click();await page.locator('[data-custom-basis="0"]').fill('Identisches Impressum');
   await page.locator('[data-inspector-tab="report"]').click();
   await expect(panel(page,'website').locator('.graph-proposal-text')).toContainText('anhand des identischen Impressums');
-  await expect(panel(page,'website').locator('.graph-proposal-text')).not.toContainText('Vergleichshinweis');
+  await expect.poll(()=>proposedText(page,'website')).not.toContain('Vergleichshinweis');
   await panel(page,'website').locator('[data-graph-accept]').click();const accepted=await page.locator('#module-narrative').inputValue();
   await page.locator('[data-inspector-tab="relation"]').click();await page.locator('[data-custom-basis-enabled="0"]').uncheck();
   await page.locator('[data-inspector-tab="report"]').click();
-  await expect(panel(page,'website').locator('.graph-proposal-text')).not.toContainText('Impressum');
+  await expect.poll(()=>proposedText(page,'website')).not.toContain('Impressum');
   await expect(page.locator('#module-narrative')).toHaveValue(accepted);
   await page.evaluate(()=>saveDraft());await page.reload();await page.locator('[data-open-case="relation-prose-qa"]').click();
   await page.evaluate(()=>openModuleDetails('website','report'));
   await expect(page.locator('#module-narrative')).toHaveValue(accepted);
-  await expect(panel(page,'website').locator('.graph-proposal-text')).not.toContainText('Impressum');
+  await expect.poll(()=>proposedText(page,'website')).not.toContain('Impressum');
 });
 
 test('all relation types reach the shared production plan and factual gate',async({page})=>{

@@ -757,6 +757,8 @@ const DocumentEditor = (() => {
     fixed('intro','Einleitung','.report-intro');
     const visible = ReportWorkspace.filterModules(reportListModules(),session.filter);
     const numbered = [...session.names.values()].some(entry => entry.prefix);
+    // Everything below a chapter shares its colour, also cards that are not printed.
+    let group = 0, level = 0;
     for (const [index,m] of visible.entries()) {
       const included = m.values.includeInReport !== false, entry = session.names.get(m.id);
       // Without numbers in the document the outline counts positions, as the order hint does.
@@ -767,7 +769,12 @@ const DocumentEditor = (() => {
         !included ? 'Nicht im Bericht' : !isModuleComplete(m) ? 'Unvollständig' : '');
       row.classList.add('report-order-row');
       row.classList.toggle('out',!included);
-      if (entry?.level) row.classList.add('level-' + entry.level);
+      if (entry?.kind === 'chapter') group++;
+      if (entry) level = ['chapter','sub'].includes(entry.kind) ? entry.level + 1 : entry.level;
+      const indent = entry ? entry.level : level;
+      if (indent) row.classList.add('level-' + indent);
+      if (['chapter','sub'].includes(entry?.kind)) row.classList.add('is-' + entry.kind);
+      if (group) row.dataset.group = (group-1) % 6 + 1;
       const nav = row.firstChild;
       nav._prefix = prefix;
       if (!session.blocks.has(m.id)) nav.title = included ? 'Angaben vervollständigen' : 'Nicht im Bericht';
@@ -917,7 +924,7 @@ const DocumentEditor = (() => {
       const prefix = paragraph.prefix || '';
       if (paragraph.kind === 'chapter') depth = 1;
       if (paragraph.kind === 'sub') depth = 2;
-      session.names.set(m.id,{prefix,level:paragraph.kind === 'chapter' || !depth ? 0 : paragraph.kind === 'entity' && depth === 2 ? 2 : 1});
+      session.names.set(m.id,{prefix,kind:paragraph.kind,level:paragraph.kind === 'chapter' || !depth ? 0 : paragraph.kind === 'entity' && depth === 2 ? 2 : 1});
       const nameRow = title => {
         const nav = session.rows.get(m.id)?.querySelector('[data-target]');
         if (nav) nav.textContent = nav._prefix + title;
@@ -1080,37 +1087,63 @@ const DocumentEditor = (() => {
       field.dispatchEvent(event);
       rememberSelection();
     }
+    // Lists and levels change whole lines. Each line keeps its own formatting.
+    function editLines(field, start, end, action) {
+      const text = field._reportText, styles = field._reportStyles;
+      let at = 0;
+      const lines = text.split('\n').map(line => {
+        const item = line.match(reportListLine), lead = item ? item[0].length : line.match(/^\t*/)[0].length;
+        const from = at;
+        at += line.length + 1;
+        return { from, stop:at-1, level:line.match(/^\t*/)[0].length, kind:item ? item[2] ? 'bullet' : 'number' : '',
+          number:Number(item?.[3]), content:line.slice(lead), codes:styles.slice(from+lead,at-1), mark:item ? styles[from+lead-2] : 0 };
+      });
+      const chosen = lines.filter(line => line.stop >= start && line.from <= Math.max(start,end-1));
+      if (action === 'indent' || action === 'outdent') {
+        for (const line of chosen) line.level = action === 'indent' ? Math.min(5,line.level+1) : Math.max(0,line.level-1);
+      } else {
+        const clear = chosen.every(line => line.kind === action);
+        for (const line of chosen) { line.kind = clear ? '' : action; line.number = 0; }
+      }
+      // Count again within the lists that were touched; the first number stays.
+      for (let i = 0; i < lines.length; i++) {
+        if (!lines[i].kind) continue;
+        let last = i;
+        while (lines[last+1]?.kind) last++;
+        const list = lines.slice(i,last+1), counts = [];
+        if (list.some(line => chosen.includes(line))) for (const line of list) {
+          counts.length = Math.min(counts.length,line.level+1);
+          if (line.kind !== 'number') continue;
+          counts[line.level] = counts[line.level] ? counts[line.level]+1 : line === list[0] && line.number || 1;
+          line.number = counts[line.level];
+        }
+        i = last;
+      }
+      let result = '';
+      const parts = [];
+      for (const line of lines) {
+        const lead = '\t'.repeat(line.level) + (line.kind === 'bullet' ? '• ' : line.kind ? line.number + '. ' : '');
+        if (parts.length) { result += '\n'; parts.push([line.from ? styles[line.from-1] : 0]); }
+        line.at = result.length;
+        parts.push(new Uint8Array(lead.length).fill(line.kind ? line.mark : 0),line.codes);
+        result += lead + line.content;
+        line.end = result.length;
+      }
+      const codes = new Uint8Array(result.length);
+      let cursor = 0;
+      for (const part of parts) { codes.set(part,cursor); cursor += part.length; }
+      const last = chosen.at(-1);
+      if (start === end) commitText(field,result,codes,Math.max(last.at,last.end-(last.stop-start)));
+      else commitText(field,result,codes,action.endsWith('dent') ? chosen[0].at : last.end,last.end);
+    }
     function format(action) {
       const target = rememberSelection();
       if (!target?.field.dataset.formatKey) return;
       const {field,range} = target;
       const text = field._reportText, styles = field._reportStyles.slice();
       const [start,end] = offsets(field,range);
-      if (action === 'bullet' || action === 'number') {
-        const a = text.slice(0,start).lastIndexOf('\n')+1;
-        const b = text.indexOf('\n',Math.max(start,end-1));
-        const stop = b < 0 ? text.length : b;
-        const lines = text.slice(a,stop).split('\n');
-        const clear = lines.every(line => (action === 'bullet' ? /^• / : /^\d+\. /).test(line));
-        let cursor = a;
-        const pieces = lines.map((line,i) => {
-          const prefix = clear ? '' : action === 'bullet' ? '• ' : (i+1) + '. ';
-          const content = line.replace(/^(?:•|\d+\.) /,'');
-          const start = cursor + line.length-content.length;
-          cursor += line.length+1;
-          return { prefix, content, codes:styles.slice(start,cursor-1) };
-        });
-        const body = pieces.map(p => p.prefix + p.content).join('\n');
-        const result = text.slice(0,a) + body + text.slice(stop);
-        const codes = new Uint8Array(result.length);
-        codes.set(styles.subarray(0,a));
-        cursor = a;
-        for (const p of pieces) {
-          codes.set(p.codes,cursor+p.prefix.length);
-          cursor += p.prefix.length+p.content.length+1;
-        }
-        codes.set(styles.subarray(stop),a+body.length);
-        commitText(field,result,codes,a+body.length);
+      if (typeof action === 'string') {
+        editLines(field,start,end,action);
         return;
       }
       if (start === end) return;
@@ -1129,7 +1162,8 @@ const DocumentEditor = (() => {
       return control;
     }
     for (const args of [['B','Fett',1],['I','Kursiv',2],['U','Unterstreichen',4],['S','Durchstreichen',8],
-      ['•','Aufzählung','bullet'],['1.','Nummerierte Liste','number'],['Tx','Formatierung entfernen',0]]) formatButton(...args);
+      ['•','Aufzählung','bullet'],['1.','Nummerierte Liste','number'],
+      ['⇤','Ausrücken','outdent'],['⇥','Einrücken','indent'],['Tx','Formatierung entfernen',0]]) formatButton(...args);
     ['Gelb','Grün','Blau','Rosa','Orange'].forEach((name,i) => {
       const control = formatButton('','Textmarker ' + name,(i+1)*16);
       control.style.background = reportMarkers[i+1];
@@ -1154,6 +1188,17 @@ const DocumentEditor = (() => {
         if (command) { event.preventDefault(); format(command); }
         return;
       }
+      if (event.key === 'Tab' && !event.altKey) {
+        // Only inside a list or an indented line; elsewhere Tab leaves the field.
+        const target = rememberSelection();
+        if (!target) return;
+        const {field} = target, [start,end] = offsets(field,target.range), text = field._reportText;
+        const row = text.slice(text.lastIndexOf('\n',start-1)+1).split('\n')[0];
+        if (event.shiftKey ? row[0] !== '\t' : row[0] !== '\t' && !reportListLine.test(row)) return;
+        event.preventDefault();
+        editLines(field,start,end,event.shiftKey ? 'outdent' : 'indent');
+        return;
+      }
       if (event.key !== 'Enter' || event.shiftKey) return;
       const target = rememberSelection();
       if (!target || target.text) return;
@@ -1161,12 +1206,12 @@ const DocumentEditor = (() => {
       const [pos] = offsets(field,range);
       const text = field._reportText, styles = field._reportStyles;
       const row = text.slice(0,pos).split('\n').pop();
-      const match = row.match(/^(?:•|(\d+)\.) /);
+      const match = row.match(reportListLine);
       if (!match) return;
       event.preventDefault();
       const exit = row === match[0] && (!text[pos] || text[pos] === '\n');
       const from = exit ? pos-row.length : pos;
-      const extra = exit ? '' : '\n'+(match[1] ? Number(match[1])+1 + '. ' : '• ');
+      const extra = exit ? '' : '\n'+match[1]+(match[3] ? Number(match[3])+1 + '. ' : '• ');
       const result = text.slice(0,from)+extra+text.slice(pos);
       const codes = new Uint8Array(result.length);
       codes.set(styles.subarray(0,from));
@@ -1568,10 +1613,10 @@ const DocumentEditor = (() => {
         [...review.querySelectorAll('.review-filters button')].find(b => b.textContent === filter)?.click();
         returning = false;
         dialog.showModal();
-        review.scrollTop = position;
+        review.querySelector('ul').scrollTop = position;
         session.updateCheck();
       });
-      dialog.addEventListener('close',() => { position = review.scrollTop; },{signal});
+      dialog.addEventListener('close',() => { position = review.querySelector('ul')?.scrollTop || 0; },{signal});
       const badge = (control,label,count,name,bad = false) => {
         control.textContent = label;
         if (!count) return;

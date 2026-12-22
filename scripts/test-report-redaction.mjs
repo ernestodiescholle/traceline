@@ -95,14 +95,14 @@ assert.equal(run('modelCalls'),1,'Cancellation/runtime errors are not retried.')
 // source/style/display option must not silently replace an edited report.
 const handlerRegions = [
   ['  const includeAccessedCheckbox =', '  const reportCheckboxes =', '#includeAccessedCheckbox'],
-  ['  const relationEnabledCheckbox =', '  const derivedFromSelect =', '#relationEnabledCheckbox'],
+  ['  const connectRelationButton =', '  const derivedFromSelect =', '#connectRelationButton', 'click'],
   ['  const derivedFromSelect =', '  elements.inspector.querySelector("#relationTypeSelect")', '#derivedFromSelect'],
   ['  elements.inspector.querySelector("#relationTypeSelect")', '  elements.inspector.querySelector("#connectionLabelInput")', '#relationTypeSelect'],
-  ['  elements.inspector.querySelectorAll("[data-relation-basis]")', '  elements.inspector.querySelector("#module-narrative").addEventListener', '[data-relation-basis]'],
+  ['  elements.inspector.querySelectorAll("[data-relation-basis]")', '  const narrativeField =', '[data-relation-basis]'],
 ];
-for (const [start, end, selector] of handlerRegions) for (const autoText of [false, true]) {
+for (const [start, end, selector, type = 'change'] of handlerRegions) for (const autoText of [false, true]) {
   const callbacks = new Map();
-  const control = { value: 'detailed', checked: true, dataset: { relationBasis: 'email' }, addEventListener: (event, fn) => callbacks.set(event, fn) };
+  const control = { value: 'detailed', checked: true, dataset: { relationBasis: 'email' }, addEventListener: (event, fn) => callbacks.set(event, fn), focus() {} };
   const module = { id: 'target', narrative: 'Manueller Zusatz bleibt erhalten.', autoText, values: { includeAccessed: true } };
   const isolated = { module, CASE_ROOT_ID: 'case-root', project: { modules: [module] },
     ReportWorkspace: context.ReportWorkspace,
@@ -114,7 +114,7 @@ for (const [start, end, selector] of handlerRegions) for (const autoText of [fal
   const offset = app.indexOf(`\n${start}`) + 1;
   assert(offset >= 0 && app.indexOf(end, offset) > offset, selector);
   vm.runInNewContext(app.slice(offset, app.indexOf(end, offset)), isolated);
-  callbacks.get('change')({ target: control });
+  callbacks.get(type)({ target: control });
   assert.equal(module.narrative, 'Manueller Zusatz bleibt erhalten.', `${selector}: both automatic and manual used text require acceptance`);
   assert.equal(module.autoText, autoText, selector);
 }

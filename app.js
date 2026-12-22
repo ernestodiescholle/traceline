@@ -2650,7 +2650,9 @@ function reportGraphPendingIds() {
 function reportGraphHints(module) {
   const plan = reportGraphCaches.get(project)?.plans.get(module.id);
   const hints = plan ? ReportText.graphInputHints(plan, ReportText.reviewGraphContract(reportModuleText(module), plan).conflicts) : [];
-  return hints.length ? `<ul class="hint report-graph-hints" aria-label="Bearbeitungshinweise">${hints.map(hint => `<li>${escapeHtml(hint.message)}</li>`).join("")}</ul>` : "";
+  const feature = ["GRADE_WITHOUT_FEATURE", "OTHER_WITHOUT_TEXT", "PERSON_RELATION_UNGRADED"];
+  return hints.length ? `<ul class="hint report-graph-hints" aria-label="Bearbeitungshinweise">${hints.map(hint => `<li><span>${escapeHtml(hint.message)}</span>${hint.relationId
+    ? ` <button type="button" class="button secondary small" data-open-relation="${escapeHtml(hint.relationId)}">${feature.includes(hint.code) ? "Merkmal ergänzen" : "Verbindung öffnen"}</button>` : ""}</li>`).join("")}</ul>` : "";
 }
 
 function reportReleasedTexts(module) {
@@ -2751,6 +2753,9 @@ function bindReportGraphPanels(container) {
     const id = panel.dataset.graphProposal;
     const shown = project.report.graph.sections[id]?.proposal;
     const owner = project;
+    panel.querySelectorAll("[data-open-relation]").forEach(button => button.addEventListener("click", () => {
+      if (project === owner) openRelationEditor(id, button.dataset.openRelation);
+    }));
     panel.querySelector("[data-paragraph-reviewed]")?.addEventListener("click", event => {
       if (project !== owner || !panel.isConnected) return;
       syncReportGraph();
@@ -4278,6 +4283,23 @@ function closeAttachmentPreview() {
   elements.mediaPreviewContent.innerHTML = "";
   unlockBackgroundAfterOverlay();
   restoreOverlayFocus(mediaReturnFocus);
+}
+
+// From a hint straight to the connection it is about, with the features unfolded.
+function openRelationEditor(id, relationId) {
+  const module = project.modules.find(item => item.id === id);
+  if (!module) return;
+  if (DocumentEditor.direct()) DocumentEditor.openReview(module, true);
+  const extra = relationId.startsWith("extra:");
+  selectedExtraConnectionId = extra ? relationId.slice(6) : null;
+  selectedEdgeTargetId = extra ? null : id;
+  if (DocumentEditor.direct()) { inspectorTab = "relation"; renderInspector(); }
+  else { openModuleDetails(id, "relation"); renderCanvasEdges(); }
+  const features = elements.inspector.querySelector(".relation-feature-more");
+  if (!features) return;
+  features.open = true;
+  features.scrollIntoView({ block: "center" });
+  features.querySelector("input,summary")?.focus({ preventScroll: true });
 }
 
 function openModuleDetails(id, tab = "data") {

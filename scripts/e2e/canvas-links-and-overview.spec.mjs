@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
+import { openPart } from './live-report-helpers.mjs';
 import { test, expect } from './workspace-test-fixture.mjs';
 
 async function seed(page) {
@@ -22,6 +23,7 @@ test('editable relation criteria and multi-URL migration survive save and reload
   await seed(page);
   await page.evaluate(()=>window.openModuleDetails('post','relation'));
   for (const text of ['gleicher Beschreibungstext','identische Portfolioaufnahme']) {
+    await openPart(page,'relation');
     await page.locator('[data-add-custom-basis]').click();
     await page.locator('[data-custom-basis]').last().fill(text);
   }
@@ -191,7 +193,8 @@ test('custom criteria: legacy enabled, proposal toggles, used text protected, ex
   }
   await page.evaluate(()=>window.eval("selectedExtraConnectionId='edge-1';renderInspector();"));
   const extra=page.locator('[data-custom-basis-list="extra"]');
-  await extra.locator('[data-add-custom-basis]').click();
+  await openPart(page,'relation');
+  await page.locator('.extra-relation-box [data-add-custom-basis]').click();
   await extra.locator('[data-custom-basis]').fill('Zusätzlicher Abgleich');
   expect(await page.evaluate(()=>window.eval('project.modules[1].narrative'))).not.toContain('Zusätzlicher Abgleich');
   await page.locator('#extraConnectionReportCheckbox').check();
@@ -371,6 +374,7 @@ for (const extra of [false,true]) test(`real pointer double-click preserves edge
   await page.mouse.dblclick(point.x,point.y,{delay:100});
   expect(await edge.evaluate(path=>path===window.qaEdge)).toBe(true);
   expect(await page.evaluate(()=>window.eval('inspectorTab'))).toBe('relation');
+  await openPart(page,'relation');
   await expect(page.locator('[data-add-custom-basis]')).toBeVisible();
   expect(await page.evaluate(extra=>window.eval(extra?'selectedExtraConnectionId':'selectedEdgeTargetId'),extra)).toBe(extra?'edge-1':'post');
   if(extra) {

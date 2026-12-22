@@ -1,4 +1,4 @@
-import {sectionTool,outline,moveSection} from './live-report-helpers.mjs';
+import {sectionTool,outline,moveSection,openPart} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -64,7 +64,7 @@ test('edge context menu, color themes and unlink do not recreate nodes or delete
  expect(await page.evaluate(()=>window.eval('project.canvas.connections.length'))).toBe(0);
  await page.locator('[data-edge-key="primary:b"] .graph-edge').dispatchEvent('dblclick');
  // Arrow colour and label live under "Pfeildarstellung" (no report effect).
- await page.locator('#inspector [data-primary-relation] .arrow-appearance > summary').click();
+ await openPart(page,'relation');
  await expect(page.locator('#inspector [data-edge-color="primary"]')).toBeVisible();
  await page.locator('#inspector [data-edge-color="primary"]').selectOption('green');
  await page.evaluate(()=>window.eval('projectIsDetached=false;saveDraft()'));

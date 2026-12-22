@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
+import { openPart,proposedText } from './live-report-helpers.mjs';
 import {test, expect} from './workspace-test-fixture.mjs';
 
 const original = 'Drei Beiträge zeigen dieselbe Werkstatt.';
@@ -68,14 +69,14 @@ for(const kind of ['intro','conclusion'])test(`document ${kind}: existing propos
 });
 
 for(const action of ['regenerateButton','noteToNarrativeButton'])test(`inspector ${action}: no report or export write before explicit acceptance`,async({page})=>{
-  await setup(page);await page.evaluate(()=>openModuleDetails('qa-profile','report'));
+  await setup(page);await page.evaluate(()=>openModuleDetails('qa-profile','report'));await openPart(page,'ai');
   const response=action==='regenerateButton'?'Auf Facebook ist QA Beispiel als Anzeigename dokumentiert.':`${original} Im Profil wird angegeben, dass dort regelmäßig Werkstattbilder veröffentlicht werden.`;
   await page.evaluate(response=>{window.qaOutput=response;},response);
   const field=page.locator('#module-narrative');const baseline=await exportedText(page);
   await page.locator(`#${action}`).click();
   if(action==='regenerateButton') {
     const graph=page.locator('#inspector [data-graph-proposal="qa-profile"]');
-    const draft=await graph.locator('.graph-proposal-text').innerText();
+    const draft=await proposedText(page,'qa-profile');
     await expect(field).toHaveText(original);expect(await exportedText(page)).toBe(baseline);
     expect(await page.evaluate(()=>window.qaCalls)).toBe(0);
     await graph.locator('[data-graph-reject]').click();
@@ -100,7 +101,7 @@ for(const action of ['regenerateButton','noteToNarrativeButton'])test(`inspector
 });
 
 test('failed note merge leaves manually edited report text unchanged',async({page})=>{
-  await setup(page);await page.evaluate(()=>openModuleDetails('qa-profile','report'));
+  await setup(page);await page.evaluate(()=>openModuleDetails('qa-profile','report'));await openPart(page,'ai');
   const manual=`${original} Manuell geprüfter Zusatz.`;
   await page.locator('#module-narrative').fill(manual);
   await page.evaluate(()=>{window.qaOutput='Das Profil nennt die neue Adresse erfunden@example.org.';});
@@ -118,15 +119,16 @@ test('failed note merge leaves manually edited report text unchanged',async({pag
 });
 
 test('rejected fresh model text offers a safe rule-based proposal even after clearing the report text',async({page})=>{
-  await setup(page);await page.evaluate(()=>openModuleDetails('qa-profile','report'));
+  await setup(page);await page.evaluate(()=>openModuleDetails('qa-profile','report'));await openPart(page,'ai');
   const graph=page.locator('#inspector [data-graph-proposal="qa-profile"]');
   await page.evaluate(()=>{window.qaOutput='Das Facebook-Profil QA Beispiel wurde eindeutig der recherchierten Person zugeordnet.';});
   const field=page.locator('#module-narrative');
   await page.locator('#regenerateButton').click();
-  const safe=await graph.locator('.graph-proposal-text').innerText();
+  const safe=await proposedText(page,'qa-profile');
   await graph.locator('[data-graph-refine]').click();
   await expect(graph).toContainText('Der regelbasierte Vorschlag bleibt verfügbar');
-  await expect(graph.locator('.graph-proposal-text')).toHaveText(safe);
+  await expect(graph.locator('.graph-proposal-text')).toBeVisible();
+  expect(await proposedText(page,'qa-profile')).toBe(safe);
   await expect(field).toHaveText(original);
   await graph.locator('[data-graph-accept]').click();
   await expect(field).toHaveText(safe);
@@ -143,7 +145,7 @@ test('rejected fresh model text offers a safe rule-based proposal even after cle
 });
 
 test('note merge preserves a manually edited source and later rewrite uses the merged text',async({page})=>{
-  await setup(page);await page.evaluate(()=>openModuleDetails('qa-profile','report'));
+  await setup(page);await page.evaluate(()=>openModuleDetails('qa-profile','report'));await openPart(page,'ai');
   const manual=`${original} Der Fund wurde manuell geprüft.`;
   const merged=`${manual} Im Profil wird angegeben, dass dort regelmäßig Werkstattbilder veröffentlicht werden.`;
   await page.locator('#module-narrative').fill(manual);

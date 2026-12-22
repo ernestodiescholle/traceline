@@ -34,3 +34,10 @@ export async function proposalList(page) {
   await page.locator('#liveReportTools [data-change-title]').waitFor();
   await page.locator('#documentActions').getByText('KI-Redaktion').click();
 }
+// Rarely used parts of the details panel are folded: "relation" options and "ai" tools.
+export async function openPart(page,name) {
+  const part = page.locator('#inspector [data-inspector-part="'+name+'"]');
+  if (!await part.evaluate(node => node.open)) await part.locator(':scope > summary').click();
+}
+// The text a proposal would put into the report, without the marked differences.
+export const proposedText = (page,id) => page.evaluate(id => project.report.graph.sections[id].proposal.text,id);

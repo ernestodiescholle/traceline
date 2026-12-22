@@ -12,9 +12,8 @@ function activeCustomRelationBasis(values) {
 }
 
 function renderCustomRelationBasis(values, extra = false) {
-  return `<div class="form-stack" data-custom-basis-list="${extra ? 'extra' : 'primary'}">${(values.customRelationBasis || []).length ? '<strong>Eigene Verknüpfungsmerkmale</strong>' : ''}
+  return `<div class="form-stack" data-custom-basis-list="${extra ? 'extra' : 'primary'}" ${(values.customRelationBasis || []).length ? '' : 'hidden'}>${(values.customRelationBasis || []).length ? '<strong>Eigene Verknüpfungsmerkmale</strong>' : ''}
     ${(values.customRelationBasis || []).map((value, index) => `<div class="custom-field-row custom-basis-row"><label class="custom-basis-toggle"><input type="checkbox" aria-label="Eigenes Verknüpfungsmerkmal aktivieren" data-custom-basis-enabled="${index}" ${values.customRelationBasisEnabled?.[index] !== false ? 'checked' : ''}><span>Aktiv</span></label><div class="field custom-basis-value"><input aria-label="Eigenes Verknüpfungsmerkmal" data-custom-basis="${index}" value="${escapeHtml(value)}"></div><button type="button" class="icon-button danger" aria-label="Merkmal entfernen" data-remove-custom-basis="${index}">×</button></div>`).join('')}
-    <button type="button" class="button secondary small" data-add-custom-basis>Eigenes Merkmal hinzufügen</button>
     ${(values.customRelationBasis || []).length ? '<span class="hint">Angehakte eigene Merkmale mit Text fließen in den Berichtstext ein.</span>' : ''}</div>`;
 }
 
@@ -46,7 +45,7 @@ function relationFeatureControls(values, extra, sourceId, targetId) {
   const option = item => `<label class="checkbox-field relation-feature"><input type="checkbox" ${attribute}="${item.key}" ${selected.includes(item.key) ? "checked" : ""} /> ${escapeHtml(item.label)}</label>`;
   const chosen = relationOptions.filter(item => selected.includes(item.key)), rest = relationOptions.filter(item => !selected.includes(item.key));
   return `<div class="relation-options relation-features" data-relation-features="${extra ? "extra" : "primary"}">
-    <span>Verknüpfungsmerkmale</span>
+    <span>Merkmale, die das belegen</span>
     ${chosen.length ? `<div class="relation-feature-chosen">${chosen.map(option).join("")}</div>` : ""}
     <details class="relation-feature-more" ${!chosen.length && needsFeature ? "open" : ""}><summary>${chosen.length ? "Merkmal hinzufügen" : "Merkmal auswählen"}</summary>${rest.map(option).join("")}</details>
     ${renderCustomRelationBasis(values, extra)}
@@ -64,10 +63,11 @@ function relationFindingControl(values, extra) {
 
 // Report hints that concern exactly this connection (e.g. a relation type
 // that claims more than a research clue), shown where the type is chosen.
-function relationEditorHints(module, relationId) {
+const RELATION_TYPE_HINTS = ["TYPE_CLAIMS_MORE", "DIRECTION_UNUSUAL", "PERSON_SECONDARY"];
+function relationEditorHints(module, relationId, aboutType) {
   if (!hasOsintReport()) return "";
   const plan = reportGraphCaches.get(project)?.plans.get(module.id);
-  const hints = plan ? ReportText.graphInputHints(plan).filter(hint => hint.relationId === relationId) : [];
+  const hints = plan ? ReportText.graphInputHints(plan).filter(hint => hint.relationId === relationId && RELATION_TYPE_HINTS.includes(hint.code) === aboutType) : [];
   return hints.length ? `<div class="relation-editor-hints">${hints.map(hint => `<p class="hint ${hint.level === "warning" ? "warning" : ""}" data-relation-hint="${escapeHtml(hint.code)}">${escapeHtml(hint.message)}</p>`).join("")}</div>` : "";
 }
 
@@ -78,16 +78,40 @@ function relationReportParagraphHint(module) {
   </div>`;
 }
 
-function arrowAppearanceControls(value, color, extra) {
+// Folded parts of the details panel stay open while the same card is edited.
+let inspectorOpenParts = { moduleId: "", names: new Set() };
+function inspectorPart(module, name) {
+  const open = inspectorOpenParts.moduleId === module.id && inspectorOpenParts.names.has(name);
+  return `data-inspector-part="${name}" ${open ? "open" : ""}`;
+}
+function bindInspectorParts(module) {
+  // The click comes before the folding itself, so the wanted state is the opposite.
+  elements.inspector.querySelectorAll("[data-inspector-part] > summary").forEach(summary => summary.addEventListener("click", () => {
+    const part = summary.parentElement;
+    if (inspectorOpenParts.moduleId !== module.id) inspectorOpenParts = { moduleId: module.id, names: new Set() };
+    inspectorOpenParts.names[part.open ? "delete" : "add"](part.dataset.inspectorPart);
+  }));
+}
+
+function relationStep(title, body, className = "") {
+  return `<section class="relation-step ${className}"><h4>${title}</h4>${body}</section>`;
+}
+
+function relationMoreOptions(module, value, color, extra) {
   const id = extra ? "extraConnectionLabelInput" : "connectionLabelInput";
-  return `<details class="arrow-appearance"><summary>Pfeildarstellung${String(value || "").trim() ? ` · „${escapeHtml(value.trim())}“` : ""}</summary>
-    <div class="field">
-      <label for="${id}">Beschriftung am Pfeil</label>
-      <input id="${id}" type="text" value="${escapeHtml(value || "")}" placeholder="Automatische Bezeichnung verwenden" />
-      <span class="hint">Nur im Canvas. Leer lassen, um den Beziehungstyp anzuzeigen.</span>
+  const label = String(value || "").trim();
+  return `<details class="relation-more" ${inspectorPart(module, "relation")}><summary>Weitere Optionen${label ? ` · Pfeil „${escapeHtml(label)}“` : ""}</summary>
+    <button type="button" class="button secondary small" data-add-custom-basis>Eigenes Merkmal hinzufügen</button>
+    <div class="arrow-appearance form-stack">
+      <div class="field">
+        <label for="${id}">Beschriftung am Pfeil</label>
+        <input id="${id}" type="text" value="${escapeHtml(value || "")}" placeholder="Automatische Bezeichnung verwenden" />
+        <span class="hint">Nur im Canvas. Leer lassen, um den Beziehungstyp anzuzeigen.</span>
+      </div>
+      ${connectionLabelPresetButtons()}
+      ${edgeColorControl(color, extra)}
     </div>
-    ${connectionLabelPresetButtons()}
-    ${edgeColorControl(color, extra)}
+    <button class="button danger small disconnect-relation-button" id="${extra ? "disconnectExtraRelationButton" : "disconnectRelationButton"}" type="button">${extra ? "Diese Verbindung lösen" : "Verbindung lösen"}</button>
   </details>`;
 }
 
@@ -111,22 +135,21 @@ function renderExtraConnectionControls(module) {
   }
   return `<div class="relation-box extra-relation-box">
     <strong>Verbindung: ${escapeHtml(source ? moduleTitle(source) : "Informationsgrundlage")} → ${escapeHtml(moduleTitle(module))}</strong>
-    <div class="field"><label for="extraRelationTypeSelect">Beziehungstyp</label><select id="extraRelationTypeSelect">${relationTypes.map(item => `<option value="${item.key}" ${item.key === (connection.relationType || "derived") ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}</select></div>
-    <div class="relation-direction-preview"><span>${escapeHtml(source ? moduleTitle(source) : "Ausgangspunkt")}</span><strong>→ ${escapeHtml(relationTypeDefinition(connection.relationType || "derived").arrow)} →</strong><span>${escapeHtml(moduleTitle(module))}</span></div>
-    ${relationEditorHints(module, `extra:${connection.id}`)}
-    <div class="field"><label for="extraRelationStatusSelect">Bewertung dieser Verbindung</label><select id="extraRelationStatusSelect">${[["unresolved", "Nicht bewertet / bitte prüfen"], ["existenceOnly", "Nur Rechercheweg"], ["probable", "Hohe Wahrscheinlichkeit"], ["definite", "Eindeutiger Zusammenhang"]].map(([value, label]) => `<option value="${value}" ${value === (connection.attributionStatus || "unresolved") ? "selected" : ""}>${accountAssessmentLabel(label, value, connection, connection.sourceId, connection.targetId, false)}</option>`).join("")}</select></div>
-    ${accountHolderDetails(renderAccountHolderScope(connection, connection.sourceId, connection.targetId, false))}
-    ${relationFeatureControls(connection, true, connection.sourceId, connection.targetId)}
-    ${relationFindingControl(connection, true)}
-    <div class="checkbox-field report-only">
-      <input id="extraConnectionReportCheckbox" type="checkbox" ${connection.includeInReport === true ? "checked" : ""} />
-      <label for="extraConnectionReportCheckbox">Im Bericht berücksichtigen
-        <small>Sonst bleibt diese Verbindung nur im Canvas.</small>
-      </label>
-    </div>
-    ${relationReportParagraphHint(module)}
-    ${arrowAppearanceControls(connection.connectionLabel, connection.color, true)}
-    <button class="button danger small" id="disconnectExtraRelationButton" type="button">Diese Verbindung lösen</button>
+    ${relationStep("Woher stammt der Fund?", `<div class="field"><label for="extraRelationTypeSelect">Beziehungstyp</label><select id="extraRelationTypeSelect">${relationTypes.map(item => `<option value="${item.key}" ${item.key === (connection.relationType || "derived") ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}</select></div>
+      ${relationEditorHints(module, `extra:${connection.id}`, true)}`)}
+    ${relationStep("Wie sicher ist der Zusammenhang?", `<div class="field"><label for="extraRelationStatusSelect">Bewertung dieser Verbindung</label><select id="extraRelationStatusSelect">${[["unresolved", "Nicht bewertet / bitte prüfen"], ["existenceOnly", "Nur Rechercheweg"], ["probable", "Hohe Wahrscheinlichkeit"], ["definite", "Eindeutiger Zusammenhang"]].map(([value, label]) => `<option value="${value}" ${value === (connection.attributionStatus || "unresolved") ? "selected" : ""}>${accountAssessmentLabel(label, value, connection, connection.sourceId, connection.targetId, false)}</option>`).join("")}</select></div>
+      ${relationEditorHints(module, `extra:${connection.id}`, false)}
+      ${relationFeatureControls(connection, true, connection.sourceId, connection.targetId)}
+      ${accountHolderDetails(renderAccountHolderScope(connection, connection.sourceId, connection.targetId, false))}`)}
+    ${relationStep("Was steht im Bericht?", `<div class="checkbox-field">
+        <input id="extraConnectionReportCheckbox" type="checkbox" ${connection.includeInReport === true ? "checked" : ""} />
+        <label for="extraConnectionReportCheckbox">Im Bericht berücksichtigen
+          <small>Sonst bleibt diese Verbindung nur im Canvas.</small>
+        </label>
+      </div>
+      ${relationFindingControl(connection, true)}
+      ${relationReportParagraphHint(module)}`, "report-only")}
+    ${relationMoreOptions(module, connection.connectionLabel, connection.color, true)}
   </div>`;
 }
 
@@ -146,18 +169,19 @@ function renderRelationControls(module, assessmentMarkup = "") {
     .filter(item => item.id !== module.id && item.type !== 'todoCard' && !isDocumentBlock(item))
     .map((item) => `<option value="${escapeHtml(item.id)}" ${module.values.derivedFromId === item.id ? "selected" : ""}>${escapeHtml(moduleDisplayLabel(item))} – ${escapeHtml(moduleTitle(item))}</option>`)
     .join("");
+  if (!relationEnabled) return `<div class="relation-box" data-primary-relation>
+    <p>Diese Karte ist noch mit keinem anderen Fund verknüpft.</p>
+    <button type="button" class="button primary small" id="connectRelationButton">Mit einem Fund verknüpfen</button>
+    ${assessmentMarkup ? `<details class="relation-more" ${inspectorPart(module, "relation")}><summary>Einordnung ohne Verbindung</summary>${assessmentMarkup}</details>` : ""}
+    ${relationReportParagraphHint(module)}
+  </div>`;
   const selectedRelationType = module.values.relationType || "derived";
   const source = project.modules.find((item) => item.id === module.values.derivedFromId);
   const relationStartsAtCaseRoot = module.values.derivedFromId === CASE_ROOT_ID;
   const sourceLabel = module.values.derivedFromId === CASE_ROOT_ID ? "Informationsgrundlage" : source ? moduleTitle(source) : "Ausgangspunkt";
   return `<div class="relation-box" data-primary-relation>
     <strong>Verbindung: ${escapeHtml(sourceLabel)} → ${escapeHtml(moduleTitle(module))}</strong>
-    <div class="checkbox-field relation-toggle">
-      <input id="relationEnabledCheckbox" type="checkbox" ${relationEnabled ? "checked" : ""} />
-      <label for="relationEnabledCheckbox">Mit einer vorherigen Information verknüpfen</label>
-    </div>
-    <div class="relation-details" ${relationEnabled ? "" : "hidden"}>
-      <div class="field">
+    ${relationStep("Woher stammt der Fund?", `<div class="field">
         <label for="derivedFromSelect">Entstanden aus</label>
         <select id="derivedFromSelect">${sourceOptions}</select>
       </div>
@@ -166,15 +190,15 @@ function renderRelationControls(module, assessmentMarkup = "") {
         <select id="relationTypeSelect" ${relationStartsAtCaseRoot ? "disabled" : ""}>${relationTypes.map((item) => `<option value="${item.key}" ${selectedRelationType === item.key ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}</select>
         ${relationStartsAtCaseRoot ? '<span class="hint">Von der Informationsgrundlage aus ist die Verbindung immer der Ausgangspunkt.</span>' : ""}
       </div>
-      <div class="relation-direction-preview"><span>${escapeHtml(sourceLabel)}</span><strong>→ ${escapeHtml(relationTypeDefinition(selectedRelationType).arrow)} →</strong><span>${escapeHtml(moduleTitle(module))}</span></div>
-      ${relationEnabled ? relationEditorHints(module, `primary:${module.id}`) : ""}
-    </div>
-    ${assessmentMarkup}
-    ${relationEnabled ? relationFeatureControls(module.values, false, module.values.derivedFromId, module.id) + relationFindingControl(module.values, false)
-      + `<label class="checkbox-field report-only"><input id="primaryRelationReportCheckbox" type="checkbox" ${module.values.relationIncludeInReport !== false ? 'checked' : ''} />Im Bericht berücksichtigen</label>`
-      + relationReportParagraphHint(module)
-      + arrowAppearanceControls(module.values.connectionLabel, module.values.edgeColor, false)
-      + '<button class="button danger small disconnect-relation-button" id="disconnectRelationButton" type="button">Verbindung lösen</button>' : relationReportParagraphHint(module)}
+      ${relationEditorHints(module, `primary:${module.id}`, true)}`)}
+    ${relationStep("Wie sicher ist der Zusammenhang?", `${assessmentMarkup}
+      ${relationEditorHints(module, `primary:${module.id}`, false)}
+      ${relationFeatureControls(module.values, false, module.values.derivedFromId, module.id)}
+      ${accountHolderDetails(renderAccountHolderScope(module.values, module.values.derivedFromId, module.id, true))}`)}
+    ${relationStep("Was steht im Bericht?", `<label class="checkbox-field"><input id="primaryRelationReportCheckbox" type="checkbox" ${module.values.relationIncludeInReport !== false ? 'checked' : ''} />Im Bericht berücksichtigen</label>
+      ${relationFindingControl(module.values, false)}
+      ${relationReportParagraphHint(module)}`, "report-only")}
+    ${relationMoreOptions(module, module.values.connectionLabel, module.values.edgeColor, false)}
   </div>`;
 }
 
@@ -510,6 +534,10 @@ function renderInspector() {
     && (isDocumentationPerson || project.modules.some(item => item.id === selectedExtra.sourceId && item.type === "person"));
   const showRelation = !isTodo && (!isDocCard || isPersonArrow);
   if (!showRelation && inspectorTab === "relation") inspectorTab = "data";
+  const inReport = showReport && module.values.includeInReport !== false && isModuleComplete(module);
+  const reportEntry = project.report.graph?.sections[module.id];
+  const openChange = inReport && Boolean((reportEntry?.proposal && !paragraphReviewed(module, reportEntry)) || reportParagraphNeedsReview(module));
+  const formatted = project.report.formats && reportStyles(module.narrative || "", project.report.formats["module:" + module.id]).some(Boolean);
   elements.inspector.innerHTML = `
     <div class="inspector-title"><h3>${escapeHtml(moduleDisplayLabel(module))}</h3><div class="inspector-title-actions"><button class="button danger small ${armedModuleDeleteId === module.id ? "delete-armed" : ""}" id="deleteModuleButton">${armedModuleDeleteId === module.id ? "Wirklich entfernen?" : "Entfernen"}</button></div></div>
     <div class="inspector-tabs" role="tablist" aria-label="Bausteindetails">
@@ -563,8 +591,7 @@ function renderInspector() {
             <option value="probable" ${module.values.attributionStatus === "probable" ? "selected" : ""}>${accountAssessmentLabel(gradesResearchRelation ? "Zusammenhang mit hoher Wahrscheinlichkeit" : "Zuordnung mit hoher Wahrscheinlichkeit", 'probable', module.values, module.values.derivedFromId, module.id, true)}</option>
             <option value="definite" ${module.values.attributionStatus === "definite" ? "selected" : ""}>${accountAssessmentLabel(gradesResearchRelation ? "Eindeutig dem vorherigen Fund zugeordnet" : "Eindeutig zugeordnet", 'definite', module.values, module.values.derivedFromId, module.id, true)}</option>
           </select>
-          <span class="hint">${module.values.attributionStatus === "unresolved" ? "Wähle eine Bewertung erst nach fachlicher Prüfung." : gradesResearchRelation ? "Die Bewertung erscheint im Bericht, wenn ein Verknüpfungsmerkmal angegeben ist." : "Eine Zuordnung wird nur mit Verknüpfungsmerkmal formuliert."}</span>
-          ${accountHolderDetails(renderAccountHolderScope(module.values, module.values.derivedFromId, module.id, true))}
+          ${module.values.attributionStatus === "unresolved" ? '<span class="hint">Wähle eine Bewertung erst nach fachlicher Prüfung.</span>' : ""}
         </div>` : "")}
     </div>
     <div class="inspector-tab-panel form-stack" data-inspector-panel="report" ${inspectorTab === "report" ? "" : "hidden"}>
@@ -574,8 +601,13 @@ function renderInspector() {
             <small>Deaktivieren, wenn der Knoten nur der visuellen Fallarbeit dient.</small>
           </label>
         </div>
+        ${openChange ? reportGraphPanel(module, { compact: true, compare: true }) : ""}
+        <div class="field">
+          <label for="module-report-heading">Überschrift im Bericht</label>
+          <input id="module-report-heading" type="text" value="${escapeHtml(module.values.reportHeading || "")}" placeholder="${escapeHtml(usedReportHeading(module))}" />
+        </div>
         <div class="field narrative-editor-field">
-          <label for="module-narrative">Generierter Berichtstext <span class="hint">(bearbeitbar)</span></label>
+          <label for="module-narrative">Text im Bericht</label>
           <div class="narrative-editor-shell">
             <textarea id="module-narrative" rows="10">${escapeHtml(module.narrative)}</textarea>
             <div class="narrative-loading" id="narrativeLoading" role="status" aria-live="polite" hidden>
@@ -585,14 +617,19 @@ function renderInspector() {
               <span class="loading-elapsed">Vergangene Zeit: <b data-generation-elapsed>0 Sekunden</b></span>
             </div>
           </div>
+          ${formatted ? '<p class="hint" data-format-warning>Dieser Absatz enthält Formatierungen (z. B. Fett oder Marker). Sie gehen verloren, wenn du den Text hier änderst. Im Dokument bleiben sie erhalten.</p>' : ""}
+          <div class="inspector-actions narrative-text-actions">
+            ${reportPhrasePicker("data-inspector-phrase")}
+            ${inReport && !DocumentEditor.direct() ? `<button class="button secondary small" type="button" data-open-report-paragraph="${escapeHtml(module.id)}" data-report-case="${escapeHtml(project.id)}">Im Dokument öffnen</button>` : ""}
+          </div>
         </div>
-        ${reportGraphPanel(module)}
-        ${localLlmEnabled ? `<section class="local-llm-refine-box">
-          <div class="research-notes-heading"><strong>Freier Auftrag an das lokale Modell</strong><span>nur lokal</span></div>
+        ${openChange ? "" : reportGraphPanel(module)}
+        ${localLlmEnabled ? `<details class="local-llm-refine-box" ${inspectorNarrativeProposal?.projectId === project.id && inspectorNarrativeProposal.moduleId === module.id ? 'data-inspector-part="ai" open' : inspectorPart(module, "ai")}>
+          <summary>Mit KI bearbeiten</summary>
           <div class="field">
             <label for="localLlmInstructionInput">Änderungsauftrag</label>
             <textarea id="localLlmInstructionInput" maxlength="2000" placeholder="Zum Beispiel: direkter formulieren, den Rechercheweg zuerst erklären oder zwei kurze Absätze bilden.">${escapeHtml(module.values.localLlmInstruction || "")}</textarea>
-            <span class="hint">Der sichtbare Berichtstext ist die vollständige Grundlage. Du kannst ihn vorher manuell ergänzen; das lokale Modell formuliert anschließend genau diese Fassung um. Der Auftrag steuert nur die Formulierung und darf keine neuen Tatsachen oder stärkere Zuordnung hinzufügen.</span>
+            <span class="hint">Das lokale Modell formuliert den sichtbaren Berichtstext um. Neue Tatsachen oder eine stärkere Zuordnung darf es nicht ergänzen.</span>
           </div>
           <div class="narrative-preset-actions" aria-label="Schnellaufträge">
             <button class="button secondary small" type="button" data-narrative-preset="Formuliere den Text flüssiger und menschlicher. Variiere den Satzanfang. Erhalte alle Fakten und Einschränkungen.">Flüssiger</button>
@@ -603,9 +640,9 @@ function renderInspector() {
             <button class="button secondary small narrative-action-button" id="refineNarrativeButton" type="button">Vorschlag erstellen</button>
             <button class="button secondary small narrative-action-button" id="noteToNarrativeButton" type="button" ${String(module.values.internalNotes || "").trim() ? "" : "disabled"}>Notiz als Berichtstext formulieren</button>
           </div>
-          <p class="hint">Die interne Recherche-Notiz wird nur über „Notiz als Berichtstext formulieren“ bewusst in den vorhandenen Berichtstext eingearbeitet. Der vollständige zusammengeführte Text erscheint zuerst als Vorschlag; die Notiz gelangt nicht automatisch in den Bericht.</p>
+          <p class="hint">Die Recherche-Notiz gelangt nur über „Notiz als Berichtstext formulieren“ in den Text, zuerst als Vorschlag.</p>
           ${renderInspectorNarrativeProposal(module)}
-        </section>` : ""}
+        </details>` : ""}
         <div class="inspector-actions"><button class="button secondary small narrative-action-button" id="regenerateButton">Text aus den Falldaten neu erzeugen</button></div>
         <div class="narrative-generation-status" id="narrativeGenerationStatus" role="status" aria-live="polite" hidden></div>
     </div>
@@ -699,6 +736,8 @@ function renderInspector() {
 
   elements.inspector.querySelector("#entityTypeSelect").addEventListener("change", (event) => changeModuleType(module, event.target.value));
   bindReportGraphPanels(elements.inspector);
+  bindInspectorParts(module);
+  elements.inspector.querySelector("[data-inspector-panel='report'] [data-open-report-paragraph]")?.addEventListener("click", event => openReportParagraph(event.currentTarget));
   elements.inspector.querySelector("#quickEntityConfirmButton")?.addEventListener("click", () => {
     const nextType = elements.inspector.querySelector("#quickEntityTypeSelect").value;
     delete module.values.needsClassification;
@@ -735,10 +774,11 @@ function renderInspector() {
       ? project.canvas.connections.find(item => item.id === selectedExtraConnectionId) : module.values;
     if (!values) return;
     const enabled = () => (values.customRelationBasis || []).map((_, index) => values.customRelationBasisEnabled?.[index] !== false);
-    list.querySelector('[data-add-custom-basis]').onclick = () => {
+    relationPanel.querySelector('[data-add-custom-basis]').onclick = () => {
       values.customRelationBasisEnabled = [...enabled(), true];
       (values.customRelationBasis ||= []).push('');
       updateStructuredLists(true);
+      [...elements.inspector.querySelectorAll('[data-custom-basis]')].at(-1)?.focus();
     };
     list.querySelectorAll('[data-custom-basis-enabled]').forEach(input => { input.onchange = () => { values.customRelationBasisEnabled = enabled(); values.customRelationBasisEnabled[Number(input.dataset.customBasisEnabled)] = input.checked; updateStructuredLists(); }; });
     list.querySelectorAll('[data-custom-basis]').forEach(input => { input.oninput = () => { values.customRelationBasis[Number(input.dataset.customBasis)] = input.value; updateStructuredLists(); }; });
@@ -968,34 +1008,24 @@ function renderInspector() {
     if (edge) openPersonAssessment(edge.sourceId, edge.targetId, renderInspector);
   });
 
-  const relationEnabledCheckbox = elements.inspector.querySelector("#relationEnabledCheckbox");
   elements.inspector.querySelector('#primaryRelationReportCheckbox')?.addEventListener('change', event => {
     module.values.relationIncludeInReport = event.target.checked;
     syncReportGraph({notify:true}); renderCanvasEdges(); scheduleSave();
   });
-  relationEnabledCheckbox?.addEventListener("change", () => {
-    const currentIndex = project.modules.findIndex((item) => item.id === module.id);
-    if (relationEnabledCheckbox.checked) {
-      let sourceIndex = currentIndex - 1;
-      while (sourceIndex >= 0 && isDocumentBlock(project.modules[sourceIndex])) sourceIndex--;
-      const source = project.modules[sourceIndex];
-      module.values.derivedFromId = source?.id || CASE_ROOT_ID;
-      module.values.relationEvaluation = {version:1,sourceId:module.values.derivedFromId,targetId:module.id,status:'existenceOnly'};
-      module.values.relationBasis = source ? suggestRelationBasis(source, module) : ["other"];
-      module.values.relationType = suggestRelationType(source, module);
-    } else {
-      module.values.derivedFromId = "";
-      module.values.relationBasis = [];
-      delete module.values.relationType;
-      delete module.values.connectionFromSide;
-      delete module.values.connectionToSide;
-      delete module.values.connectionLabel;
-      delete module.values.relationFinding;
-    }
+  const connectRelationButton = elements.inspector.querySelector("#connectRelationButton");
+  connectRelationButton?.addEventListener("click", () => {
+    let sourceIndex = project.modules.findIndex((item) => item.id === module.id) - 1;
+    while (sourceIndex >= 0 && isDocumentBlock(project.modules[sourceIndex])) sourceIndex--;
+    const source = project.modules[sourceIndex];
+    module.values.derivedFromId = source?.id || CASE_ROOT_ID;
+    module.values.relationEvaluation = {version:1,sourceId:module.values.derivedFromId,targetId:module.id,status:'existenceOnly'};
+    module.values.relationBasis = source ? suggestRelationBasis(source, module) : ["other"];
+    module.values.relationType = suggestRelationType(source, module);
     syncReportGraph({ notify: true });
     renderInspector();
     if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();
     scheduleSave();
+    elements.inspector.querySelector("#derivedFromSelect")?.focus();
   });
 
   const derivedFromSelect = elements.inspector.querySelector("#derivedFromSelect");
@@ -1093,7 +1123,17 @@ function renderInspector() {
     });
   });
 
-  elements.inspector.querySelector("#module-narrative").addEventListener("input", (event) => {
+  const narrativeField = elements.inspector.querySelector("#module-narrative");
+  // Without a chosen position a phrase is added at the end.
+  narrativeField.setSelectionRange(narrativeField.value.length, narrativeField.value.length);
+  bindReportPhrasePicker(elements.inspector.querySelector("[data-inspector-phrase]"), () => selectedModuleId === module.id ? elements.inspector.querySelector("#module-narrative") : null);
+  elements.inspector.querySelector("#module-report-heading").addEventListener("input", (event) => {
+    if (event.target.value.trim()) module.values.reportHeading = event.target.value;
+    else delete module.values.reportHeading;
+    refreshModuleAfterInput(module);
+    scheduleNoteSave();
+  });
+  narrativeField.addEventListener("input", (event) => {
     setReportModuleText(module, event.target.value, "manual");
     if (inspectorNarrativeProposal?.moduleId === module.id) {
       inspectorNarrativeProposal = null;

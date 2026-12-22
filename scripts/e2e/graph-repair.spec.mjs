@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
+import { openPart } from './live-report-helpers.mjs';
 import { test, expect } from './workspace-test-fixture.mjs';
 
 async function reference(page) {
@@ -51,6 +52,7 @@ test('rapid switching, detached handlers, replaced edges and restart preserve ed
   await page.locator('#attributionStatusSelect').selectOption('probable');
   await page.evaluate(()=>{selectedExtraConnectionId=project.canvas.connections[0].id;openModuleDetails('F','relation');});
   await page.locator('#extraRelationStatusSelect').selectOption('definite');
+  await openPart(page,'relation');
   await page.locator('[data-add-custom-basis]').click();
   await page.locator('[data-custom-basis="0"]').fill('Ausgangsmerkmal QA');
   const values=await page.evaluate(()=>{

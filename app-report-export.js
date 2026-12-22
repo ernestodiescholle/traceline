@@ -178,10 +178,10 @@ function collectReportData() {
   const information = String(c.providedInfo || "").split(/\r?\n/).map((line) => line.trim().replace(/^[-•*]\s*/, "")).filter(Boolean);
   const includeEvidenceAppendix = project.report.includeEvidenceAppendix !== false;
   const includeConfidenceScores = project.report.includeConfidenceScores !== false;
-  // Keep the offsets of leading whitespace only when the text carries styles.
+  // Keep leading whitespace only for styled or indented text.
   function sectionText(key) {
     const text = project.report[key].text;
-    return project.report.formats?.[key] && text.trim() ? text : text.trim();
+    return (project.report.formats?.[key] || hasReportIndent(text)) && text.trim() ? text : text.trim();
   }
   const evidence = modules.flatMap((module) => [
     ...module.images.map((file) => ({ module, file, label: file.caption || file.name, image: true })),
@@ -227,7 +227,7 @@ function renderPrintReport(reportData = collectReportData(), logo = caseProfileL
     ${reportConclusion ? `<section class="report-section report-conclusion"><h2>Abschluss</h2>${paragraphs(reportConclusion)}</section>` : ""}
     <div class="signature-block"><div class="signature-line">${escapeHtml(valueOrPlaceholder(c.author, "Bearbeitung"))}</div></div>
     ${includeEvidenceAppendix ? renderEvidenceAppendix(printableModules) : ""}`;
-  if (reportData.formats) formatPrintReport(target, reportData);
+  formatPrintReport(target, reportData);
 }
 
 // Plain text is authoritative. A change outside the editor must never move a
@@ -248,15 +248,44 @@ function reportStyles(text, format) {
   return styles;
 }
 
+// Lists are plain text: "• " or "1. " at the start of a line, one leading tab
+// per level. A date such as "12. September" is not a list item.
+const reportListLine = /^(\t*)(?:(•)|(\d{1,3})\.) (?!(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)(?!\p{L}))/u;
+const hasReportIndent = text => String(text || '').split('\n').some(line => line[0] === '\t' || reportListLine.test(line));
+
+// Wrapped lines of an item continue below its text, not below its marker.
+function reportLineBox(line) {
+  const item = line.match(reportListLine), level = line.match(/^\t*/)[0].length;
+  if (!item && !level) return null;
+  const hang = !item ? 0 : item[2] ? .63 : .56 * item[3].length + .56;
+  const box = document.createElement('span');
+  box.dataset.reportLine = level;
+  box.style.cssText = 'display:inline-block; width:100%; box-sizing:border-box; vertical-align:top; tab-size:0; ' +
+    'padding-left:' + ((item ? 1.4 : 0) + level * 1.6 + hang).toFixed(2) + 'em; text-indent:' + (-hang).toFixed(2) + 'em';
+  return box;
+}
+
 function drawReportText(node, text, styles) {
   const fragment = document.createDocumentFragment(), runs = [];
   node.style.whiteSpace = 'pre-wrap';
+  const boxes = [];
+  for (let from = 0; from < text.length;) {
+    const stop = text.indexOf('\n',from) < 0 ? text.length : text.indexOf('\n',from);
+    const box = reportLineBox(text.slice(from,stop));
+    if (box) boxes.push([from,stop,box]);
+    from = stop + 1;
+  }
+  let line = boxes.shift();
   for (let i = 0, end; i < text.length; i = end) {
     const code = styles[i];
+    if (line && i >= line[1]) line = boxes.shift();
+    const inside = line && i >= line[0];
+    if (inside && i === line[0]) fragment.append(line[2]);
+    const parent = inside ? line[2] : fragment, limit = inside ? line[1] : line ? line[0] : text.length;
     end = i + 1;
-    while (end < text.length && styles[end] === code) end++;
+    while (end < limit && styles[end] === code) end++;
     const value = text.slice(i,end);
-    if (!code) { fragment.append(value); continue; }
+    if (!code) { parent.append(value); continue; }
     const span = document.createElement('span');
     span.textContent = value;
     span.dataset.reportMark = code;
@@ -264,8 +293,9 @@ function drawReportText(node, text, styles) {
     if (code & 2) span.style.fontStyle = 'italic';
     span.style.textDecorationLine = [code & 4 ? 'underline' : '', code & 8 ? 'line-through' : ''].join(' ').trim();
     span.style.backgroundColor = reportMarkers[code >> 4];
-    fragment.append(span);
-    runs.push([i,end,code]);
+    parent.append(span);
+    if (runs.at(-1)?.[1] === i && runs.at(-1)[2] === code) runs.at(-1)[1] = end;
+    else runs.push([i,end,code]);
   }
   node.replaceChildren(fragment);
   return runs;
@@ -273,9 +303,9 @@ function drawReportText(node, text, styles) {
 
 function formatPrintReport(root, data) {
   function apply(parent, key, text) {
-    if (!parent || !data.formats[key]) return;
-    const styles = reportStyles(text, data.formats[key]);
-    if (!styles.some(Boolean)) return;
+    if (!parent || !(data.formats?.[key] || hasReportIndent(text))) return;
+    const styles = reportStyles(text, data.formats?.[key]);
+    if (!styles.some(Boolean) && !hasReportIndent(text)) return;
     const [first, ...others] = parent.querySelectorAll(':scope > p:not(.source-line)');
     if (!first) return;
     others.forEach(p => p.remove());
@@ -285,7 +315,7 @@ function formatPrintReport(root, data) {
   apply(sections[3], 'intro', data.reportIntro || sections[3].querySelector('.report-intro')?.innerText || '');
   apply(root.querySelector('.report-conclusion'), 'conclusion', data.reportConclusion);
   const keys = ['standardAssignment','assignmentSupplement'];
-  if (keys.some(key => data.formats[key])) {
+  if (keys.some(key => data.formats?.[key] || hasReportIndent(data.caseData[key]))) {
     const lines = keys.map(key => String(data.caseData[key] || '')).filter(text => text.trim());
     if (lines.map(text => text.trim()).join('\n\n') === data.assignment && lines.length) {
       sections[2].querySelectorAll('p').forEach(p => p.remove());
@@ -293,7 +323,7 @@ function formatPrintReport(root, data) {
         const text = String(data.caseData[key] || '');
         if (!text.trim()) continue;
         const p = document.createElement('p');
-        drawReportText(p, text, reportStyles(text, data.formats[key]));
+        drawReportText(p, text, reportStyles(text, data.formats?.[key]));
         sections[2].append(p);
       }
     }

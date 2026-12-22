@@ -111,11 +111,11 @@ function bindReportPhrasePicker(button, resolveField, onInserted) {
   button?.addEventListener("click", () => {
     const field = resolveField();
     if (!field) return;
-    const owner = project;
+    const owner = project, view = workView;
     const { selectionStart: start, selectionEnd: end, value } = field;
     openReportPhraseDialog(phrase => {
       const current = resolveField();
-      if (project !== owner || workView !== "report" || !current?.isConnected || current.value !== value) {
+      if (project !== owner || workView !== view || !current?.isConnected || current.value !== value) {
         showToast("Der Absatz hat sich geändert. Bitte wähle den Baustein erneut.");
         return;
       }

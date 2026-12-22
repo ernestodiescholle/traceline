@@ -164,12 +164,11 @@ test('document paragraphs never become derivation sources, canvas export cards o
   await page.locator('[data-work-view="canvas"]').click();
   await page.evaluate(id => window.eval(`selectedModuleId = ${JSON.stringify(id)}; renderInspector();`), ids.next);
   await expect(page.locator(`#inspector option[value="${ids.block}"]`)).toHaveCount(0);
-  const relation = value => page.evaluate(checked => { const box = document.querySelector('#relationEnabledCheckbox'); box.checked = checked; box.dispatchEvent(new Event('change', { bubbles: true })); }, value);
-  await relation(false);
-  await relation(true);
+  await page.evaluate(() => document.querySelector('#disconnectRelationButton').click());
+  await page.evaluate(() => document.querySelector('#connectRelationButton').click());
   expect(await page.evaluate(id => window.eval(`project.modules.find(m => m.id === ${JSON.stringify(id)}).values.derivedFromId`), ids.next)).toBe(ids.previous);
   await page.evaluate(id => window.eval(`selectedModuleId = ${JSON.stringify(id)}; renderInspector();`), ids.block);
-  await expect(page.locator('#relationEnabledCheckbox')).toHaveCount(0);
+  await expect(page.locator('#connectRelationButton,#derivedFromSelect')).toHaveCount(0);
   const exported = await page.evaluate(() => window.eval('buildCanvasHtmlView({ onlyReport: true })').then(view => JSON.stringify(view)));
   expect(exported).toContain(await page.evaluate(id => window.eval(`moduleTitle(project.modules.find(m => m.id === ${JSON.stringify(id)}))`), ids.previous));
   expect(exported).not.toContain('QA Dokumentabsatz ohne Canvas');

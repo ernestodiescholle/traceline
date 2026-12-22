@@ -3,9 +3,11 @@
 ## 0.26.0 · Lokaler Teststand
 
 - „Bericht“ öffnet direkt das Dokument mit Gliederung, Entitätsdetails, Formulierungsbausteinen und Exportprüfung.
+- Die Gliederung zeigt jedes Kapitel mit allem, was dazugehört, in einer eigenen Farbe.
 - „Änderungen“ bündelt Recherche- und KI-Vorschläge. Für die KI-Redaktion lassen sich einzelne Abschnitte auswählen.
+- In den Entitätsdetails lassen sich unter „Bericht“ Formulierungsbausteine an der Schreibstelle einfügen. „Verknüpfung“ ist in drei Fragen gegliedert, seltene Optionen sind eingeklappt.
 - Bei neuen OSINT-Vorgängen ist die Confidence-Anzeige zunächst ausgeschaltet.
-- Markierter Text in Auftrag, Einleitung, Rechercheabsätzen und Abschluss lässt sich fett, kursiv, unterstrichen, durchgestrichen oder farbig hervorgehoben ausgeben. Aufzählungen und nummerierte Listen bleiben auch in der PDF erhalten.
+- Markierter Text in Auftrag, Einleitung, Rechercheabsätzen und Abschluss lässt sich fett, kursiv, unterstrichen, durchgestrichen oder farbig hervorgehoben ausgeben. Aufzählungen und nummerierte Listen sind eingerückt und bleiben auch in der PDF erhalten; Unterebenen mit Tab und Umschalt+Tab.
 - Die Formatierung gehört zur jeweiligen Textfassung. Bei einer vollständig ersetzten Fassung bitte Hervorhebungen neu prüfen.
 - Bei der Weitergabe bleiben Export und Abbrechen auch mit vielen Formulierungsbausteinen sichtbar. Bausteine lassen sich suchen und gesammelt auswählen; vorausgewählt ist keiner.
 - Das Fenster der Formulierungsbausteine und die Bearbeitung eines Bausteins sind größer und besser lesbar.
