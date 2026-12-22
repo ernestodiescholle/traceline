@@ -302,6 +302,9 @@ function drawReportText(node, text, styles) {
 }
 
 function formatPrintReport(root, data) {
+  const texts = [data.reportIntro,data.reportConclusion,data.caseData.standardAssignment,data.caseData.assignmentSupplement,
+    ...data.reportParagraphs.map(row => row.text)];
+  if (!data.formats && !texts.some(hasReportIndent)) return;
   function apply(parent, key, text) {
     if (!parent || !(data.formats?.[key] || hasReportIndent(text))) return;
     const styles = reportStyles(text, data.formats?.[key]);

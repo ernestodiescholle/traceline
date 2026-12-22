@@ -129,8 +129,14 @@ test('inserting shows the place, adds no canvas link and leaves the Canvas untou
   await page.evaluate(() => localStorage.setItem(window.eval('REPORT_REVIEW_COLLAPSED_KEY') + 'osint', 'true'));
   await page.locator('#documentActions').getByText('Exportprüfung').click();
   const review = page.locator('#previewReview');
-  await expect(review.locator('.report-review-heading')).toHaveCSS('position', 'sticky');
   await expect(review.locator('ul')).toBeVisible();
+  // The heading stays in view at the end of the longest list.
+  await review.evaluate(node => {
+    const list = node.querySelector('ul');
+    while (list.scrollHeight <= list.clientHeight + 200) list.append(list.children[0].cloneNode(true));
+    for (const part of [list,node,node.closest('dialog')]) part.scrollTop = part.scrollHeight;
+  });
+  await expect(review.locator('.report-review-heading')).toBeInViewport({ ratio:1 });
   await expect(review.getByText('Ausblenden')).toHaveCount(0);
   await page.getByText('Zurück zum Dokument',{exact:true}).click();
   await expect(review).toBeHidden();

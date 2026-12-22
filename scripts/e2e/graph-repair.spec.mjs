@@ -45,10 +45,12 @@ test('rapid switching, detached handlers, replaced edges and restart preserve ed
     const edge=project.canvas.connections[0];selectedExtraConnectionId=edge.id;openModuleDetails('F','relation');
     window.oldEdgeControl=document.querySelector('#extraConnectionLabelInput');
     selectedExtraConnectionId=null;selectedEdgeTargetId='F';openModuleDetails('F','relation');
-    window.beforeStale=JSON.stringify(project);
+    // The delayed save of the opened form may set updatedAt in between; everything else counts.
+    window.projectContent=()=>JSON.stringify({...project,updatedAt:null});
+    window.beforeStale=window.projectContent();
     window.oldEdgeControl.value='MUST_NOT_WRITE';window.oldEdgeControl.dispatchEvent(new Event('input',{bubbles:true}));
   });
-  expect(await page.evaluate(()=>JSON.stringify(project)===window.beforeStale)).toBe(true);
+  expect(await page.evaluate(()=>window.projectContent()===window.beforeStale)).toBe(true);
   await page.locator('#attributionStatusSelect').selectOption('probable');
   await page.evaluate(()=>{selectedExtraConnectionId=project.canvas.connections[0].id;openModuleDetails('F','relation');});
   await page.locator('#extraRelationStatusSelect').selectOption('definite');
