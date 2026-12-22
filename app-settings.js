@@ -250,9 +250,9 @@ function openPhraseEditor(phrase = null) {
   let saveInFlight = false, changed = false, deletionArmed = false;
   const caption = phrase ? "Baustein bearbeiten" : "Neuer Baustein";
   const dialog = smallCanvasDialog(caption,
-    '<label class="field">Titel<input name="title" required maxlength="80" value="' + escapeHtml(phrase?.title || "") + '"></label>'
+    '<div class="phrase-editor-labels"><label class="field">Titel<input name="title" required maxlength="80" value="' + escapeHtml(phrase?.title || "") + '"></label>'
     + '<label class="field">Kategorie (optional)<input name="category" maxlength="60" list="phraseCategorySuggestions" value="' + escapeHtml(phrase?.category || "") + '"></label>'
-    + '<datalist id="phraseCategorySuggestions">' + phraseCategories().map(name => '<option value="' + escapeHtml(name) + '"></option>').join("") + '</datalist>'
+    + '<datalist id="phraseCategorySuggestions">' + phraseCategories().map(name => '<option value="' + escapeHtml(name) + '"></option>').join("") + '</datalist></div>'
     + '<label class="field">Text<textarea id="newPhraseInput" name="text" data-phrase-text rows="7" required maxlength="1000">' + escapeHtml(phrase?.text || "") + '</textarea></label>'
     + '<p data-phrase-editor-message class="hint" role="status" hidden></p>', data => {
       if (saveInFlight) return false;

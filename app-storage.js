@@ -851,6 +851,90 @@ function normalizeHandoverExtras(raw, rawLabels) {
   return template || phrases.length ? { template, phrases: phrases.map(phrase => ({ ...phrase, ...labels.get(phrase.id) })) } : null;
 }
 
+// Short collections need no search. Every phrase starts unselected; the full
+// text stays in the label and is only clipped visually.
+const HANDOVER_PHRASE_TOOLS_FROM = 6;
+
+function handoverPhraseChoices(phrases) {
+  const rows = phrases.map(phrase => `<div class="handover-phrase" data-handover-phrase="${escapeHtml(phrase.id)}">
+      <label><input type="checkbox" name="phrase" value="${escapeHtml(phrase.id)}">
+        <span>${phrase.title ? `<strong>${escapeHtml(phrase.title)}</strong> ` : ""}${phrase.category ? `<small>${escapeHtml(phrase.category)}</small> ` : ""}<span class="handover-phrase-text">${escapeHtml(phrase.text)}</span></span></label>
+      <button type="button" class="button secondary small" data-phrase-expand aria-expanded="false" hidden>Ganzer Text</button>
+    </div>`).join("");
+  return `<section class="handover-phrases" role="group" aria-labelledby="handoverPhrasesTitle">
+      <div><h3 id="handoverPhrasesTitle">Formulierungsbausteine mitgeben</h3>
+        <p class="hint">Optional. Ohne Auswahl werden keine Bausteine mitgegeben.</p></div>
+      ${phrases.length < HANDOVER_PHRASE_TOOLS_FROM ? "" : `<div class="handover-phrase-tools">
+        <input type="search" data-handover-search aria-label="Bausteine suchen" placeholder="Titel, Kategorie oder Text suchen …">
+        <button type="button" class="button secondary small" data-handover-all>Alle auswählen</button>
+        <button type="button" class="button secondary small" data-handover-none>Auswahl aufheben</button>
+      </div>`}
+      <div class="handover-phrase-list">${rows}<p class="hint" data-handover-empty hidden>Keine passenden Bausteine.</p></div>
+    </section>`;
+}
+
+function bindHandoverPhraseChoices(dialog, phrases) {
+  const list = dialog.querySelector(".handover-phrase-list");
+  const rows = [...list.querySelectorAll("[data-handover-phrase]")];
+  const box = row => row.querySelector("input");
+  const search = dialog.querySelector("[data-handover-search]");
+  const all = dialog.querySelector("[data-handover-all]"), none = dialog.querySelector("[data-handover-none]");
+  const status = document.createElement("p");
+  status.className = "handover-phrase-count";
+  status.setAttribute("role", "status");
+  dialog.querySelector(".inspector-actions").prepend(status);
+  const update = () => {
+    const chosen = rows.filter(row => box(row).checked);
+    const concealed = chosen.filter(row => row.hidden).length;
+    status.textContent = `${chosen.length} von ${storageCount(phrases.length, "Baustein", "Bausteinen")} ausgewählt`
+      + (concealed ? ` · ${concealed} davon außerhalb der Suche` : "");
+    if (!search) return;
+    const shown = rows.filter(row => !row.hidden);
+    all.textContent = search.value.trim() ? "Treffer auswählen" : "Alle auswählen";
+    all.disabled = shown.every(row => box(row).checked);
+    none.disabled = !chosen.length;
+  };
+  // Offer the full text only where the preview really cuts something off.
+  const measure = () => {
+    const clipped = rows.map(row => {
+      const text = row.querySelector(".handover-phrase-text");
+      return row.classList.contains("is-expanded") || text.scrollHeight > text.clientHeight + 1;
+    });
+    rows.forEach((row, index) => { if (!row.hidden) row.querySelector("[data-phrase-expand]").hidden = !clipped[index]; });
+  };
+  list.addEventListener("change", update);
+  list.addEventListener("click", event => {
+    const button = event.target.closest("[data-phrase-expand]");
+    if (!button) return;
+    const expanded = button.closest("[data-handover-phrase]").classList.toggle("is-expanded");
+    button.setAttribute("aria-expanded", String(expanded));
+    button.textContent = expanded ? "Weniger" : "Ganzer Text";
+  });
+  if (search) {
+    search.addEventListener("input", () => {
+      const matches = new Set(findPhrases(search.value).map(phrase => phrase.id));
+      for (const row of rows) row.hidden = !matches.has(row.dataset.handoverPhrase);
+      list.querySelector("[data-handover-empty]").hidden = matches.size > 0;
+      list.scrollTop = 0;
+      measure();
+      update();
+    });
+    // Enter confirms a search term here, never the export.
+    search.addEventListener("keydown", event => { if (event.key === "Enter") event.preventDefault(); });
+    const select = checked => {
+      for (const row of rows) if (!checked || !row.hidden) box(row).checked = checked;
+      update();
+      search.focus();
+    };
+    all.addEventListener("click", () => select(true));
+    none.addEventListener("click", () => select(false));
+  }
+  const observer = new ResizeObserver(measure);
+  observer.observe(list);
+  dialog.addEventListener("close", () => observer.disconnect(), { once: true });
+  update();
+}
+
 async function chooseHandoverExportExtras(item) {
   const template = caseTemplatesFor(caseWorkspaceId(item)).find(entry => entry.id === item.templateId);
   const phrases = [...(profileStore.phrases || [])].sort((left, right) => (left.title || left.text).localeCompare(right.title || right.text, "de"));
@@ -858,9 +942,8 @@ async function chooseHandoverExportExtras(item) {
   return new Promise(resolve => {
     let result = null;
     const dialog = smallCanvasDialog("Zusatzdaten für die Weitergabe", `
-      ${template ? `<label><input type="checkbox" name="template" checked> Zugehörige Vorlage mitgeben · ${escapeHtml(template.name)}</label>` : ""}
-      ${phrases.length ? `<fieldset><legend>Formulierungsbausteine mitgeben</legend>${phrases.map(phrase =>
-        `<p><label><input type="checkbox" name="phrase" value="${escapeHtml(phrase.id)}"> ${handoverPhraseDescription(phrase)}</label></p>`).join("")}</fieldset>` : ""}`, data => {
+      ${template ? `<label class="handover-template"><input type="checkbox" name="template" checked> <span>Zugehörige Vorlage mitgeben · ${escapeHtml(template.name)}</span></label>` : ""}
+      ${phrases.length ? handoverPhraseChoices(phrases) : ""}`, data => {
       const selected = new Set(data.getAll("phrase"));
       const sanitizedPhrases = phrases.filter(phrase => selected.has(phrase.id)).map(phrase => ({
         id: ProfileStore.validWorkspaceId(phrase.id) ? phrase.id : createId(),
@@ -874,7 +957,10 @@ async function chooseHandoverExportExtras(item) {
       // Keep the original extras payload readable by v249/v250.
       result = { ...(Object.keys(extras).length ? { extras } : {}), ...(phraseLabels.length ? { phraseLabels } : {}) };
     });
-    dialog.querySelector('[type="submit"]').textContent = "Weiter";
+    dialog.classList.add("handover-extras-dialog");
+    dialog.setAttribute("aria-label", "Zusatzdaten für die Weitergabe");
+    dialog.querySelector('[type="submit"]').textContent = "Weiter zum Export";
+    if (phrases.length) bindHandoverPhraseChoices(dialog, phrases);
     dialog.addEventListener("close", () => resolve(result), { once: true });
   });
 }

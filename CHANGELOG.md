@@ -8,6 +8,8 @@
 - „KI“ am Absatz und „KI-Redaktion“ für den gesamten Bericht ergänzen die Umformulierung markierter Sätze. Vorschläge bleiben bis zur Übernahme getrennt vom Bericht.
 - Markierter Text in Auftrag, Einleitung, Rechercheabsätzen und Abschluss lässt sich fett, kursiv, unterstrichen, durchgestrichen oder farbig hervorgehoben ausgeben. Aufzählungen und nummerierte Listen bleiben auch in der PDF erhalten.
 - Die Formatierung gehört zur jeweiligen Textfassung. Bei einer vollständig ersetzten Fassung bitte Hervorhebungen neu prüfen.
+- Bei der Weitergabe bleiben Export und Abbrechen auch mit vielen Formulierungsbausteinen sichtbar. Bausteine lassen sich suchen und gesammelt auswählen; vorausgewählt ist keiner.
+- Das Fenster der Formulierungsbausteine und die Bearbeitung eines Bausteins sind größer und besser lesbar.
 
 ## 0.25.1 · 21.12.2026 · macOS und Windows
 

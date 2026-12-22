@@ -492,3 +492,90 @@ test('ZIP-Vergleich ordnet Änderungen an Blöcken, Belegen, Aufgaben und Berich
   expect(comparison.rows[8].details).toBe('Anordnung geändert');
   expect(comparison.osint).toContainEqual(expect.objectContaining({ category: 'Berichtstexte', state: 'changed', incoming: expect.stringContaining('QA nachher') }));
 });
+
+test('Zusatzdaten bleiben bei 100 Bausteinen bedienbar und exportieren nur die Auswahl', async ({ browser, baseURL }) => {
+  const long = 'QA erfundener Text ohne Personenbezug. '.repeat(25).trim();
+  const phrases = Array.from({ length: 100 }, (_, index) => ({
+    id: 'qa-viele-' + index, title: index === 70 ? 'QA langer Titel ' + 'x'.repeat(64) : 'QA Baustein ' + String(index).padStart(3, '0'),
+    ...(index % 2 ? { category: 'QA Kategorie' } : {}), text: index === 42 ? long : 'QA kurzer Text ' + index,
+  }));
+  const data = fixture('documentationReport', [card('a')]);
+  data.createdAt = data.updatedAt = '2026-01-01T12:00:00Z';
+  const { context, page } = await desktopComputer(browser, baseURL, [data], { profiles: [], phrases });
+  try {
+    const dialog = page.getByRole('dialog', { name: 'Zusatzdaten für die Weitergabe' });
+    const open = async () => {
+      await page.evaluate(() => { window.qaZip = null; });
+      await page.locator('.case-actions-menu summary').first().click();
+      await page.locator('[data-handover-case]').first().click();
+      await expect(dialog).toBeVisible();
+    };
+    const exported = async () => {
+      await dialog.getByRole('button', { name: 'Weiter zum Export' }).click();
+      await expect.poll(() => page.evaluate(() => Boolean(window.qaZip))).toBe(true);
+      await expect(page.locator('#toast')).toContainText('Weitergabedatei gespeichert');
+      return page.evaluate(() => window.qaZip);
+    };
+    for (const [width, height] of [[1280, 520], [1440, 900], [1920, 1080], [2560, 1440]]) {
+      await page.setViewportSize({ width, height });
+      await open();
+      await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(0);
+      for (const part of [dialog.getByRole('heading', { name: 'Zusatzdaten für die Weitergabe' }), dialog.getByRole('searchbox'),
+        dialog.getByRole('status'), dialog.getByRole('button', { name: 'Weiter zum Export' }), dialog.getByRole('button', { name: 'Abbrechen' })]) {
+        await expect(part).toBeInViewport({ ratio: 1 });
+      }
+      const box = await dialog.boundingBox();
+      expect(box.width).toBeGreaterThanOrEqual(width >= 1920 ? 1000 : 750);
+      expect(await dialog.evaluate(node => [node.scrollHeight <= node.clientHeight + 1, node.scrollWidth <= node.clientWidth + 1])).toEqual([true, true]);
+      await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(await page.evaluate(() => window.qaZip)).toBeNull();
+    }
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await open();
+    const plain = await exported();
+    expect(plain).not.toHaveProperty('extras');
+    expect(plain).not.toHaveProperty('phraseLabels');
+
+    await open();
+    const search = dialog.getByRole('searchbox'), status = dialog.getByRole('status');
+    await expect(status).toHaveText('0 von 100 Bausteinen ausgewählt');
+    await search.fill('Baustein 042');
+    await search.press('Enter');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('checkbox')).toHaveCount(1);
+    const row = dialog.locator('[data-handover-phrase="qa-viele-42"]');
+    const text = row.locator('.handover-phrase-text');
+    const preview = (await text.boundingBox()).height;
+    await row.getByRole('button', { name: 'Ganzer Text' }).click();
+    await expect(row.getByRole('checkbox')).not.toBeChecked();
+    expect((await text.boundingBox()).height).toBeGreaterThan(preview);
+    expect(await text.evaluate(node => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+    await row.getByRole('button', { name: 'Weniger' }).click();
+    await row.getByRole('checkbox').focus();
+    await page.keyboard.press('Space');
+    await expect(status).toHaveText('1 von 100 Bausteinen ausgewählt');
+    await search.fill('Baustein 00');
+    await dialog.getByRole('button', { name: 'Treffer auswählen' }).click();
+    await expect(status).toHaveText('11 von 100 Bausteinen ausgewählt · 1 davon außerhalb der Suche');
+    await dialog.getByRole('button', { name: 'Auswahl aufheben' }).click();
+    await expect(status).toHaveText('0 von 100 Bausteinen ausgewählt');
+    await dialog.getByRole('checkbox', { name: /QA Baustein 007/ }).check();
+    await search.fill('Baustein 042');
+    await row.getByRole('checkbox').check();
+    const chosen = await exported();
+    expect(chosen.extras).toEqual({ phrases: [7, 42].map(index => ({ id: phrases[index].id, text: phrases[index].text })) });
+    expect(chosen.phraseLabels).toEqual([
+      { id: phrases[7].id, title: phrases[7].title, category: 'QA Kategorie' }, { id: phrases[42].id, title: phrases[42].title }]);
+    // Only the known handover state of the first export may differ.
+    const content = ({ handover, updatedAt, ...rest }) => rest;
+    expect(content(chosen.case)).toEqual(content(plain.case));
+    expect(chosen.contentHash).toBe(plain.contentHash);
+
+    await open();
+    await dialog.getByRole('button', { name: 'Alle auswählen' }).click();
+    await expect(status).toHaveText('100 von 100 Bausteinen ausgewählt');
+    expect((await exported()).extras.phrases).toHaveLength(100);
+  } finally { await context.close(); }
+});

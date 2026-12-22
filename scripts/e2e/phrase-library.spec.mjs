@@ -170,3 +170,54 @@ test('Bausteinfenster öffnet aus Mehr und sperrt den Hintergrund', async ({ pag
   await expect(library).toBeVisible();
   if (testInfo.project.name === 'chromium') await library.screenshot({ path: testInfo.outputPath('bausteine-dunkel.png') });
 });
+
+test('Bausteinfenster und Bearbeitung nutzen den Platz und halten die Aktionen sichtbar', async ({ page }) => {
+  await seed(page);
+  const library = page.getByRole('dialog', { name: 'Formulierungsbausteine', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Baustein bearbeiten' });
+  const text = editor.getByRole('textbox', { name: 'Text' });
+  for (const [width, height, theme] of [[1280, 620, 'light'], [1440, 900, 'dark'], [1920, 1080, 'light'], [2560, 1440, 'dark']]) {
+    await page.locator('#themeSelect').selectOption(theme);
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => openPhraseLibrary());
+    expect((await library.boundingBox()).width).toBeGreaterThanOrEqual(width >= 1920 ? 950 : 750);
+    await expect(library.getByRole('searchbox')).toBeInViewport({ ratio: 1 });
+    await expect(library.getByRole('button', { name: 'Neuer Baustein' })).toBeInViewport({ ratio: 1 });
+    await library.locator('[data-phrase-id="qa-long-79"]').click();
+    const box = await editor.boundingBox();
+    expect(box.width).toBeGreaterThanOrEqual(width >= 1920 ? 950 : 750);
+    expect(box.width).toBeLessThanOrEqual(960);
+    // Even a text field dragged to its limit must not cover the actions.
+    for (const size of ['', '3000px']) {
+      await text.evaluate((node, size) => { node.style.height = size; }, size);
+      for (const name of ['Löschen', 'Speichern', 'Abbrechen']) {
+        const button = editor.getByRole('button', { name });
+        await expect(button).toBeInViewport({ ratio: 1 });
+        expect((await text.boundingBox()).y + (await text.boundingBox()).height).toBeLessThanOrEqual((await button.boundingBox()).y);
+      }
+    }
+    expect(await text.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16);
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+    await library.getByRole('button', { name: 'Formulierungsbausteine schließen' }).click();
+  }
+
+  await page.evaluate(() => openPhraseLibrary());
+  await library.getByRole('searchbox').fill('Vorlage 79');
+  await library.locator('[data-phrase-id="qa-long-79"]').click();
+  await expect(editor.getByRole('textbox', { name: 'Titel' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(editor.getByLabel('Kategorie (optional)')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(text).toBeFocused();
+  await text.fill('QA geänderter Text.\nZweite Zeile.');
+  await editor.getByRole('button', { name: 'Speichern' }).click();
+  await expect(editor).toHaveCount(0);
+  expect(await page.evaluate(() => profileStore.phrases.find(item => item.id === 'qa-long-79').text)).toBe('QA geänderter Text.\nZweite Zeile.');
+  await library.locator('[data-phrase-id="qa-long-79"]').click();
+  await editor.getByRole('button', { name: 'Löschen' }).click();
+  expect(await page.evaluate(() => profileStore.phrases.length)).toBe(83);
+  await editor.getByRole('button', { name: 'Endgültig löschen' }).click();
+  await expect(editor).toHaveCount(0);
+  expect(await page.evaluate(() => profileStore.phrases.length)).toBe(82);
+});
