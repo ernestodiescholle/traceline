@@ -288,6 +288,43 @@ test('a case travels to another computer and back without duplicates', async ({ 
   await b.context.close();
 });
 
+test('formats, report order and an open change survive the handover', async ({ browser }, info) => {
+  const account = i => ({ id: 'k' + i, type: 'tiktok', autoText: false, narrative: `Profil qa_${i} wurde gefunden.`, images: [], attachments: [],
+    values: { username: 'qa_' + i, includeInReport: true, attributionStatus: 'unresolved' } });
+  const a = await computer(browser, [{ ...fixture, id: 'format-qa', case: { caseNumber: 'QA-FORMAT' }, modules: [account(0), account(1), account(2)] }]);
+  const b = await computer(browser);
+  const state = page => page.evaluate(async () => {
+    await openCase(caseStore.cases.find(item => item.case.caseNumber === 'QA-FORMAT').id);
+    syncReportGraph();
+    const result = { order: project.modules.map(m => m.id), texts: project.modules.map(m => m.narrative), formats: JSON.parse(JSON.stringify(project.report.formats)),
+      open: openReportChanges().map(item => item.id), printed: collectReportData().reportParagraphs.map(p => [p.title, p.text]) };
+    await showDashboard();
+    return result;
+  });
+  await a.page.evaluate(async () => {
+    await openCase('format-qa');
+    syncReportGraph();
+    project.modules.reverse();
+    project.report.formats = { 'module:k1': { hash: ReportWorkspace.inputFingerprint(project.modules[1].narrative), runs: [[0, 6, 1]] } };
+    project.modules.find(m => m.id === 'k0').values.username = 'neu_0';
+    syncReportGraph();
+    saveDraft();
+    await showDashboard();
+  });
+  const before = await state(a.page);
+  expect(before.order).toEqual(['k2', 'k1', 'k0']);
+  expect(before.formats['module:k1'].runs).toEqual([[0, 6, 1]]);
+  expect(before.open).toEqual(['k0']);
+  expect(JSON.stringify(before.printed)).not.toContain('neu_0');
+  await handOver(a.page, 'QA-FORMAT', info.outputPath('format.json'));
+  const dialog = await receive(b.page, info.outputPath('format.json'));
+  await dialog.getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(b.page.locator('.case-card', { hasText: 'QA-FORMAT' })).toHaveCount(1);
+  expect(await state(b.page)).toEqual(before);
+  await a.context.close();
+  await b.context.close();
+});
+
 test('a sibling transfer cannot replace the current branch even when the local case is unchanged', async ({ browser }, info) => {
   const a = await computer(browser, [fixture]);
   const b = await computer(browser);

@@ -26,7 +26,7 @@ test('OSINT excerpt: direct predecessor by default, full Canvas path on request,
   await page.goto('/');
   await page.locator('[data-open-case]').click();
   await page.locator('#liveReportButton').click();
-  await (await outline(page)).locator('select').selectOption('all');
+  await (await outline(page)).locator('[data-outline-filter=all]').click();
   await sectionTool(page,'qa-target','Canvas-Ausschnitt');
   const context = page.locator('#reportContext');
   const direct = context.locator('[data-report-context-path="direct"]');

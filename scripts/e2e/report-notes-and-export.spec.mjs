@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
 import { test, expect } from './workspace-test-fixture.mjs';
+import { openSettings } from './live-report-helpers.mjs';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
@@ -135,7 +136,7 @@ test('profile-free header, conflict keep/cancel/replace, restart and unchanged m
   await expect(page.locator('#caseForm')).not.toContainText('Kopfzeile bearbeiten');
   await page.evaluate(() => window.setWorkView('report'));
   await expect(page.locator('#previewContent')).toBeVisible();
-  await page.locator('#documentActions').getByText('Kopfzeile & Logo').click();
+  await openSettings(page,'Kopfzeile & Logo');
   await page.locator('.header-editor [data-field="authority"]').fill('Testredaktion Nord');
   await page.locator('.header-editor [data-field="directorate"]').fill('Ressort Beispiel');
   await page.locator('.header-editor [data-field="organizationalUnit"]').fill('Prüfgruppe');
@@ -352,9 +353,8 @@ test('header draft previews profiles and logos without modifying the source', as
   await seed(page);
   await page.evaluate(() => window.eval(`profileStore.profiles=[{id:'p',name:'Nord',values:{authority:'Institut',author:'Team Nord'}}];setWorkView('report')`));
   await expect(page.locator('#previewContent')).toBeVisible();
-  const edit = page.locator('#documentActions').getByText('Kopfzeile & Logo');
   const dialog = page.locator('.header-editor');
-  await edit.click();
+  await openSettings(page,'Kopfzeile & Logo');
   await dialog.locator('select').selectOption('p');
   await expect(dialog.locator('.header-paper')).toContainText('Team Nord');
   await dialog.locator('[data-field=authority]').fill('Entwurf');
@@ -362,14 +362,14 @@ test('header draft previews profiles and logos without modifying the source', as
   await expect(dialog.locator('.report-logo')).toBeVisible();
   await dialog.locator('[data-dialog-cancel]').click();
   expect(await page.evaluate(() => window.eval('project.case.author'))).toBe('QA Bearbeitung');
-  await edit.click();
+  await openSettings(page,'Kopfzeile & Logo');
   await dialog.locator('select').selectOption('p');
   await dialog.locator('[data-field=authority]').fill('Änderung');
   await dialog.locator('input[type=file]').setInputFiles('assets/qa.png');
   await expect(dialog.locator('.report-logo')).toBeVisible();
   await dialog.locator('[type=submit]').click();
   expect(await page.evaluate(() => window.eval('[profileStore.profiles[0].values.authority, project.case.authority, caseProfileLogo().name]'))).toEqual(['Institut','Änderung','qa.png']);
-  await edit.click();
+  await openSettings(page,'Kopfzeile & Logo');
   await dialog.locator('[data-logo-clear]').click();
   await dialog.locator('[type=submit]').click();
   expect(await page.evaluate(() => window.eval('caseProfileLogo()'))).toBeNull();

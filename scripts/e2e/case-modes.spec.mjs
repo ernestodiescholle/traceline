@@ -1,4 +1,4 @@
-import {sectionTool,outline,moveSection} from './live-report-helpers.mjs';
+import {sectionTool,outline,moveSection,openSettings} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -946,7 +946,11 @@ test('the report preview keeps the keyboard inside: Tab and Shift+Tab never reac
     expect(await inside(), key).toBe(true);
   }
   expect(await page.evaluate(() => document.querySelector('.app-shell').inert)).toBe(true);
+  // Escape leaves a field or panel, never the document. The way back is "Zum Canvas".
   await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#previewOverlay')).toBeVisible();
+  await page.locator('#closePreviewButton').click();
   await expect(page.locator('#previewOverlay')).toBeHidden();
   expect(await page.evaluate(() => document.querySelector('.app-shell').inert)).toBe(false);
 });
@@ -1613,7 +1617,7 @@ test('the report Canvas excerpt leaves room between connected cards: the arrow i
   await page.waitForFunction(() => !document.body.inert);
   await openSyntheticOsint(page);
   await page.locator('[data-work-view="report"]').click();
-  await (await outline(page)).locator('select').selectOption('all');
+  await (await outline(page)).locator('[data-outline-filter=all]').click();
   await sectionTool(page,'syn-facebook','Canvas-Ausschnitt');
   const context = page.locator('#reportContext');
   const [source, target] = await context.locator('.report-context-node').all();
@@ -1632,7 +1636,7 @@ test('report Canvas excerpt: long titles are not cut off, the current card has a
   await page.waitForFunction(() => !document.body.inert);
   await openSyntheticOsint(page);
   await page.locator('[data-work-view="report"]').click();
-  await (await outline(page)).locator('select').selectOption('all');
+  await (await outline(page)).locator('[data-outline-filter=all]').click();
   await page.locator('#documentOutline [data-target=syn-brochure]').click();
   await page.locator('#liveReportTools .phrase-tabs').getByText('Canvas-Ausschnitt').click();
   const context = page.locator('#reportContext');

@@ -2,13 +2,14 @@
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
 import { readFile } from 'node:fs/promises';
+import { openSettings, openTools } from './live-report-helpers.mjs';
 import JSZip from 'jszip';
 import { test, expect } from './workspace-test-fixture.mjs';
 import { openSyntheticOsint } from './synthetic-osint-fixture.mjs';
 
 async function sectionAction(block,name) {
   await block.locator('[data-edit-label="Absatz bearbeiten"]').click();
-  await block.locator('.section-handle').click();
+  await openTools(block);
   await block.getByText('Mehr ▾').click();
   await block.getByRole('button',{name,exact:true}).click();
 }
@@ -29,7 +30,7 @@ test('document edits share the case, survive reload and reach the internal DOCX 
   const tools = page.locator('#documentActions');
   await tools.getByText('Gliederung').click();
   await expect(page.locator('#documentOutline')).toBeVisible();
-  await tools.getByText('Formulierungsbausteine').click();
+  await tools.getByRole('button',{name:'Formulierungsbausteine'}).click();
   await expect(page.locator('#documentPhrases')).toBeVisible();
   await tools.getByText('Einfügen').click();
   const dialog = page.locator('dialog[open]');
@@ -76,7 +77,7 @@ test('chapter order, context details, header dialog and edited vector PDF', asyn
   await openEditor(page);
   const paper = page.locator('#previewContent');
   const tools = page.locator('#documentActions');
-  await tools.getByText('Kopfzeile & Logo').click();
+  await openSettings(page,'Kopfzeile & Logo');
   const dialog = page.locator('dialog[open]');
   await dialog.locator('[data-field=authority]').fill('QA Layout');
   await dialog.getByText('Speichern',{exact:true}).click();
@@ -124,14 +125,15 @@ test('inserting shows the place, adds no canvas link and leaves the Canvas untou
   const canvasBefore = await page.evaluate(() => window.eval('JSON.stringify({ c: project.canvas.connections, p: project.canvas.positions })'));
   const current = paper.locator('.document-current');
   await expect(current).toHaveCSS('background-color', 'rgb(242, 247, 253)');
-  // A collapsed export check stays above the report instead of covering it while scrolling.
+  // The export check is a window of its own: always open there, never on top of the report afterwards.
+  await page.evaluate(() => localStorage.setItem(window.eval('REPORT_REVIEW_COLLAPSED_KEY') + 'osint', 'true'));
   await page.locator('#documentActions').getByText('Exportprüfung').click();
   const review = page.locator('#previewReview');
   await expect(review.locator('.report-review-heading')).toHaveCSS('position', 'sticky');
-  await review.getByText('Ausblenden').click();
-  await expect(review.locator('ul')).toBeHidden();
-  await expect(review).toHaveCSS('position', 'static');
+  await expect(review.locator('ul')).toBeVisible();
+  await expect(review.getByText('Ausblenden')).toHaveCount(0);
   await page.getByText('Zurück zum Dokument',{exact:true}).click();
+  await expect(review).toBeHidden();
   const anchorId = await page.evaluate(() => window.eval('DocumentEditor.selectedId()'));
   await page.locator('#documentActions').getByText('Einfügen').click();
   const dialog = page.locator('dialog[open]');
@@ -198,8 +200,8 @@ test('older links to a document paragraph are ignored, and only real paragraphs 
   expect(result).toEqual({ relations: 0, finds: false, pinned: ['syn-shop'], source: null, stored: 'qa-legacy-block' });
   const paper = page.locator('#previewContent');
   await expect(paper.locator('.document-current')).toContainText('Verkaufsanzeige');
-  await expect(paper.locator('.document-current [aria-label="Absatz entfernen"]')).toHaveCount(0);
-  await expect(paper.locator('[aria-label="Absatz entfernen"]')).toHaveCount(1);
+  await expect(paper.locator('.document-current .section-menu').getByText('Absatz entfernen')).toHaveCount(0);
+  await expect(paper.locator('.section-menu').getByText('Absatz entfernen')).toHaveCount(1);
 });
 
 test('chapter headings need no text and an emptied paragraph stays until it is removed', async ({page}) => {
@@ -404,8 +406,6 @@ test('the paper fits with phrases and expanded review on laptop displays',async(
   await openEditor(page);
   await page.locator('#documentActions [aria-controls=documentPhrases]').click();
   await page.locator('#documentActions').getByText('Exportprüfung').click();
-  const toggle=page.locator('#previewReview').getByText('Einblenden',{exact:true});
-  if(await toggle.isVisible()) await toggle.click();
   await expect(page.locator('#previewReview ul')).toBeVisible();
   await page.getByText('Zurück zum Dokument',{exact:true}).click();
   for(const width of [1280,1440,1920,2560]){
@@ -560,7 +560,7 @@ test('live report layout, entity details, context, inclusion, order and editing 
   const order = () => page.locator('[data-live-id]').evaluateAll(nodes => nodes.map(n => n.dataset.liveId));
   const original = await order();
   await offer.locator('h3').click();
-  await offer.getByText('Aktionen',{exact:true}).click();
+  await openTools(offer);
   await offer.getByTitle('Details öffnen').click();
   await expect(side.locator('#inspector')).toBeVisible();
   await side.getByText('Canvas-Ausschnitt',{exact:true}).first().click();
@@ -569,7 +569,7 @@ test('live report layout, entity details, context, inclusion, order and editing 
   await expect(side.locator('[data-graph-proposal]')).toBeVisible();
   await actions.getByText('KI-Redaktion').click();
   await expect(side.locator('[data-redaction-scope=all] textarea')).toBeVisible();
-  await actions.getByText('Exporteinstellungen').click();
+  await openSettings(page,'Exporteinstellungen');
   await side.locator('[data-layout-key=numberEntities]').check();
   await expect(offer.locator('.document-number')).toBeVisible();
   await side.getByLabel('Seitenleiste schließen').click();
@@ -581,7 +581,8 @@ test('live report layout, entity details, context, inclusion, order and editing 
   expect((await order()).indexOf('syn-offer')).toBe(original.indexOf('syn-offer')-1);
   await nav.getByText('Reihenfolge zurücksetzen').click();
   expect(await order()).toEqual(original);
-  await nav.locator('select').selectOption('all');
+  await nav.locator('[data-outline-filter=all]').click();
+  await entry.locator('[data-target]').click();
   await entry.getByTitle('Aus Bericht entfernen').click();
   await expect(offer).toHaveCount(0);
   await nav.locator('.live-nav-row').filter({hasText:'Verkaufsanzeige'}).first().getByTitle('In Bericht aufnehmen').click();
@@ -596,7 +597,7 @@ test('live order follows dragging and skips motion when requested',async ({page}
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.locator('#liveReportButton').click();
   await page.locator('#documentActions [aria-controls=documentOutline]').click();
-  const nav = page.locator('#documentOutline .live-nav-row');
+  const nav = page.locator('#documentOutline .report-order-row');
   const blocks = page.locator('#previewContent [data-live-id]');
   const source = await blocks.nth(1).getAttribute('data-live-id');
   await page.evaluate(() => {
@@ -635,7 +636,7 @@ test('live matrix covers draft conflicts, section actions, settings, outline and
   await side.getByText('Text übernehmen').click();
   await expect(field).toHaveText('Freigabe');
   const tools=page.locator('#documentActions');
-  await tools.getByText('Exporteinstellungen').click();
+  await openSettings(page,'Exporteinstellungen');
   for (const key of ['numberChapters','numberSubs','numberEntities','chapterPages'])
     await expect(side.locator('[data-layout-key='+key+']')).toBeVisible();
   for(const name of ['confidence-scores','evidence-appendix']) {

@@ -51,6 +51,7 @@ for (const mode of ['osint','documentationReport']) {
     await expect.poll(order).toEqual(['b','a','c']);
     await expect(nav.locator('.report-order-hint')).toContainText('Ausgangspunkt');
     await expect(nav.locator('[data-section-target="b"]')).toHaveText(/^1\./);
+    if (mode === 'osint') await nav.locator('.report-order-row').last().locator('[data-section-target]').click();
     await nav.locator('.report-order-row').last().locator('[data-order-move="up"]').press('Enter');
     expect(await order()).toEqual(['b','c','a']);
     expect(await exported()).toMatch(/Text zu b[\s\S]*Text zu c[\s\S]*Text zu a/);
@@ -63,11 +64,11 @@ for (const mode of ['osint','documentationReport']) {
     expect(await order()).toEqual(['b','c','a']);
     expect(await exported()).toMatch(/Text zu b[\s\S]*Text zu c[\s\S]*Text zu a/);
     if (mode === 'osint') {
-      await nav.locator('select').selectOption('all');
+      await nav.locator('[data-outline-filter=all]').click();
       await expect(nav.locator('.report-order-hint')).toContainText('Ausgangspunkt (Absatz 3)');
-      await nav.locator('select').selectOption('excluded');
+      await nav.locator('[data-outline-filter=excluded]').click();
       await expect(nav.locator('.report-order-hint')).toHaveCount(0);
-      await nav.locator('select').selectOption('included');
+      await nav.locator('[data-outline-filter=included]').click();
     }
     await page.setViewportSize({width:780,height:920});
     if(mode==='osint') { await expect(nav).toBeHidden(); await outline(page); } else await page.locator('.report-order-toggle').click();

@@ -54,7 +54,7 @@ test('vector PDF uses preview columns, fonts, figure alignment and full report c
   await openSyntheticOsint(page, null, { logo: true });
   await expect(page.locator('#caseWorkarea')).toBeVisible();
   await page.locator('#printButton').click();
-  await expect(page.locator('#previewOverlay')).toBeVisible();
+  await expect(page.locator('#previewContent [data-live-id]').first()).toBeVisible();
   const result = await page.evaluate(async () => {
     await document.fonts.ready;
     const paper=document.querySelector('#previewContent'), box=paper.getBoundingClientRect();
@@ -126,8 +126,8 @@ test('OSINT sample keeps the signature with evidence and reviews the accepted ed
   expect(result.errors).toEqual([]);
   expect(result.texts).toHaveLength(10);
   expect(result.texts.find(t => t.includes('TikTok')).match(/@/g)).toHaveLength(1);
-  await page.locator('#printButton').click();
-  await expect(page.locator('#previewOverlay')).toBeVisible();
+  // Switching to the report above already opened the document.
+  await expect(page.locator('#previewContent [data-live-id]').first()).toBeVisible();
   const pages = await page.evaluate(async () => {
     const blob = await window.ReportPdf.create(document.querySelector('#previewContent'),window.eval('REPORT_LAYOUT'));
     const pdfjs = await window.loadPdfJs(), loading = pdfjs.getDocument({data:new Uint8Array(await blob.arrayBuffer())});

@@ -63,6 +63,26 @@ for (const version of versions) {
     expect(summary.reportEnabled).toBe(version !== 'v179');
   });
 
+  test(`${version}: the report editor leaves texts, formats and order of an old case untouched`, async ({ page }) => {
+    await page.goto('/');
+    await page.waitForFunction(() => !document.body.inert);
+    await importFile(page, fileURLToPath(new URL(`${version}-single-case.json`, fixtures)));
+    await expect.poll(() => page.evaluate(() => caseStore.cases.length)).toBe(1);
+    const state = () => page.evaluate(() => ({ order: project.modules.map(m => m.id), texts: project.modules.map(m => [m.narrative, m.values.reportHeading || '', m.values.includeInReport]),
+      formats: JSON.stringify(project.report.formats || {}), intro: project.report.intro.text, conclusion: project.report.conclusion.text, confidence: project.report.includeConfidenceScores }));
+    await page.evaluate(async () => { await openCase(caseStore.cases[0].id); project.reportEnabled = true; });
+    const before = await state();
+    await page.evaluate(() => loadReportPreview());
+    await expect(page.locator('#previewContent')).toBeVisible();
+    await page.locator('#closePreviewButton').click();
+    expect(await page.evaluate(() => saveDraft())).toBe(true);
+    await page.reload();
+    await page.waitForFunction(() => !document.body.inert);
+    await page.evaluate(() => openCase(caseStore.cases[0].id));
+    expect(await state()).toEqual(before);
+    expect(before.confidence).toBe(true);
+  });
+
   test(`${version}: full JSON backup from the old app restores both cases`, async ({ page }) => {
     test.skip(!legacyRoot, 'OSINT_LEGACY_ROOT not set');
     await page.goto('/');

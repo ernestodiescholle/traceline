@@ -2,10 +2,9 @@
 
 ## 0.26.0 · Lokaler Teststand
 
-- „Bericht“ öffnet das bearbeitbare Dokument. Die bisherige Berichtsübersicht bleibt über die Schaltfläche daneben erreichbar.
-- Die Gliederung zeigt auf Wunsch auch ausgeschlossene Bausteine. Reihenfolge und Aufnahme in den Bericht lassen sich direkt ändern. Das Dokument zeigt die neue Reihenfolge mit einer kurzen Bewegung.
-- Über „⋯“ sind Entitätsdetails, Berichtstext und Canvas-Ausschnitt erreichbar. Die Seitenleiste lässt sich in der Breite anpassen.
-- „KI“ am Absatz und „KI-Redaktion“ für den gesamten Bericht ergänzen die Umformulierung markierter Sätze. Vorschläge bleiben bis zur Übernahme getrennt vom Bericht.
+- „Bericht“ öffnet direkt das Dokument mit Gliederung, Entitätsdetails, Formulierungsbausteinen und Exportprüfung.
+- „Änderungen“ bündelt Recherche- und KI-Vorschläge. Für die KI-Redaktion lassen sich einzelne Abschnitte auswählen.
+- Bei neuen OSINT-Vorgängen ist die Confidence-Anzeige zunächst ausgeschaltet.
 - Markierter Text in Auftrag, Einleitung, Rechercheabsätzen und Abschluss lässt sich fett, kursiv, unterstrichen, durchgestrichen oder farbig hervorgehoben ausgeben. Aufzählungen und nummerierte Listen bleiben auch in der PDF erhalten.
 - Die Formatierung gehört zur jeweiligen Textfassung. Bei einer vollständig ersetzten Fassung bitte Hervorhebungen neu prüfen.
 - Bei der Weitergabe bleiben Export und Abbrechen auch mit vielen Formulierungsbausteinen sichtbar. Bausteine lassen sich suchen und gesammelt auswählen; vorausgewählt ist keiner.

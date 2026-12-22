@@ -39,6 +39,18 @@ for (const mode of ['osint', 'documentationReport']) {
       await filters.getByRole('button', {name:'Alle'}).click();
       await expect(list.locator('li:visible')).toHaveCount(items.length);
     }
+    if (mode === 'osint') {
+      // The check has its own window. It never opens folded, whatever an older version remembered.
+      await expect(toggle).toHaveCount(0);
+      await page.evaluate(() => localStorage.setItem(window.eval('REPORT_REVIEW_COLLAPSED_KEY') + 'osint','true'));
+      await page.getByText('Zurück zum Dokument',{exact:true}).click();
+      await expect(panel).toBeHidden();
+      expect(await report.innerHTML()).toEqual(snapshot);
+      await open();
+      await expect(list).toBeVisible();
+      expect(await list.locator('li').allTextContents()).toEqual(items);
+      return;
+    }
     await toggle.click();
     await expect(toggle).toHaveText('Einblenden');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');

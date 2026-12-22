@@ -449,7 +449,7 @@ test('OSINT always shows its report and preserves older data and per-card inclus
 
   await page.locator('[data-work-view="report"]').click();
   await expect(page.locator('#previewContent')).toBeVisible();
-  await (await outline(page)).locator('select').selectOption('all');
+  await (await outline(page)).locator('[data-outline-filter=all]').click();
   await expect(page.locator('#documentOutline .live-nav-row button[title="In Bericht aufnehmen"],#documentOutline .live-nav-row button[title="Aus Bericht entfernen"]')).toHaveCount(3);
   expect(await reportData()).toBe(before);
   expect(await page.evaluate(() => window.eval('normalizeProject(JSON.parse(JSON.stringify(project))).reportEnabled'))).toBe(false);

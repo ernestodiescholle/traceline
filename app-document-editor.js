@@ -8,6 +8,7 @@ const DocumentEditor = (() => {
   const byId = id => document.getElementById(id);
   const paper = () => elements.previewContent;
   const active = () => session && session.owner === project && !elements.previewOverlay.hidden;
+  const editing = () => paper().contains(document.activeElement) && document.activeElement.matches('[contenteditable],input');
   function button(label, run) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -22,7 +23,7 @@ const DocumentEditor = (() => {
     if (typing) scheduleNoteSave();
     else scheduleSave();
     clearTimeout(session.timer);
-    session.timer = setTimeout(() => { if (active()) session.updateCheck ? session.updateCheck() : renderPreviewReview(); }, 350);
+    session.timer = setTimeout(() => { if (!active()) return; showChanges(); if (session.updateCheck) session.updateCheck(); else renderPreviewReview(); }, 350);
   }
 
   function offsets(field, range) {
@@ -194,13 +195,15 @@ const DocumentEditor = (() => {
         project.report[key].text = text;
         project.report[key].provider = 'manual';
       }, true, key);
-      const generate = button('KI', () => openSide(key));
+      const generate = button('Mit KI', () => openSide(key));
       generate.classList.add('live-section-action');
       generate.setAttribute('aria-label', label + ' erstellen');
       const heading = field.parentElement.querySelector('h2');
-      if (openReportChanges().some(item => item.id === key))
-        heading.before(button('Änderung prüfen',() => openSide('changes')));
       heading.before(generate);
+      const anchor = document.createElement('div');
+      anchor.className = 'live-mark-anchor';
+      anchor.dataset.markFor = key;
+      field.before(anchor);
       if (key === 'conclusion') {
         heading.dataset.emptyTitle = heading.textContent;
         if (!field.textContent.trim()) heading.textContent = '';
@@ -211,17 +214,69 @@ const DocumentEditor = (() => {
     }
   }
 
+  function selectRow(id) {
+    for (const [key,row] of session.rows) {
+      row.classList.toggle('now',key === id);
+      const nav = row.querySelector('[data-target]');
+      if (key === id) nav.setAttribute('aria-current','location');
+      else nav.removeAttribute('aria-current');
+    }
+    if (!byId('documentOutline').hidden) session.rows.get(id)?.scrollIntoView({block:'nearest'});
+  }
+
+  // Counter, margin marks, outline and side panel all read this one list.
+  function showChanges() {
+    const list = openReportChanges(), open = new Map();
+    for (const item of list) if (!open.has(item.id)) open.set(item.id,item);
+    function mark(host,item,line = host) {
+      let control = host.querySelector(':scope > .live-review');
+      line.classList.toggle('has-change',Boolean(item));
+      if (!item) return control?.remove();
+      if (!control) {
+        control = button('Prüfen',() => reviewChange(item.id));
+        control.classList.add('live-review');
+        host.append(control);
+      }
+      control.title = item.missing ? 'Vorschlag ansehen' : 'Änderung prüfen';
+      control.setAttribute('aria-label',control.title + ': ' + item.title);
+    }
+    const missing = item => 'Text fehlt' + (item.proposal ? ', Vorschlag liegt vor' : '');
+    for (const [id,block] of session.blocks) {
+      const item = open.get(id);
+      mark(block,item);
+      if (block.classList.contains('live-draft-shell')) block.querySelector('[data-format-key]').dataset.empty =
+        'Noch kein bestätigter Text.' + (item?.proposal ? ' Ein Vorschlag liegt vor.' : '') + ' Dieser Abschnitt wird nicht gedruckt.';
+    }
+    for (const anchor of paper().querySelectorAll('.live-mark-anchor')) mark(anchor,open.get(anchor.dataset.markFor),anchor.nextElementSibling);
+    for (const [id,row] of session.rows) {
+      const item = open.get(id), state = row.querySelector('small');
+      state.textContent = row.dataset.state || (!item ? '' : item.missing ? missing(item) : 'Änderung offen');
+      state.classList.toggle('is-open',Boolean(item));
+    }
+    session.showCount?.(list.length);
+    if (session.side?.kind === 'changes' && session.side.keys !== list.map(item => item.key).join()) openSide('changes');
+  }
+
+  function jumpTo(id) {
+    if (session.blocks.has(id)) return focusModule(id,true);
+    paper().querySelector({intro:'.report-intro',conclusion:'.report-conclusion p'}[id])?.scrollIntoView({block:'center'});
+  }
+
+  function reviewChange(id, key = openReportChanges().find(item => item.id === id)?.key) {
+    if (!active() || !key) return;
+    session.change = key;
+    openSide('changes');
+    if (!editing()) jumpTo(id);
+  }
+
   function focusModule(id, scroll = false) {
     if (!active()) return;
     const block = session.blocks.get(id);
     if (!block) return;
+    if (session.id !== id) session.typing = false;
     session.id = id;
     for (const [key, el] of session.blocks) el.classList.toggle('document-current', key === id);
-    for (const b of session.links.values()) {
-      b.classList.toggle('active', b.dataset.target === id);
-      if (b.dataset.target === id) b.setAttribute('aria-current','location');
-      else b.removeAttribute('aria-current');
-    }
+    selectRow(id);
     if (workView === 'report') selectReportContext(id);
     if (session.side?.id && session.side.id !== id) {
       const m = project.modules.find(item => item.id === id);
@@ -253,7 +308,9 @@ const DocumentEditor = (() => {
       if (reportInlineDrafts.has(m) && !details) openSide('draft',m);
       else if (details || !session.blocks.has(m.id)) openSide('details',m);
       else {
-        openSide('graph',m);
+        const change = openReportChanges().find(item => item.id === m.id);
+        if (change) session.change = change.key;
+        openSide(change ? 'changes' : 'graph',m);
         session.blocks.get(m.id).querySelector('[data-format-key]')?.focus({preventScroll:true});
       }
     }
@@ -279,7 +336,8 @@ const DocumentEditor = (() => {
       const node = old.get(row.id);
       if (!node || node._owner !== project || node._renderKey !== renderKey(row)) continue;
       fresh[i].replaceWith(node);
-      node.querySelectorAll('.document-block-tools,.live-block-actions,.live-review,.section-strip,.section-handle').forEach(el => el.remove());
+      node.querySelectorAll('.live-review,.section-strip,.section-handle').forEach(el => el.remove());
+      node.classList.remove('has-change');
     }
     paper().replaceChildren(...stage.childNodes);
     bindPaper(data);
@@ -364,18 +422,20 @@ const DocumentEditor = (() => {
   }
 
   // Only the caption is text. Images themselves are managed on their card.
-  function bindFigure(figure, image) {
+  function bindFigure(figure, image, shown, id) {
     const caption = figure.querySelector('figcaption');
     const prefix = caption.textContent.match(/^Abbildung \d+: /)?.[0] || '';
     const span = document.createElement('span');
-    span.textContent = image.caption || image.name;
+    span.textContent = shown.caption || shown.name;
     caption.replaceChildren(prefix, span);
     edit(span, 'Bildunterschrift', value => {
       image.caption = value;
+      const saved = project.report.graph?.sections[id]?.acceptedLabels?.find(row => row[0] === image.id);
+      if (saved) saved[1] = value;
       const appendix = paper().querySelector('.evidence-appendix');
       if (appendix) appendix.outerHTML = renderEvidenceAppendix(collectReportData().modules);
     });
-    span.onblur = () => { span.textContent = image.caption || image.name; };
+    span.onblur = () => { if (!span.textContent) span.textContent = shown.name; };
   }
 
   function closeSide() {
@@ -386,11 +446,12 @@ const DocumentEditor = (() => {
     byId('documentPhrases').hidden = byId('phraseDivider').hidden = true;
     byId('documentPhrases').setAttribute('aria-label','Formulierungsbausteine');
     byId('phraseDivider').setAttribute('aria-label','Breite der Formulierungsbausteine');
-    byId('documentActions').querySelector('[aria-controls=documentPhrases]')?.setAttribute('aria-expanded','false');
+    for (const control of byId('documentActions').querySelectorAll('[aria-controls=documentPhrases],[data-side]')) control.setAttribute('aria-expanded','false');
   }
 
   function openSide(kind, m) {
     if (!active()) return;
+    if (kind === 'changes') m = undefined;
     flushNoteSave();
     closeSide();
     if (m && session.id !== m.id) {
@@ -398,12 +459,14 @@ const DocumentEditor = (() => {
       else {
         session.id = m.id;
         for (const node of session.blocks.values()) node.classList.remove('document-current');
+        selectRow(m.id);
       }
     }
     const panel = byId('documentPhrases');
     const root = document.createElement('div');
     root.id = 'liveReportTools';
     session.side = {kind,id:m?.id};
+    byId('documentActions').querySelector('[data-side=' + kind + ']')?.setAttribute('aria-expanded','true');
     panel.append(root);
     panel.hidden = byId('phraseDivider').hidden = false;
     session.size();
@@ -432,19 +495,49 @@ const DocumentEditor = (() => {
     const body = document.createElement('div');
     root.append(body);
     if (kind === 'changes') {
-      const changes = openReportChanges();
-      if (!changes.length) body.textContent = 'Keine offenen Änderungen';
-      for (const item of changes) {
-        body.append(button(item.source + ' · ' + item.title,() => {
-          const module = project.modules.find(m => m.id === item.id);
-          focusModule(item.id,true);
-          if (item.source === 'Recherche') return openSide('graph',module);
-          const scope = reportRedactionSession.scope;
-          openSide(scope === 'all' ? 'all' : module ? 'ai' : item.id,scope === 'all' ? undefined : module);
-          const index = reportRedactionSession.proposals.findIndex(p => p.job.key === item.id);
-          const result = byId('liveReportTools').querySelectorAll('.report-redaction-proposal')[index];
-          if (result) { result.open = true; result.scrollIntoView({block:'nearest'}); }
+      const list = openReportChanges();
+      session.side.keys = list.map(item => item.key).join();
+      let index = list.findIndex(item => item.key === session.change);
+      // The decided change is gone: its successor takes the same place.
+      if (index < 0) index = Math.max(0,Math.min(session.changeIndex || 0,list.length-1));
+      const item = list[index];
+      session.changeIndex = index;
+      session.change = item?.key;
+      if (!item) body.innerHTML = '<p class="hint">Keine offenen Änderungen. Alle Texte im Bericht sind bestätigt.</p>';
+      else {
+        const steps = document.createElement('div');
+        steps.className = 'change-steps';
+        for (const [name,delta] of [['‹ Vorherige',-1],['Nächste ›',1]]) {
+          const target = list[index+delta];
+          const control = button(name,() => reviewChange(target.id,target.key));
+          control.disabled = !target;
+          steps.append(control);
+        }
+        const count = document.createElement('strong');
+        count.textContent = (index+1) + ' von ' + list.length;
+        steps.firstChild.after(count);
+        const title = document.createElement('h3');
+        title.textContent = item.title || 'Absatz';
+        title.tabIndex = -1;
+        title.dataset.changeTitle = '';
+        const tag = document.createElement('span');
+        tag.className = 'badge';
+        tag.textContent = item.source === 'KI' ? 'KI-Redaktion' : item.missing ? 'Text fehlt' : 'Recherche geändert';
+        const change = document.createElement('div');
+        change.className = 'live-change';
+        change.innerHTML = renderReportChange(item);
+        bindReportGraphPanels(change);
+        bindReportRedactionActions(change);
+        body.append(steps,title,tag,change);
+        const field = session.blocks.get(item.id)?.querySelector('[data-format-key]');
+        if (field && item.source === 'Recherche') body.append(button('Selbst schreiben',() => {
+          jumpTo(item.id);
+          const target = session.blocks.get(item.id).querySelector('[data-format-key]');
+          target.focus({preventScroll:true});
+          getSelection().selectAllChildren(target);
+          getSelection().collapseToEnd();
         }));
+        body.insertAdjacentHTML('beforeend','<p class="hint">Offene Änderungen stehen nicht im Dokument und nicht in der PDF.</p>');
       }
     } else if (kind === 'details' || kind === 'canvas') {
       // Reuse the original controls, including evidence, links, zoom and keyboard handling.
@@ -491,8 +584,6 @@ const DocumentEditor = (() => {
     } else if (kind === 'graph') {
       body.innerHTML = reportGraphPanel(m,{compact:true});
       bindReportGraphPanels(body);
-      const confirm = body.querySelector('[data-paragraph-reviewed]');
-      if (confirm) confirm.textContent = 'Bisherigen Text bestätigen';
     } else if (kind === 'layout') {
       body.innerHTML = renderReportOutputOptions();
       const options = body.querySelector('.report-output-options');
@@ -503,7 +594,6 @@ const DocumentEditor = (() => {
         save();
         refresh(null);
       };
-
     } else {
       if (kind === 'intro' || kind === 'conclusion') {
         body.innerHTML = renderReportDocumentSection(kind);
@@ -525,9 +615,23 @@ const DocumentEditor = (() => {
   // Keep the editable nodes (including their selection and undo state).
   function moveExistingSections(positions) {
     const rows = reportIncludedModules();
-    if (project.report.numberEntities || rows.length !== session.blocks.size ||
-        rows.some(m => !session.blocks.has(m.id) || isDocumentBlock(m) ||
-          m.images.some(i => i.includeInReport !== false) || m.attachments?.some(i => i.includeInReport !== false))) return false;
+    if (rows.length !== session.blocks.size ||
+        rows.some(m => !session.blocks.has(m.id) || isDocumentBlock(m))) return false;
+    const directory = paper().querySelector('.evidence-appendix');
+    // Keep the accepted file labels paired with their module, even with an open proposal.
+    const groups = new Map();
+    if (directory) {
+      const entries = [...directory.querySelectorAll('tbody tr')];
+      let offset = 0;
+      const lookup = new Map(rows.map(m => [m.id,m]));
+      for (const id of session.blocks.keys()) {
+        const m = lookup.get(id);
+        const count = [...m.images,...(m.attachments || [])].filter(file => file.includeInReport !== false).length;
+        groups.set(id,entries.slice(offset,offset+count));
+        offset += count;
+      }
+      if (offset !== entries.length) return false;
+    }
     const viewport = paper().parentElement;
     const edge = viewport.getBoundingClientRect().top;
     const anchor = [...session.blocks].find(([,el]) => el.getBoundingClientRect().bottom > edge);
@@ -539,7 +643,28 @@ const DocumentEditor = (() => {
     }
     session.blocks = ordered;
     session.revision++;
+    let heading = 0, figure = 0, file = 0;
     for (const [index,node] of [...ordered.values()].entries()) {
+      const number = node.querySelector('.document-number');
+      if (number) {
+        const prefix = ++heading + '. ';
+        if (number.textContent !== prefix) {
+          number.textContent = prefix;
+          session.names.get(rows[index].id).prefix = prefix;
+          node._renderKey = null;
+        }
+      }
+      for (const caption of node.querySelectorAll('figcaption')) {
+        const prefix = 'Abbildung ' + (++figure) + ': ';
+        if (caption.firstChild.nodeValue !== prefix) {
+          caption.firstChild.nodeValue = prefix;
+          node._renderKey = null;
+        }
+      }
+      for (const row of groups.get(rows[index].id) || []) {
+        row.cells[0].textContent = String(++file);
+        directory.querySelector('tbody').append(row);
+      }
       const controls = node.querySelectorAll('[data-step]');
       for (const b of controls) b.disabled = !rows[index+Number(b.dataset.step)];
     }
@@ -556,10 +681,15 @@ const DocumentEditor = (() => {
       if (source===target || (ids.includes(source) && ids.includes(target) &&
           ids.indexOf(target)-ids.indexOf(source)===(placement==='before'?1:-1))) return;
     }
+    const focused = byId('documentOutline').contains(document.activeElement) ? document.activeElement.dataset.orderMove || 'row' : null;
     const positions = new Map([...session.blocks].map(([id,node]) => [id,node.getBoundingClientRect().top]));
     if (!reorderModule(source,target,placement,reset)) return;
     if (!moveExistingSections(positions)) refresh(null);
     if (session.blocks.has(source)) focusModule(source);
+    if (focused) {
+      const row = session.rows.get(source);
+      (row?.querySelector('[data-order-move=' + focused + ']:enabled') || row?.querySelector('[data-target]'))?.focus({preventScroll:true});
+    }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     for (const [id,node] of session.blocks) {
       const delta = positions.get(id) - node.getBoundingClientRect().top;
@@ -571,23 +701,52 @@ const DocumentEditor = (() => {
   function buildOutline() {
     const outline = byId('documentOutline');
     const top = outline.scrollTop;
-    const filter = document.createElement('select');
+    const filter = document.createElement('div');
+    filter.className = 'editor-segments';
+    filter.setAttribute('role','group');
     filter.setAttribute('aria-label','Bausteine filtern');
-    const pending = new Set(openReportChanges().map(item => item.id));
     const counts = ReportWorkspace.counts(reportListModules());
-    for (const [key,label] of [['included','Im Bericht'],['all','Alle'],['excluded','Nicht im Bericht']])
-      filter.add(new Option(label+' ('+counts[key]+')',key));
-    filter.value = session.filter;
-    filter.onchange = () => { session.filter = filter.value; buildOutline(); };
-    const jump = (label,selector) => button(label,() => {
-      const field = paper().querySelector(selector);
-      if (!field) return;
-      field.scrollIntoView({block:'center'});
-      field.focus({preventScroll:true});
-    });
-    outline.replaceChildren(filter,jump('Einleitung','.report-intro'));
-    if (project.report.originalModuleOrder) outline.append(button('Reihenfolge zurücksetzen',() => reorderLive(null,null,'before',true)));
-    if (project.report.originalModuleOrder) outline.lastElementChild.classList.add('report-order-reset');
+    for (const [key,label,name] of [['included','Im Bericht'],['all','Alle'],['excluded','Nicht','Nicht im Bericht']]) {
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.textContent = label + ' (' + counts[key] + ')';
+      if (name) { control.title = name; control.setAttribute('aria-label',name + ' (' + counts[key] + ')'); }
+      control.dataset.outlineFilter = key;
+      control.setAttribute('aria-pressed',String(session.filter === key));
+      control.onclick = () => {
+        session.filter = key;
+        buildOutline();
+        outline.querySelector('[data-outline-filter=' + key + ']').focus({preventScroll:true});
+      };
+      filter.append(control);
+    }
+    session.rows = new Map();
+    function addRow(id,name,open,state = '') {
+      const row = document.createElement('div');
+      row.className = 'live-nav-row';
+      row.dataset.state = state;
+      const nav = button(name,open);
+      nav.dataset.target = nav.dataset.sectionTarget = id;
+      row.append(nav,document.createElement('small'));
+      session.rows.set(id,row);
+      outline.append(row);
+      return row;
+    }
+    // Introduction and conclusion keep their place and are not part of the order.
+    const fixed = (id,name,selector) => {
+      const row = addRow(id,name,() => {
+        jumpTo(id);
+        paper().querySelector(selector)?.focus({preventScroll:true});
+      });
+      row.classList.add('is-fixed');
+      delete row.firstChild.dataset.sectionTarget;
+    };
+    outline.replaceChildren(filter);
+    if (project.report.originalModuleOrder) {
+      const reset = button('Reihenfolge zurücksetzen',() => reorderLive(null,null,'before',true));
+      reset.classList.add('report-order-reset');
+      outline.append(reset);
+    }
     const orderHint = reportOrderHint(null,session.filter);
     if (orderHint) {
       const hint = document.createElement('p');
@@ -595,39 +754,50 @@ const DocumentEditor = (() => {
       hint.textContent = orderHint;
       outline.append(hint);
     }
+    fixed('intro','Einleitung','.report-intro');
     const visible = ReportWorkspace.filterModules(reportListModules(),session.filter);
+    const numbered = [...session.names.values()].some(entry => entry.prefix);
     for (const [index,m] of visible.entries()) {
-      const row = document.createElement('div');
-      row.className = 'live-nav-row report-order-row';
-      const included = m.values.includeInReport !== false;
-      const nav = session.links.get(m.id) || button(usedReportHeading(m) || moduleTitle(m) || 'Absatz',
-        () => isDocumentBlock(m) ? changeKind(m) : openSide('details',m));
-      nav.classList.toggle('active',session.id === m.id);
+      const included = m.values.includeInReport !== false, entry = session.names.get(m.id);
+      // Without numbers in the document the outline counts positions, as the order hint does.
+      const prefix = numbered ? entry?.prefix || '' : (index+1) + '. ';
+      const title = () => session.blocks.get(m.id)?.querySelector('.document-heading')?.textContent || usedReportHeading(m) || (isDocumentBlock(m) ? '' : moduleTitle(m)) || 'Freier Absatz';
+      const row = addRow(m.id,prefix + title(),
+        () => session.blocks.has(m.id) ? focusModule(m.id,true) : isDocumentBlock(m) ? changeKind(m) : openSide('details',m),
+        !included ? 'Nicht im Bericht' : !isModuleComplete(m) ? 'Unvollständig' : '');
+      row.classList.add('report-order-row');
+      row.classList.toggle('out',!included);
+      if (entry?.level) row.classList.add('level-' + entry.level);
+      const nav = row.firstChild;
+      nav._prefix = prefix;
       if (!session.blocks.has(m.id)) nav.title = included ? 'Angaben vervollständigen' : 'Nicht im Bericht';
+      const actions = document.createElement('div');
+      actions.className = 'live-nav-actions';
+      const shift = delta => {
+        const target = visible[index+delta];
+        if (target) reorderLive(m.id,target.id,delta < 0 ? 'before':'after');
+      };
+      for (const delta of [-1,1]) {
+        const move = button(delta < 0 ? '↑':'↓',() => shift(delta));
+        move.disabled = !visible[index+delta];
+        move.dataset.orderMove = delta < 0 ? 'up':'down';
+        move.title = delta < 0 ? 'Nach oben (⌥↑)':'Nach unten (⌥↓)';
+        move.setAttribute('aria-label',delta < 0 ? 'Nach oben':'Nach unten');
+        actions.append(move);
+      }
       const toggle = button(included ? 'Aus Bericht entfernen' : 'In Bericht aufnehmen',() => {
         setReportIncluded(m,!included);
         if (session.side?.id === m.id) closeSide();
         refresh(null);
       });
-      toggle.title = included ? 'Aus Bericht entfernen' : 'In Bericht aufnehmen';
-      toggle.setAttribute('aria-label',toggle.title);
-      nav.dataset.target = nav.dataset.sectionTarget = m.id;
-      if (!nav.dataset.baseTitle) nav.dataset.baseTitle = nav.textContent;
-      nav.textContent = (index+1)+'. '+nav.dataset.baseTitle;
-      row.append(nav);
-      const state = document.createElement('small');
-      state.textContent = !included ? 'Nicht im Bericht' : !isModuleComplete(m) ? 'Unvollständig' :
-        pending.has(m.id) ? 'Änderung offen' : '';
-      row.append(state);
-      for (const delta of [-1,1]) {
-        const target = visible[index+delta];
-        const move = button(delta < 0 ? '↑':'↓', () => reorderLive(m.id,target.id,delta < 0 ? 'before':'after'));
-        move.disabled = !target;
-        move.dataset.orderMove = delta < 0 ? 'up':'down';
-        move.setAttribute('aria-label',delta < 0 ? 'Nach oben':'Nach unten');
-        row.append(move);
-      }
-      row.append(toggle);
+      toggle.title = toggle.textContent;
+      actions.append(toggle);
+      row.append(actions);
+      row.onkeydown = event => {
+        if (!event.altKey || !['ArrowUp','ArrowDown'].includes(event.key)) return;
+        event.preventDefault();
+        shift(event.key === 'ArrowUp' ? -1 : 1);
+      };
       row.draggable = true;
       row.ondragstart = e => { session.drag = m.id; e.dataTransfer.setData('application/x-traceline-order','move'); };
       row.ondragover = e => {
@@ -645,10 +815,11 @@ const DocumentEditor = (() => {
         if (id) reorderLive(id,m.id,row.dataset.drop || 'before');
         delete row.dataset.drop;
       };
-      outline.append(row);
     }
-    outline.append(jump('Abschluss','.report-conclusion p'));
+    fixed('conclusion','Abschluss','.report-conclusion p');
+    selectRow(session.id);
     outline.scrollTop = top;
+    showChanges();
   }
 
   function renderKey(row) {
@@ -657,10 +828,72 @@ const DocumentEditor = (() => {
         m.images.map(i => [i.id,i.name,i.caption]),m.type !== 'freeText' && confidenceAssessment(m).level])]);
   }
 
+  // Floating tools of one section. They sit outside the text flow and never reach the PDF.
+  function sectionTools(m, paragraph, paragraphs, i) {
+    const strip = document.createElement('div'), menu = document.createElement('div');
+    strip.className = 'section-strip';
+    menu.className = 'section-menu';
+    strip.setAttribute('role','toolbar');
+    strip.setAttribute('aria-label','Aktionen für diesen Abschnitt');
+    const tool = (label,name,run) => {
+      const control = button(label,run);
+      control.title = name;
+      control.setAttribute('aria-label',name);
+      return control;
+    };
+    const group = (name,...items) => {
+      const label = document.createElement('small');
+      label.textContent = name;
+      menu.append(label,...items);
+    };
+    const chapter = ['chapter','sub'].includes(paragraph.kind);
+    if (!isDocumentBlock(m)) strip.append(tool('Details','Details öffnen',() => openSide('details',m)));
+    if (!chapter) strip.append(tool('Mit KI','Mit KI bearbeiten',() => openSide('ai',m)));
+    strip.append(tool('Einfügen','Danach einfügen',() => insert(m.id)));
+    const more = tool('Mehr ▾','Weitere Aktionen',() => {
+      menu.hidden = !menu.hidden;
+      more.setAttribute('aria-expanded',String(!menu.hidden));
+      menu.classList.toggle('upwards',!menu.hidden && menu.getBoundingClientRect().bottom > innerHeight - 8);
+    });
+    more.setAttribute('aria-expanded','false');
+    const moves = [];
+    for (const [delta,label] of [[-1,'Nach oben'],[1,'Nach unten']]) {
+      const following = delta > 0 && chapter ? paragraphs.slice(i + 1) : [];
+      if (delta > 0 && paragraph.kind === 'chapter' && !following.some(p => p.kind === 'chapter')) continue;
+      if (delta > 0 && paragraph.kind === 'sub' && !following.some(p => ['chapter','sub'].includes(p.kind))) continue;
+      const move = button(label,() => {
+        const order = [...session.blocks.keys()];
+        const target = order[order.indexOf(m.id)+delta];
+        if (target) reorderLive(m.id,target,delta < 0 ? 'before' : 'after');
+      });
+      move.dataset.step = delta;
+      move.disabled = !paragraphs[i+delta];
+      moves.push(move);
+    }
+    if (isDocumentBlock(m)) group('Bericht',button('Abschnitt ändern',() => changeKind(m)),...moves,button('Absatz entfernen',() => remove(m)));
+    else {
+      group('Recherche',button('Canvas-Ausschnitt',() => openSide('canvas',m)),
+        button('Im Canvas zeigen',() => { closePreview({restoreFocus:false}); showReportCardOnCanvas(m.id); }));
+      group('Bericht',button('Berichtstext prüfen',() => openSide('graph',m)),button('Entwurf bearbeiten',() => openSide('draft',m)),...moves,
+        button('Aus Bericht entfernen',() => { setReportIncluded(m,false); closeSide(); refresh(null); }));
+    }
+    const handle = button('Aktionen',() => {
+      strip.hidden = !strip.hidden;
+      menu.hidden = true;
+      strip.classList.add('expanded');
+    });
+    handle.classList.add('section-handle');
+    strip.append(more,menu);
+    // A click must not take the caret or the selection out of the text.
+    for (const control of [strip,handle]) control.onmousedown = event => event.preventDefault();
+    handle.hidden = strip.hidden = menu.hidden = true;
+    return [strip,handle];
+  }
+
   function bindPaper(data) {
     bindHeader();
     session.blocks.clear();
-    session.links = new Map();
+    session.names = new Map();
     const articles = [...paper().querySelectorAll('article.module-report')];
     const rows = new Map(data.reportParagraphs.map((row,i) => [row.id,{row,article:articles[i]}]));
     const section = paper().querySelectorAll(':scope > .report-section')[3];
@@ -676,19 +909,19 @@ const DocumentEditor = (() => {
       return row;
     });
     let depth = 0;
-    const pending = new Set(openReportChanges().map(item => item.id));
     const lookup = new Map(project.modules.map(m => [m.id, m]));
     paper().querySelectorAll('article.module-report').forEach((block, i) => {
       const paragraph = paragraphs[i], m = lookup.get(paragraph.id);
       if (!m) return;
       session.blocks.set(m.id, block);
       const prefix = paragraph.prefix || '';
-      const nav = button(prefix + (paragraph.title || 'Freier Absatz'), () => focusModule(m.id, true));
-      nav.dataset.target = m.id;
       if (paragraph.kind === 'chapter') depth = 1;
       if (paragraph.kind === 'sub') depth = 2;
-      if (paragraph.kind !== 'chapter' && depth) nav.classList.add(paragraph.kind === 'entity' && depth === 2 ? 'document-nested' : 'document-sub');
-      session.links.set(m.id,nav);
+      session.names.set(m.id,{prefix,level:paragraph.kind === 'chapter' || !depth ? 0 : paragraph.kind === 'entity' && depth === 2 ? 2 : 1});
+      const nameRow = title => {
+        const nav = session.rows.get(m.id)?.querySelector('[data-target]');
+        if (nav) nav.textContent = nav._prefix + title;
+      };
       block._owner = project;
       block._renderKey = renderKey(paragraph);
       block.dataset.liveId = m.id;
@@ -697,11 +930,11 @@ const DocumentEditor = (() => {
       const heading = block.querySelector('.document-heading');
       if (heading) edit(heading, 'Überschrift', value => {
         m.values.reportHeading = value;
-        nav.textContent = prefix + (value || 'Absatz');
+        nameRow(value || 'Absatz');
       });
       if (heading) heading.onblur = () => {
         heading.textContent = usedReportHeading(m);
-        nav.textContent = prefix + (heading.textContent || 'Freier Absatz');
+        nameRow(heading.textContent || 'Freier Absatz');
       };
       const lines = [...block.querySelectorAll(':scope > p:not(.source-line)')];
       const text = lines.shift() || document.createElement('p');
@@ -711,93 +944,8 @@ const DocumentEditor = (() => {
       text.textContent = paragraph.text;
       edit(text, 'Absatz bearbeiten', value => setReportModuleText(m, value, 'manual'), true, 'module:' + m.id);
       const images = m.images.filter(image => image.includeInReport !== false);
-      block.querySelectorAll('figure').forEach((figure, j) => bindFigure(figure, images[j]));
-      const tools = document.createElement('div');
-      tools.className = 'document-block-tools';
-      tools.append(button('＋', () => insert(m.id)));
-      tools.firstChild.title = 'Danach einfügen';
-      tools.firstChild.setAttribute('aria-label', 'Danach einfügen');
-      for (const [delta, label] of [[-1,'↑'], [1,'↓']]) {
-        const following = delta > 0 && ['chapter','sub'].includes(paragraph.kind) ? paragraphs.slice(i + 1) : [];
-        if (delta > 0 && paragraph.kind === 'chapter' && !following.some(p => p.kind === 'chapter')) continue;
-        if (delta > 0 && paragraph.kind === 'sub' && !following.some(p => ['chapter','sub'].includes(p.kind))) continue;
-        const move = button(label, () => {
-          const order = [...session.blocks.keys()];
-          const target = order[order.indexOf(m.id)+delta];
-          if (target) reorderLive(m.id, target, delta < 0 ? 'before' : 'after');
-        });
-        move.dataset.step = delta;
-        move.disabled = !paragraphs[i+delta];
-        move.setAttribute('aria-label',delta < 0 ? 'Nach oben' : 'Nach unten');
-        tools.append(move);
-      }
-      if (isDocumentBlock(m)) {
-        const change = button('¶', () => changeKind(m));
-        change.title = 'Abschnitt ändern';
-        change.setAttribute('aria-label', change.title);
-        tools.append(change);
-        tools.append(button('✕', () => remove(m)));
-        tools.lastChild.title = 'Absatz entfernen';
-        tools.lastChild.setAttribute('aria-label', 'Absatz entfernen');
-      }
-      const actions = document.createElement('div');
-      actions.className = 'live-block-actions';
-      const ai = button('KI',() => openSide('ai',m));
-      ai.title = 'Mit KI bearbeiten';
-      ai.setAttribute('aria-label',ai.title);
-      actions.append(ai);
-      if (!isDocumentBlock(m)) {
-        const details = button('⋯',() => openSide('details',m));
-        details.title = 'Details öffnen';
-        details.setAttribute('aria-label',details.title);
-        actions.append(details);
-      }
-      if (pending.has(m.id)) {
-          const check = button(paragraph.text.trim() ? 'Änderung prüfen' : 'Vorschlag ansehen',() => openSide('changes'));
-          check.classList.add('live-review');
-          text.before(check);
-      }
-      {
-        const check = block.querySelector('.live-review');
-        if (check) check.title = check.textContent;
-        const menu = document.createElement('div');
-        menu.className = 'section-menu';
-        menu.hidden = true;
-        const strip = document.createElement('div');
-        strip.className = 'section-strip';
-        const handle = button('Aktionen',() => {
-          strip.hidden = !strip.hidden;
-          menu.hidden = true;
-          strip.classList.add('expanded');
-        });
-        handle.classList.add('section-handle');
-        if (!isDocumentBlock(m)) {
-          const details = actions.lastElementChild;
-          details.textContent = 'Details';
-          strip.append(details);
-          menu.append(button('Entwurf bearbeiten',() => openSide('draft',m)),
-            button('Im Canvas zeigen',() => { closePreview({restoreFocus:false}); showReportCardOnCanvas(m.id); }),
-            button('Canvas-Ausschnitt',() => openSide('canvas',m)),
-            button('Berichtstext prüfen',() => openSide('graph',m)),
-            button('Aus Bericht entfernen',() => { setReportIncluded(m,false); closeSide(); refresh(null); }));
-        }
-        ai.textContent = 'Mit KI';
-        const add = tools.firstChild;
-        add.textContent = 'Einfügen';
-        strip.append(ai,add,button('Mehr ▾',() => { menu.hidden = !menu.hidden; }));
-        for (const control of [...tools.children]) {
-          control.textContent = control.getAttribute('aria-label');
-          menu.append(control);
-        }
-        strip.append(menu);
-        for (const control of [strip,handle]) control.onmousedown = event => event.preventDefault();
-        block.append(strip,handle);
-        handle.hidden = strip.hidden = true;
-        block.onpointermove = event => {
-          if (!session.side && !paper().contains(document.activeElement) && !event.buttons &&
-              (event.movementX || event.movementY) && session.id !== m.id) focusModule(m.id);
-        };
-      }
+      block.querySelectorAll('figure').forEach((figure, j) => bindFigure(figure, images[j], paragraph.modules[0].images[j], m.id));
+      block.append(...sectionTools(m,paragraph,paragraphs,i));
     });
     buildOutline();
     session.place?.();
@@ -1183,7 +1331,7 @@ const DocumentEditor = (() => {
       input.value = text;
       input.closest('dialog').addEventListener('close', () => { if (current === session) reload(); }, { once:true });
     }
-    panel.querySelector('header').append(button('×', () => byId('documentActions').querySelector('[aria-controls=documentPhrases]').click()));
+    panel.querySelector('header').append(button('×', () => session.togglePhrases.click()));
     const manage = button('Verwalten',() => {
       manage.addEventListener('focus',reload,{once:true,signal:controller.signal});
       openPhraseLibrary({returnFocus:manage});
@@ -1296,10 +1444,10 @@ const DocumentEditor = (() => {
     close();
     if (isDocumentationCase()) return;
     if (workView !== 'report') setWorkView('report',false);
-    session = { owner: project, blocks: new Map(), logo, direct, filter:'included' };
-    byId('closePreviewButton').textContent = direct ? 'Zum Canvas' : 'Zurück zur Bearbeitung';
+    session = { owner: project, blocks: new Map(), names: new Map(), rows: new Map(), logo, direct, filter:'included' };
     const tools = byId('documentActions');
     tools.hidden = false;
+    byId('closePreviewButton').textContent = direct ? '‹ Zum Canvas' : 'Zurück zur Bearbeitung';
     byId('previewTitle').textContent = 'Dokument bearbeiten';
     byId('documentHint').textContent = 'Zum Schreiben direkt in den Text klicken';
     function panelButton(label, id, toggle) {
@@ -1312,9 +1460,62 @@ const DocumentEditor = (() => {
       control.setAttribute('aria-expanded', 'false');
       return control;
     }
-    tools.replaceChildren(panelButton('Gliederung', 'documentOutline', nav => { nav.hidden = !nav.hidden; session.size(undefined,false,!nav.hidden); }));
+    function sideButton(label, kind) {
+      const control = button(label,() => session.side?.kind === kind ? closeSide() : openSide(kind));
+      control.dataset.side = kind;
+      control.setAttribute('aria-expanded','false');
+      return control;
+    }
+    const gap = name => { const el = document.createElement('span'); el.className = name; return el; };
+    const listeners = new AbortController(), signal = listeners.signal;
+    session.stopPlacement = () => listeners.abort();
+    const outlineButton = panelButton('Gliederung', 'documentOutline', nav => { nav.hidden = !nav.hidden; session.size(undefined,false,!nav.hidden); });
+    tools.replaceChildren(outlineButton);
     mountWritingTools();
+    session.togglePhrases = panelButton('Bausteine', 'documentPhrases', session.toggle);
+    session.togglePhrases.title = 'Formulierungsbausteine';
+    session.togglePhrases.setAttribute('aria-label','Formulierungsbausteine');
+    tools.append(button('＋ Einfügen', () => insert(session.id)),session.togglePhrases,sideButton('KI-Redaktion','all'),gap('editor-line'));
+    for (const [redo,title] of [[false,'Rückgängig'],[true,'Wiederholen']]) {
+      const control = button(redo ? '↷':'↶',() => travel(redo));
+      control.title = title;
+      control.setAttribute('aria-label',title);
+      control.classList.add('editor-history');
+      tools.append(control);
+    }
+    tools.append(gap('editor-gap'));
+
+    // Rarely used settings share one menu.
+    const settings = document.createElement('div'), entries = document.createElement('div');
+    settings.className = 'editor-menu';
+    entries.className = 'editor-menu-list';
+    entries.hidden = true;
+    const settingsButton = button('Einstellungen ▾',() => showSettings(entries.hidden));
+    settingsButton.setAttribute('aria-expanded','false');
+    function showSettings(open) {
+      entries.hidden = !open;
+      settingsButton.setAttribute('aria-expanded',String(open));
+    }
+    session.closeMenu = () => {
+      if (entries.hidden) return false;
+      showSettings(false);
+      return true;
+    };
+    entries.append(button('Kopfzeile & Logo', () => {
+      const current = session;
+      openReportHeaderEditor(async () => {
+        const newLogo = await availableReportLogo(current.owner.case);
+        if (!active() || current !== session) return;
+        session.logo = newLogo;
+        refresh(null);
+        paper().parentElement.scrollTop = 0;
+      });
+    }),button('Exporteinstellungen',() => openSide('layout')),byId('previewCasesButton'));
+    entries.addEventListener('click',() => showSettings(false),{signal});
+    settings.append(settingsButton,entries);
+
     if (direct) {
+      // The bar floats beside the heading. Without room there, only a small button stays in the page margin.
       let last;
       session.place = () => {
         if (last) for (const el of last.querySelectorAll('.section-strip,.section-handle,.section-menu')) el.hidden = true;
@@ -1326,91 +1527,110 @@ const DocumentEditor = (() => {
         const rect = block.getBoundingClientRect();
         const top = paper().parentElement.getBoundingClientRect().top + 8;
         if (rect.bottom < top || rect.top > innerHeight) return;
-        const heading = block.querySelector('.document-heading');
-        const edge = heading?.getBoundingClientRect();
+        const edge = block.querySelector('.document-heading')?.getBoundingClientRect();
         strip.hidden = false;
         strip.classList.remove('expanded');
-        const compact = !edge || edge.right + strip.offsetWidth + 18 > rect.right || edge.top < top || block.contains(document.activeElement);
-        handle.style.top = strip.style.top = Math.min(Math.max(0,rect.height-25),Math.max(0,top-rect.top))+'px';
+        strip.lastChild.previousSibling.setAttribute('aria-expanded','false');
+        const compact = session.typing || !edge || edge.right + strip.offsetWidth + 18 > rect.right || edge.top < top;
+        const beside = edge ? edge.top - rect.top + edge.height/2 - strip.offsetHeight/2 : 0;
+        handle.style.top = strip.style.top = (compact ? Math.min(Math.max(0,rect.height-25),Math.max(0,top-rect.top)) : beside)+'px';
         strip.hidden = compact;
         handle.hidden = !compact;
       };
       const place = session.place;
-      const listeners = new AbortController();
       for (const [node,event] of [[window,'resize'],[paper().parentElement,'scroll'],[document,'selectionchange']])
-        node.addEventListener(event,place,{signal:listeners.signal});
-      session.stopPlacement = () => listeners.abort();
+        node.addEventListener(event,place,{signal});
+      const typing = value => () => { if (session.typing !== value) { session.typing = value; place(); } };
+      paper().addEventListener('input',typing(true),{signal});
+      paper().addEventListener('focusout',typing(false),{signal});
+      paper().addEventListener('pointerdown',event => { if (!event.target.closest('.section-strip,.section-handle')) typing(false)(); },{signal});
+      document.addEventListener('pointerdown',event => {
+        if (!event.target.closest?.('.editor-menu')) session.closeMenu();
+        if (!event.target.closest?.('.section-strip,.section-handle') && last?.querySelector('.section-strip.expanded,.section-menu:not([hidden])')) place();
+      },{signal});
+
       const dialog = document.createElement('dialog');
       dialog.className = 'live-check';
       const review = elements.previewReview;
       const back = button('Zurück zum Dokument', () => dialog.close());
+      let filter, position = 0, returning = false;
       const show = button('Exportprüfung', () => {
         renderPreviewReview(false);
+        // In its own window the list is always open; a jump back keeps filter and position.
+        review.querySelector('[data-review-toggle]')?.remove();
+        review.querySelector('ul').hidden = false;
         const hint = reportOrderHint(null,'included');
         if (hint) {
           const message = document.createElement('p');
           message.textContent = hint;
           review.append(message);
         }
+        [...review.querySelectorAll('.review-filters button')].find(b => b.textContent === filter)?.click();
+        returning = false;
         dialog.showModal();
+        review.scrollTop = position;
+        session.updateCheck();
       });
-      const changes = button('Änderungen',() => openSide('changes'));
-      tools.append(changes);
-      const update = () => {
-        changes.textContent = 'Änderungen · ' + openReportChanges().length;
+      dialog.addEventListener('close',() => { position = review.scrollTop; },{signal});
+      const badge = (control,label,count,name,bad = false) => {
+        control.textContent = label;
+        if (!count) return;
+        const mark = document.createElement('span');
+        mark.className = 'editor-count' + (bad ? ' is-error' : '');
+        mark.textContent = name;
+        control.append(' ',mark);
+      };
+      const changes = sideButton('Änderungen','changes');
+      session.showCount = count => badge(changes,'Änderungen',count,String(count));
+      session.updateCheck = () => {
         const checks = buildReportReview();
-        const errors = checks.filter(c => c.level === 'error').length;
-        show.textContent = 'Exportprüfung · ' + (errors ? errors+' Fehler' : checks.filter(c => c.level !== 'ok').length+' Hinweise');
+        const errors = checks.filter(c => c.level === 'error').length, hints = checks.filter(c => c.level !== 'ok').length;
+        const label = returning ? '‹ Zurück zur Exportprüfung' : 'Exportprüfung';
+        badge(show,errors || hints ? label : label + ' ✓',errors || hints,errors ? errors + ' Fehler' : hints + (hints === 1 ? ' Hinweis' : ' Hinweise'),errors > 0);
       };
       const marker = document.createComment('Prüfung');
       review.before(marker);
       review.hidden = false;
       dialog.append(review,back);
       dialog.addEventListener('click',event => {
+        if (event.target.closest('.review-filters button')) filter = event.target.textContent;
         if (event.target.closest('[data-open-report-details],[data-open-report-paragraph]')) {
+          position = review.scrollTop;
+          returning = true;
           dialog.close();
-          show.textContent = 'Zurück zur Exportprüfung';
+          session.updateCheck();
         }
       },true);
       elements.previewOverlay.append(dialog);
-      session.updateCheck = update;
       session.cleanupCheck = () => { dialog.close(); marker.replaceWith(review); dialog.remove(); };
-      tools.append(show);
-      update();
+      tools.append(changes,show);
+      session.updateCheck();
     }
-    tools.append(panelButton('Formulierungsbausteine', 'documentPhrases', session.toggle));
-    tools.append(button('＋ Einfügen', () => insert(session.id)), button('Kopfzeile & Logo', () => {
-      const current = session;
-      openReportHeaderEditor(async () => {
-        const newLogo = await availableReportLogo(current.owner.case);
-        if (!active() || current !== session) return;
-        session.logo = newLogo;
-        refresh(null);
-        paper().parentElement.scrollTop = 0;
-      });
-    }));
-    tools.append(button('KI-Redaktion',() => openSide('all')),button('Exporteinstellungen',() => openSide('layout')));
+    tools.append(settings);
+    byId('previewCasesButton').hidden = false;
     bindPaper(data);
     const current = session;
     current.revision = 0;
     current.changed = () => {
       const revision = current.revision;
       queueMicrotask(() => {
-      if (!active() || current !== session || revision !== current.revision) return;
-      if (paper().contains(document.activeElement)) {
-        document.activeElement.addEventListener('blur',current.changed,{once:true});
-        return;
-      }
-      if (!current.side) return refresh(null);
-      const {kind,id} = current.side;
-      const m = id && project.modules.find(item => item.id === id);
-      if (id && !m) closeSide();
-      if (!paper().contains(document.activeElement)) refresh(null);
-      if (current.side && ['intro','conclusion','ai','all','graph','changes'].includes(kind)) {
-        const top = byId('documentPhrases').scrollTop;
+        if (!active() || current !== session || revision !== current.revision) return;
+        const typing = editing(), before = current.change;
+        // Never rebuild a paragraph under the caret; its section follows on leaving the field.
+        if (typing) {
+          document.activeElement.addEventListener('blur',current.changed,{once:true});
+          showChanges();
+        } else refresh(null);
+        if (!current.side) return;
+        const {kind,id} = current.side, panel = byId('documentPhrases');
+        const m = id && project.modules.find(item => item.id === id);
+        if (id && !m) return closeSide();
+        if (!['intro','conclusion','ai','all','graph','changes'].includes(kind)) return;
+        const inside = panel.contains(document.activeElement), top = panel.scrollTop;
         openSide(kind,m);
-        byId('documentPhrases').scrollTop = top;
-      }
+        if (kind !== 'changes' || current.change === before) panel.scrollTop = top;
+        else if (current.change && !typing) jumpTo(openReportChanges().find(item => item.key === current.change).id);
+        if (inside) panel.querySelector('[data-change-title]')?.focus({preventScroll:true});
       });
     };
     async function travel(redo) {
@@ -1426,12 +1646,6 @@ const DocumentEditor = (() => {
         refresh(null);
       } finally { paper().inert = false; }
     }
-    for (const [redo,title] of [[false,'Rückgängig'],[true,'Wiederholen']]) {
-      const control = button(redo ? '↷':'↶',() => travel(redo));
-      control.title = title;
-      control.setAttribute('aria-label',title);
-      tools.prepend(control);
-    }
     paper().parentElement.scrollTop = 0;
     if (focusId) focusModule(focusId, true);
   }
@@ -1444,6 +1658,8 @@ const DocumentEditor = (() => {
     session.revision++;
     closeSide();
     byId('closePreviewButton').textContent = 'Zurück zur Bearbeitung';
+    byId('previewCasesButton').hidden = true;
+    byId('systemPrintButton').before(byId('previewCasesButton'));
     clearTimeout(timer);
     session.dispose();
     byId('documentOutline').hidden = byId('documentActions').hidden = true;
@@ -1456,8 +1672,26 @@ const DocumentEditor = (() => {
     setWorkView('canvas');
     renderModules();
     renderInspector();
-
   }
 
-  return { open, close, changed: change => session?.changed?.(change), direct: () => session?.direct && !elements.previewOverlay.hidden, openReview, selectedId: () => active() ? session.id : null };
+  // Escape goes one step back: open menu, then side panel. It never closes the document.
+  function escape() {
+    if (!active() || session.closeMenu()) return;
+    if (paper().querySelector('.section-strip.expanded:not([hidden]),.section-menu:not([hidden])')) return session.place();
+    if (session.side) closeSide();
+    else if (!byId('documentPhrases').hidden) session.togglePhrases.click();
+  }
+
+  function focusPanel(selector) {
+    queueMicrotask(() => byId('liveReportTools')?.querySelector(selector)?.focus({preventScroll:true}));
+  }
+
+  // New AI proposals continue in the shared list of open changes.
+  function reviewProposals() {
+    if (!active() || session.side?.kind !== 'all') return;
+    const first = openReportChanges().find(item => item.source === 'KI');
+    if (first) reviewChange(first.id,first.key);
+  }
+
+  return { open, close, escape, focusPanel, reviewChange, reviewProposals, changed: change => session?.changed?.(change), direct: () => session?.direct && !elements.previewOverlay.hidden, openReview, selectedId: () => active() ? session.id : null };
 })();

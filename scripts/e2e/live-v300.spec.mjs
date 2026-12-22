@@ -1,14 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {test,expect} from './workspace-test-fixture.mjs';
-import {outline,moveSection} from './live-report-helpers.mjs';
+import {outline,moveSection,outlineEntry} from './live-report-helpers.mjs';
 import {openSyntheticOsint} from './synthetic-osint-fixture.mjs';
 import {readFile} from 'node:fs/promises';
 
 async function open(page,count=12) {
   await openSyntheticOsint(page, data=>{
+    const sample=data.modules.find(m=>m.images.length).images[0];
     data.modules=Array.from({length:count},(_,i)=>({id:'m'+i,type:'tiktok',
       values:{username:'synthetic_'+i,includeInReport:true,attributionStatus:'unresolved'},
       narrative:'Profil synthetic_'+i+' wurde gefunden.',autoText:false,images:[],attachments:[]}));
+    if(count===232) {
+      data.report.numberEntities=true;
+      data.report.includeEvidenceAppendix=true;
+      for(const i of [1,2]) data.modules[i].images=[{...sample,id:'img'+i,caption:'Beleg '+i,includeInReport:true}];
+    }
+    if(count===3) {
+      data.modules[0].images=[{...sample,caption:'Profil synthetic_0',includeInReport:true}];
+      data.report.includeEvidenceAppendix=true;
+    }
     data.canvas.connections=[];
     data.canvas.positions={};
   });
@@ -33,7 +43,7 @@ test('input, escape, stable selection and history across four independent action
   states.push(await state());
   await moveSection(page,'m1','up');
   states.push(await state());
-  await page.locator('.live-nav-row').filter({has:page.locator('[data-target=m2]')}).getByTitle('Aus Bericht entfernen').click();
+  await (await outlineEntry(page,'m2')).getByTitle('Aus Bericht entfernen').click();
   states.push(await state());
   await page.evaluate(()=>{
     const job=createReportRedactionJobs('m0','text')[0];
@@ -70,6 +80,9 @@ test('viewport anchor, section controls and timing with 232 cards',async({page},
   await page.waitForTimeout(330);
   expect(Math.abs(await top()-before)).toBeLessThanOrEqual(2);
   expect(elapsed).toBeLessThanOrEqual(100);
+  await expect(page.locator('[data-live-id=m1] .document-number')).toHaveText('3.');
+  await expect(page.locator('[data-live-id=m1] figcaption')).toHaveText('Abbildung 2: Beleg 1');
+  await expect(page.locator('#previewContent .evidence-appendix tbody tr').first()).toContainText('Beleg 2');
 });
 
 test('old and new confidence preferences and pending research in PDF',async({page})=>{
@@ -79,6 +92,7 @@ test('old and new confidence preferences and pending research in PDF',async({pag
     const m=project.modules[0];
     syncReportGraph();
     m.values.username='newqa999';
+    m.images[0].caption='Profil newqa999';
     renderModules();
   });
   const extract=async()=>{
@@ -96,12 +110,11 @@ test('old and new confidence preferences and pending research in PDF',async({pag
   };
   await expect(page.locator('[data-live-id=m0] .live-review')).toHaveCount(1);
   const before=await extract();
-  expect(before).toContain('synthetic_0');
+  expect(before.match(/synthetic_0/g)?.length).toBeGreaterThanOrEqual(4);
   expect(before).not.toMatch(/newqa999|Aktionen|Änderungprüfen|MitKI/);
   await page.locator('[data-live-id=m0] .live-review').click();
-  await page.locator('#liveReportTools').getByText(/^Recherche ·/).first().click();
   await page.locator('#liveReportTools [data-graph-accept]').click();
-  expect(await extract()).toContain('newqa999');
+  expect((await extract()).match(/newqa999/g)?.length).toBeGreaterThanOrEqual(4);
 });
 
 test('matrix: fixed fields, signature, double click, badges and saved panel widths',async({page})=>{
@@ -155,4 +168,37 @@ test('one OSINT view, no old nodes even during a two-second image delay',async({
   expect(frames.length).toBeGreaterThan(1);
   expect(Math.max(...frames)).toBe(0);
   await expect(page.locator('#reportCanvas > *, .module-card,.report-workspace-toolbar')).toHaveCount(0);
+});
+
+test('floating tools stay outside the content with both panels open',async({page})=>{
+  await open(page,3);
+  await outline(page);
+  await page.locator('#documentActions [aria-controls=documentPhrases]').click();
+  const block=page.locator('[data-live-id=m0]');
+  await block.locator('[data-format-key]').fill('Langer Berichtstext. '.repeat(350));
+  await page.keyboard.press('Escape');
+  for(const width of [1280,1440,1920,2560]){
+    await page.setViewportSize({width,height:900});
+    for(const long of [false,true]){
+      await block.locator('.document-heading').fill(long?'Überschrift '.repeat(12):'Kurz');
+      await page.keyboard.press('Escape');
+      for(const top of [true,false]){
+        await block.evaluate((node,top)=>{
+          node.scrollIntoView({block:top?'start':'center'});
+          if(top) node.parentElement.closest('.preview-scroll').scrollTop-=40;
+          node.click();
+        },top);
+        await expect.poll(()=>block.evaluate(node=>{
+          const visible=[...node.querySelectorAll('.section-handle,.section-strip')].filter(n=>n.offsetWidth);
+          if(visible.length!==1) return 'controls';
+          const a=visible[0].getBoundingClientRect();
+          for(const el of node.querySelectorAll('.document-heading,p,img,.live-review')){
+            const b=el.getBoundingClientRect();
+            if(a.right>b.left && a.left<b.right && a.top<b.bottom && a.bottom>b.top) return el.tagName;
+          }
+          return visible[0].classList.contains('section-handle')?'compact':'full';
+        })).toBe(long||!top?'compact':'full');
+      }
+    }
+  }
 });

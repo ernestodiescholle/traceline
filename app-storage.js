@@ -986,7 +986,7 @@ function renderHandoverExtraChoices(extras, workspaceId) {
       ${occupied ? "Als Kopie übernehmen" : "Vorlage übernehmen"} · ${escapeHtml(template.name)}</label>
       ${occupied ? `<p>Bei dir · ${counts(occupied)}<br>In der ZIP · ${counts(template)}</p>` : ""}` : "";
   return `<fieldset><legend>Mitgegebene Vorlagen und Formulierungsbausteine · ${escapeHtml(workspaceById(workspaceId).name)}</legend>${templateMarkup}
-    ${phrases.map(item => {
+    <div class="handover-import-list">${phrases.map(item => {
       const identical = (profileStore.phrases || []).some(old => ProfileStore.samePhrase(old, item));
       const previous = (profileStore.phrases || []).find(old => old.id === item.id || old.text === item.text
         || (item.title && old.title?.toLocaleLowerCase("de") === item.title.toLocaleLowerCase("de")));
@@ -994,7 +994,7 @@ function renderHandoverExtraChoices(extras, workspaceId) {
       return `<p><label><input name="import-phrase" type="checkbox" value="${escapeHtml(item.id)}">
         ${previous ? "Als Kopie übernehmen · " : ""}${handoverPhraseDescription(item)}</label>
         ${previous ? `<br>Bei dir · ${handoverPhraseDescription(previous)}` : ""}</p>`;
-    }).join("")}</fieldset>`;
+    }).join("")}</div></fieldset>`;
 }
 
 function readHandoverExtraChoices(extras, data, workspaceId) {

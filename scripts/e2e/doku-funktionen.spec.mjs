@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
 import { test, expect } from './workspace-test-fixture.mjs';
+import { outline } from './live-report-helpers.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 
 const todoTitle = 'QA Arbeitsliste';
@@ -310,9 +311,10 @@ test('OSINT behält seine Personenauswahl und bietet die Checkliste nur als Arbe
 
   // Never a report paragraph, proposal, review item or export content.
   await page.locator('[data-work-view="report"]').click();
-  const report = page.locator('#reportCanvas');
-  await expect(report.locator('[data-report-filter="all"]')).toHaveText('Alle (1)');
-  await report.locator('[data-report-filter="all"]').click();
+  const report = page.locator('#previewOverlay');
+  const nav = await outline(page);
+  await expect(nav.locator('[data-outline-filter=all]')).toHaveText('Alle (1)');
+  await nav.locator('[data-outline-filter=all]').click();
   await expect(report).not.toContainText(privateText);
   const leaked = await page.evaluate(() => {
     const todo = project.modules.find(module => module.type === 'todoCard');
@@ -324,7 +326,7 @@ test('OSINT behält seine Personenauswahl und bietet die Checkliste nur als Arbe
   expect(leaked).toMatch(/false \| false$/u);
 
   // The research overview still shows it as a work aid with progress.
-  await page.locator('[data-work-view="canvas"]').click();
+  await page.locator('#closePreviewButton').click();
   await page.locator('#canvasOverviewSelect').selectOption('research');
   const overview = page.locator('.research-overview-dialog[open]');
   await expect(overview).toContainText('1/1 erledigt');

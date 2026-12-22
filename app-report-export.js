@@ -19,7 +19,9 @@ function buildReportReview() {
   }));
   const checks = [...analysis.issues.filter(item => item.level !== "info"), ...basisHints, ...analysis.issues.filter(item => item.level === "info")];
   if (!analysis.summary.errorCount && !analysis.summary.warningCount && !basisHints.length) checks.unshift({ level: "ok", message: "Pflichtangaben, Quellen, Texte und Verkettungen sind formal plausibel" });
-  checks.push({ level: "ok", message: `${analysis.summary.outputCount} Recherchebaustein(e) werden ausgegeben` });
+  // Without confirmed text a section is not printed; its pictures stay out as well.
+  const silent = reportIncludedModules().filter(m => !isDocumentBlock(m) && !reportModuleText(m).trim()).length;
+  checks.push({ level: "ok", message: `${analysis.summary.outputCount - silent} Recherchebaustein(e) werden ausgegeben` + (silent ? `, ${silent} ohne Berichtstext nicht (auch deren Bilder)` : "") });
   if (analysis.summary.evidenceCount && !analysis.issues.some((item) => item.code === "unhashed-evidence")) {
     checks.push({ level: "ok", message: `${analysis.summary.evidenceCount} Belegdatei(en) mit Prüfwert dokumentiert` });
   }
@@ -131,7 +133,8 @@ function collectReportData() {
       const row = pending && Array.isArray(entry.acceptedLabels) && entry.acceptedLabels.find(r => Array.isArray(r) && r[0] === file.id);
       return row && typeof row[1] === 'string' && typeof row[2] === 'string' ? {...file,caption:row[1],name:row[2]} : file;
     });
-    return {...module, printTitle:pending && typeof entry.acceptedTitle === 'string' ? entry.acceptedTitle : moduleTitle(module),
+    return {...module, printSource:pending && typeof entry.acceptedSource === 'string' ? entry.acceptedSource : undefined,
+      printTitle:pending && typeof entry.acceptedTitle === 'string' ? entry.acceptedTitle : moduleTitle(module),
       images:files(module.images),attachments:files(module.attachments || [])};
   });
   const facts = modules.map(reportFactFromModule);
@@ -342,6 +345,7 @@ function renderPrintParagraph(paragraph, includeConfidenceScores = true) {
 }
 
 function reportSourceText(module) {
+  if (typeof module.printSource === 'string') return module.printSource;
   const links = module.type === 'contentEntry' ? contentLinks(module).filter(link => link.url.trim()) : [];
   return links.length ? links.map(link => `${link.label ? link.label + ': ' : ''}${link.url}`).join('\n') : module.values.url || module.values.source || '';
 }
@@ -803,11 +807,9 @@ async function loadReportPreview(focusId, direct = false) {
     elements.previewContent.textContent = 'Bericht wird geladen …';
     elements.previewReview.hidden = true;
     elements.reportCanvas.replaceChildren();
-    byLoading();
-  }
-  function byLoading() {
     document.getElementById('previewTitle').textContent = 'Bericht';
     document.getElementById('documentHint').textContent = '';
+    document.getElementById('closePreviewButton').textContent = '‹ Zum Canvas';
   }
   const { reportData, logo } = await captureReportExportSnapshot();
   const paper = document.createElement('article');
@@ -825,8 +827,8 @@ async function loadReportPreview(focusId, direct = false) {
   clearExportResult();
   document.body.style.overflow = "hidden";
   // A deferred focus could steal Enter from a review link already focused by the user.
-  elements.previewCasesButton.focus({ preventScroll: true });
   DocumentEditor.open(reportData, logo, focusId, direct);
+  document.getElementById('closePreviewButton').focus({ preventScroll: true });
   } catch (error) {
     if (direct && token === previewLoadToken) closePreview();
     showToast(`Berichtsvorschau nicht verfügbar: ${errorText(error)}`);

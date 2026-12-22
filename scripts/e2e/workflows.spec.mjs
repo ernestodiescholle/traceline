@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
 import { test, expect } from './workspace-test-fixture.mjs';
+import { openSettings } from './live-report-helpers.mjs';
 import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
@@ -111,7 +112,7 @@ test('Internal DOCX retains entity images while appendix and confidence display 
   await expect(page.locator('.case-card')).toHaveCount(1, { timeout: 15_000 });
   await page.locator('[data-open-case]').click();
   await page.locator('[data-work-view="report"]').click();
-  await page.locator('#documentActions').getByText('Exporteinstellungen').click();
+  await openSettings(page,'Exporteinstellungen');
   const option = page.locator('[data-report-evidence-appendix]');
   const confidenceOption = page.locator('[data-report-confidence-scores]');
 
@@ -132,7 +133,7 @@ test('Internal DOCX retains entity images while appendix and confidence display 
     }
     await page.locator('#closePreviewButton').click();
     await page.locator('#liveReportButton').click();
-    await page.locator('#documentActions').getByText('Exporteinstellungen').click();
+    await openSettings(page,'Exporteinstellungen');
   }
 
   await option.setChecked(true);
@@ -168,7 +169,7 @@ for (const theme of ['light', 'dark', 'system']) {
     await page.locator('#printButton').click();
     await expect(page.locator('#previewOverlay')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`preview-${theme}.png`) });
-    await page.locator('#previewOverlay').getByRole('button', { name: /Vorgänge/ }).click();
+    await openSettings(page, 'Zu den Vorgängen');
     await expect(page.locator('#caseDashboard')).toBeVisible();
     expect(external).toEqual([]);
   });

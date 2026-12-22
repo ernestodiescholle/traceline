@@ -1,4 +1,4 @@
-import {sectionTool,outline,moveSection} from './live-report-helpers.mjs';
+import {sectionTool,outline,moveSection,openSettings,openTools,outlineEntry,proposalList} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -34,14 +34,14 @@ test('legacy report finding migrates into visible text; report hints collapse an
   await expect(issues).toHaveCount(0);
   await expect(page.locator('#previewContent')).toBeVisible();
   const nav=await outline(page);
-  await expect(nav.locator('select')).toHaveValue('included');
-  await expect(nav.locator('option[value=all]')).toHaveCount(1);
-  await page.locator('#documentActions').getByText('Exporteinstellungen').click();
+  await expect(nav.locator('[data-outline-filter=included]')).toHaveAttribute('aria-pressed','true');
+  await expect(nav.locator('[data-outline-filter=all]')).toHaveCount(1);
+  await openSettings(page,'Exporteinstellungen');
   await expect(page.locator('[data-report-confidence-scores]').locator('..')).toContainText('Confidence-Score im Bericht anzeigen');
   await expect(page.getByText('Die Ausgabe folgt automatisch dem Rechercheweg:', {exact:false})).toHaveCount(0);
   await expect(page.locator('.module-card .report-redaction-controls')).toHaveCount(0);
   await page.locator('[data-live-id=qa-profile] h3').click();
-  await page.locator('[data-live-id=qa-profile] .section-handle').click();
+  await openTools(page.locator('[data-live-id=qa-profile]'));
   const cardDetails = page.locator('[data-live-id=qa-profile]').getByTitle('Details öffnen');
   await expect(cardDetails).toBeVisible();
   await expect(cardDetails).toHaveClass(/secondary/);
@@ -150,14 +150,14 @@ test('appendix toggle keeps entity images, persists and orders the optional dire
   await page.locator('#projectFileInput').setInputFiles({ name: 'evidence.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(evidenceFixture)) });
   await page.locator('[data-open-case]').click();
   await page.locator('#liveReportButton').click();
-  await page.locator('#documentActions').getByText('Exporteinstellungen').click();
+  await openSettings(page,'Exporteinstellungen');
   const option = page.locator('[data-report-evidence-appendix]');
   const confidenceOption = page.locator('[data-report-confidence-scores]');
   await expect(option).toBeChecked();
   await expect(confidenceOption).toBeChecked();
   await sectionTool(page,'qa-evidence','Details öffnen');
   await expect(page.locator('.confidence-workspace-badge')).toContainText('Confidence 1/3');
-  await page.locator('#documentActions').getByText('Exporteinstellungen').click();
+  await openSettings(page,'Exporteinstellungen');
   await expect(page.locator('#previewContent')).toBeVisible();
   await expect(page.locator('#previewContent .confidence-score')).toContainText('Confidence-Stufe 1/3');
   await expect(page.locator('#previewContent .evidence-figure')).toHaveCount(1);
@@ -169,7 +169,7 @@ test('appendix toggle keeps entity images, persists and orders the optional dire
   })).toBe(true);
   await page.locator('#closePreviewButton').click();
   await page.locator('#liveReportButton').click();
-  await page.locator('#documentActions').getByText('Exporteinstellungen').click();
+  await openSettings(page,'Exporteinstellungen');
   await confidenceOption.uncheck();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('osint-berichtsbaukasten.cases.v2')).cases[0].report.includeConfidenceScores)).toBe(false);
   await expect(page.locator('#previewContent')).toBeVisible();
@@ -178,7 +178,7 @@ test('appendix toggle keeps entity images, persists and orders the optional dire
   await expect(page.locator('#previewContent .evidence-figure')).toHaveCount(1);
   await page.locator('#closePreviewButton').click();
   await page.locator('#liveReportButton').click();
-  await page.locator('#documentActions').getByText('Exporteinstellungen').click();
+  await openSettings(page,'Exporteinstellungen');
   await option.uncheck();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('osint-berichtsbaukasten.cases.v2')).cases[0].report.includeEvidenceAppendix)).toBe(false);
   await expect(page.locator('#previewContent')).toBeVisible();
@@ -212,7 +212,7 @@ test('editing an OSINT paragraph keeps the draft in place until accepted', async
   await heading.fill('Manuelle Überschrift');
   await text.fill(newText);
   const nav=await outline(page);
-  await nav.locator('select').selectOption('all');
+  await nav.locator('[data-outline-filter=all]').click();
   await expect(text).toHaveValue(newText);
   await moveSection(page,'qa-profile','down');
   await expect(text).toHaveValue(newText);
@@ -228,7 +228,7 @@ test('editing an OSINT paragraph keeps the draft in place until accepted', async
   await expect(text).toHaveValue(fixture.modules[0].narrative);
   await heading.fill('Übernommene Überschrift');
   await text.fill(newText);
-  await nav.locator('select').selectOption('included');
+  await nav.locator('[data-outline-filter=included]').click();
   await page.screenshot({ path: testInfo.outputPath('osint-absatzbearbeitung.png') });
   await card.getByRole('button', { name: 'Text übernehmen' }).click();
   await expect(page.locator('[data-live-id=qa-profile]')).toContainText('Übernommene Überschrift');
@@ -245,12 +245,12 @@ test('editing an OSINT paragraph keeps the draft in place until accepted', async
   await page.locator('#liveReportButton').click();
   await expect(page.locator('[data-live-id=qa-profile]')).toContainText(newText);
   await outline(page);
-  await nav.locator('.live-nav-row').filter({has:page.locator('[data-target=qa-profile]')}).getByTitle('Aus Bericht entfernen').click();
+  await (await outlineEntry(page,'qa-profile')).getByTitle('Aus Bericht entfernen').click();
   await expect(page.locator('[data-live-id=qa-profile]')).toHaveCount(0);
-  await nav.locator('select').selectOption('excluded');
+  await nav.locator('[data-outline-filter=excluded]').click();
   await expect(nav.locator('[data-target=qa-profile]')).toBeVisible();
   await nav.locator('.live-nav-row').filter({has:page.locator('[data-target=qa-profile]')}).getByTitle('In Bericht aufnehmen').click();
-  await nav.locator('select').selectOption('included');
+  await nav.locator('[data-outline-filter=included]').click();
   await expect(page.locator('[data-live-id=qa-profile] [data-edit-label="Absatz bearbeiten"]')).toHaveText(newText);
 });
 
@@ -361,6 +361,7 @@ test('whole-report redaction turns format failures into a reviewable text-only v
   await page.evaluate((text) => { window.qaBoth = 'Hier ist die Überarbeitung, leider ohne Format.'; window.qaText = text; }, revised);
   await instruction.fill('Beginne mit „Ausweislich“.');
   await generate.click();
+  await proposalList(page);
   await expect(result.locator('[data-redaction-summary]')).toContainText('1 Vorschlag, davon 1 mit Prüfhinweis.');
   await expect(result.locator('.report-redaction-error')).toHaveCount(0);
   await expect(result.locator('[data-accept-redaction="all"]')).toHaveCount(0);
@@ -381,6 +382,7 @@ test('whole-report redaction turns format failures into a reviewable text-only v
   await page.evaluate((text) => { window.qaBoth = `Überschrift: TikTok-Profil qa_user\nBerichtstext: ${text}`; window.qaText = 'nicht verwendet'; }, relabelled);
   await instruction.fill('Formuliere sachlich.');
   await generate.click();
+  await proposalList(page);
   await expect(result.locator('[data-redaction-summary]')).toContainText(/^1 Vorschlag/u);
   await result.locator('.report-redaction-proposal summary').click();
   await expect(result.locator('[data-proposal-note]')).toHaveCount(0);
@@ -440,6 +442,7 @@ test('after a reorder the proposals stay: restore the order or accept with a rev
   await controls.locator('[data-redaction-instruction]').fill('Formuliere sachlich.');
   await controls.locator('[data-start-redaction]').click();
   const result = controls.locator('.report-redaction-result');
+  await proposalList(page);
   await expect(result.locator('[data-redaction-summary]')).toContainText(/^2 Vorschläge/u);
   const ids = () => page.evaluate(() => project.modules.map(module => module.id));
   const issueCount = () => result.locator('.investigation-issues li').count();
@@ -476,6 +479,7 @@ test('after a reorder the proposals stay: restore the order or accept with a rev
     renderModules();
   }, Object.fromEntries(modules.map(module => [module.id, module.narrative])));
   await controls.locator('[data-start-redaction]').click();
+  await proposalList(page);
   await expect(result.locator('[data-redaction-summary]')).toContainText(/^2 Vorschläge/u);
   await moveSection(page,'qa-two','up');
   expect(await ids()).toEqual(['qa-two', 'qa-one']);
@@ -520,6 +524,7 @@ test('a new assessment needs a second look; repeated reorders stay restorable', 
   await controls.locator('[data-redaction-instruction]').fill('Formuliere sachlich.');
   await controls.locator('[data-start-redaction]').click();
   const result = controls.locator('.report-redaction-result');
+  await proposalList(page);
   await expect(result.locator('[data-redaction-summary]')).toContainText(/^3 Vorschläge/u);
   // The added "eindeutige Verbindung" is flagged and left out of bulk acceptance.
   await expect(result.locator('.investigation-issues')).toContainText('Der Vorschlag ergänzt eine Bewertung, die im Ausgangstext nicht steht: eindeutig.');
@@ -569,7 +574,7 @@ test('live report runs a scoped edit and the global review with an isolated mode
   await page.locator('#liveReportButton').click();
   const block = page.locator('[data-live-id=qa-profile]');
   await block.locator('h3').click();
-  await block.getByText('Aktionen',{exact:true}).click();
+  await openTools(block);
   await block.getByTitle('Mit KI bearbeiten').click();
   const side = page.locator('#liveReportTools');
   await side.locator('[data-redaction-target]').selectOption('text');

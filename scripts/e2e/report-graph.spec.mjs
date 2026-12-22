@@ -83,7 +83,7 @@ test('legacy paragraphs survive an edit, rejection and explicit review across re
       if (button === 'wordExportButton') await page.evaluate(() => window.eval('exportDocxReport()')); else await page.locator('#' + button).click();
       await (await download).saveAs(info.outputPath(`report-${logo}.${extension}`));
     }
-    await page.keyboard.press('Escape');
+    await page.locator('#closePreviewButton').click();
   }
   await page.locator('#liveReportButton').click();
   await sectionTool(page,'domain','Entwurf bearbeiten');
@@ -344,7 +344,7 @@ for (const kind of ['primary', 'extra']) test(`${kind} connection notice opens t
   await expect(editor).toBeFocused();
   await expect(editor).toHaveValue('Noch nicht übernommene Bearbeitung.');
   expect(await exportedText()).toBe(used);
-  await (await outline(page)).locator('select').selectOption('excluded');
+  await (await outline(page)).locator('[data-outline-filter=excluded]').click();
 
   await page.locator('#documentActions').getByText('Exportprüfung').click();
   const preview = page.locator('#previewOverlay');
@@ -714,8 +714,7 @@ test('live report shows a changed source separately until explicit acceptance',a
   await page.locator('#liveReportButton').click();
   const block = page.locator('[data-live-id=domain]');
   const text = block.locator('[data-edit-label="Absatz bearbeiten"]');
-  await block.getByText('Änderung prüfen').click();
-  await page.locator('#liveReportTools').getByText(/^Recherche ·/).first().click();
+  await block.getByTitle('Änderung prüfen').click();
   const side = page.locator('#liveReportTools');
   await expect(side.locator('.graph-proposal-text')).toContainText('changed.example.test');
   await expect(text).toHaveText('Bisheriger freigegebener Text domain.');

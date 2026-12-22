@@ -2603,6 +2603,7 @@ function syncReportGraph({ notify = false } = {}) {
     if (entry?.acceptedInputFingerprint && entry.acceptedInputFingerprint === entry.currentInputFingerprint && !isDocumentBlock(module)) {
       entry.acceptedHeading = reportFactFromModule(module).heading;
       entry.acceptedTitle = moduleTitle(module);
+      if (typeof reportSourceText === 'function') entry.acceptedSource = reportSourceText(module);
       entry.acceptedLevel = confidenceAssessment(module).level;
       entry.acceptedLabels = [...module.images,...(module.attachments || [])].map(file => [file.id,file.caption || '',file.name]);
     }
@@ -2626,7 +2627,7 @@ function syncReportGraph({ notify = false } = {}) {
       showToast(`${count} Berichtsvorschlag${count === 1 ? "" : "e"} aktualisiert`);
       const button = document.createElement("button");
       button.type = "button"; button.className = "button secondary small"; button.textContent = "Ansehen";
-      button.onclick = () => openModuleDetails(reportGraphPendingIds()[0], "report");
+      button.onclick = () => DocumentEditor.direct() ? DocumentEditor.reviewChange(reportGraphPendingIds()[0]) : openModuleDetails(reportGraphPendingIds()[0], "report");
       elements.toast.append(" ", button);
       refreshReportGraphPanels(outdatedPanels);
     }, 450);
@@ -2712,30 +2713,32 @@ function renderGraphManualDraft(module, entry) {
   return renderOsintProposedVersion(draft.original, draft.suggestion, actions);
 }
 
-function reportGraphPanel(module, { compact = false } = {}) {
+function reportGraphPanel(module, { compact = false, compare = false } = {}) {
   const entry = project.report.graph?.sections[module.id];
   if (!entry) return "";
   const unchanged = reportGraphUnchanged.get(reportGraphUnchangedKey(project.id, module.id, entry.currentInputFingerprint));
   const reviewed = paragraphReviewed(module, entry);
   const stale = entry.acceptedInputFingerprint !== entry.currentInputFingerprint && !reviewed;
+  const confirm = reportParagraphNeedsReview(module) ? `<button type="button" class="button secondary small" data-paragraph-reviewed="${paragraphReviewKey(module, entry)}">${compact ? "Bisherigen Text bestätigen" : "Absatz geprüft"}</button>` : "";
   const statusLabel = entry.status === "ERROR" && !entry.proposal ? "Kein geprüfter Vorschlag möglich" : reviewed ? "Absatz geprüft" : !stale ? "Berichtstext aktuell"
     : entry.status === "PROPOSAL_REJECTED" ? "Absatz prüfen" : "Aktualisierung verfügbar";
-  return `<section class="report-graph-proposal${compact ? " report-graph-compact" : ""}${stale ? " is-stale" : ""}" data-graph-proposal="${escapeHtml(module.id)}" aria-label="Berichtsvorschlag aus Recherchegrundlage">
+  return `<section class="report-graph-proposal${compact ? " report-graph-compact" : ""}${stale ? " is-stale" : ""}" data-graph-proposal="${escapeHtml(module.id)}" ${compare ? "data-compare" : ""} aria-label="Berichtsvorschlag aus Recherchegrundlage">
     <div class="research-notes-heading"><strong>${statusLabel}</strong><span>${entry.status === "PROPOSAL_GENERATING" ? "Lokale Redaktion läuft …" : entry.status === "PROPOSAL_REJECTED" ? "Vorschlag verworfen" : ""}</span></div>
     ${reportGraphHints(module)}
     ${reportReleasedStatements(module)}
     ${reportBasisMarkup(module, stale)}
-    ${reportParagraphNeedsReview(module) ? `<button type="button" class="button secondary small" data-paragraph-reviewed="${paragraphReviewKey(module, entry)}">Absatz geprüft</button>` : ""}
+    ${compact && entry.proposal ? "" : confirm}
     ${stale ? `<p class="hint">${!reportModuleText(module).trim() ? "Für diesen Abschnitt fehlt noch der Berichtstext." : entry.staleStatus === "MANUAL_TEXT_STALE" ? "Recherchegrundlage geändert – manueller oder übernommener Text bleibt erhalten." : "Recherchegrundlage geändert – bisheriger Berichtstext bleibt erhalten."}</p>` : ""}
     ${entry.error ? `<p class="hint">${escapeHtml(entry.error)} ${entry.proposal ? entry.proposal.provider === 'ruleBased' ? 'Der regelbasierte Vorschlag bleibt verfügbar.' : 'Der zuvor geprüfte KI-Vorschlag bleibt verfügbar.' : 'Kein geprüfter Vorschlag verfügbar.'}</p>` : ""}
     ${unchanged ? `<p class="hint" role="status" data-graph-unchanged>${escapeHtml(InvestigationReport.AI_STATUS.unchanged)}: Die KI hat den Regeltext wortgleich zurückgegeben. Der regelbasierte Vorschlag bleibt; ein neuer Versuch formuliert ihn erneut.</p>` : ""}
     ${compact ? renderGraphManualDraft(module, entry) : ""}
     ${entry.proposal ? `<strong data-graph-proposal-status>${entry.proposal.provider === 'localLlm' ? escapeHtml(InvestigationReport.AI_STATUS.fresh) : 'Geprüfter regelbasierter Vorschlag'}</strong>${compact && entry.proposal.provider === 'localLlm'
       ? renderOsintProposedVersion({ text: reportModuleText(module) }, { text: entry.proposal.text }, "")
-      : `<p class="graph-proposal-text">${escapeHtml(entry.proposal.text || "Dieser Abschnitt ist nicht mehr für den Bericht vorgesehen.")}</p>`}
+      : `<p class="graph-proposal-text">${compare && entry.proposal.text && reportModuleText(module).trim() ? investigationWordDiff(reportModuleText(module), entry.proposal.text) : escapeHtml(entry.proposal.text || "Dieser Abschnitt ist nicht mehr für den Bericht vorgesehen.")}</p>`}
       <details><summary>Warum wurde dieser Vorschlag erzeugt?</summary><ul>${(entry.proposal.changeReasons || []).map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}</ul></details>
       <div class="inspector-actions">
         <button type="button" class="button primary small" data-graph-accept>Vorschlag übernehmen</button>
+        ${compact ? confirm : ""}
         <button type="button" class="button secondary small" data-graph-reject>Verwerfen</button>
         <button type="button" class="button secondary small" data-graph-refine ${reportLlmUnavailableReason() || reportGraphRequest ? "disabled" : ""}>Mit lokaler KI formulieren</button>
         ${entry.status === "PROPOSAL_GENERATING" ? '<button type="button" class="button secondary small" data-graph-cancel>Abbrechen</button>' : ""}
@@ -2769,7 +2772,7 @@ function bindReportGraphPanels(container) {
         return showToast("Recherchegrundlage geändert. Bitte den aktuellen Vorschlag prüfen.");
       }
       if (reportInlineDrafts.get(module)?.text !== undefined) {
-        (document.querySelector("#liveReportTools [data-report-narrative]") || reportModuleCard(id)?.querySelector("[data-report-narrative]"))?.focus();
+        document.querySelector("#liveReportTools [data-report-narrative]")?.focus();
         return showToast("Eigener Entwurf offen. Bitte zuerst Text übernehmen oder Abbrechen wählen.");
       }
       const proposal = ReportWorkspace.acceptGraphProposal(project.report.graph.sections[id], cache.plans.get(id)?.inputFingerprint, shown);
@@ -2781,7 +2784,7 @@ function bindReportGraphPanels(container) {
     panel.querySelector("[data-graph-reject]")?.addEventListener("click", () => {
       syncReportGraph();
       if (project.report.graph.sections[id]?.proposal === shown) ReportWorkspace.rejectGraphProposal(project.report.graph.sections[id]);
-      refreshReportGraphPanels(); scheduleSave();
+      refreshReportGraphPanels(); reportChanged({ ids: [id], art: "data" }); scheduleSave();
     });
     panel.querySelector("[data-graph-refine]")?.addEventListener("click", () => refineGraphProposal(id));
     panel.querySelector("[data-graph-manual-accept]")?.addEventListener("click", () => {
@@ -2797,7 +2800,7 @@ function bindReportGraphPanels(container) {
       if (!draft.armed) {
         draft.armed = true;
         refreshReportGraphPanels();
-        reportModuleCard(id)?.querySelector("[data-graph-manual-accept]")?.focus({ preventScroll: true });
+        DocumentEditor.focusPanel("[data-graph-manual-accept]");
         return;
       }
       graphManualDrafts.delete(entry);
@@ -2844,7 +2847,7 @@ function refreshReportGraphPanels(panels = reportGraphPanelNodes()) {
     const module = project.modules.find(item => item.id === panel.dataset.graphProposal);
     if (!module) continue;
     const template = document.createElement("template");
-    template.innerHTML = reportGraphPanel(module, { compact: panel.classList.contains("report-graph-compact") });
+    template.innerHTML = reportGraphPanel(module, { compact: panel.classList.contains("report-graph-compact"), compare: panel.hasAttribute("data-compare") });
     bindReportGraphPanels(template.content);
     panel.replaceWith(template.content);
   }
@@ -5336,7 +5339,8 @@ window.addEventListener("keydown", async (event) => {
   if (document.querySelector('dialog[open]')) return;
   const overlay = appOverlayStack().find(([element]) => !element.hidden);
   if (overlay) {
-    if (event.key === "Escape" && overlay[0] === elements.previewOverlay && eventTargetsTextEditor(event)) { event.preventDefault(); event.target.blur(); return; }
+    // Inside the report editor Escape leaves the field, then the panel. The document closes only through "Zum Canvas".
+    if (event.key === "Escape" && overlay[0] === elements.previewOverlay && DocumentEditor.direct()) { event.preventDefault(); if (eventTargetsTextEditor(event)) event.target.blur(); else DocumentEditor.escape(); return; }
     if (event.key === "Escape") { event.preventDefault(); overlay[1](); }
     else if (!eventTargetsTextEditor(event) && (["Delete", "Backspace"].includes(event.key)
       || ((event.ctrlKey || event.metaKey) && ["z", "y"].includes(event.key.toLowerCase())))) event.preventDefault();

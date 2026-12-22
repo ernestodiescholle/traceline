@@ -33,6 +33,7 @@ function renderModules() {} function renderInspector() {}
 function syncReportGraph() { return null; }
 function showToast(text) { notices.push(text); }
 var elements = { reportCanvas: { querySelector: () => null, querySelectorAll: () => [] } };
+var DocumentEditor = { focusPanel() {}, reviewProposals() {} };
 `, context);
 vm.runInContext(app.slice(app.indexOf("function reportLlmUnavailableReason()"), app.indexOf("function renderReportOutputOptions()")), context);
 const run = (code) => vm.runInContext(code, context);

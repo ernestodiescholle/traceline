@@ -26,13 +26,29 @@ function openReportChanges() {
     const entry = project.report.graph?.sections[m.id];
     const text = reportModuleText(m);
     if ((entry?.proposal && !paragraphReviewed(m,entry)) || reportParagraphNeedsReview(m) || !text.trim())
-      changes.push({id:m.id,source:'Recherche',title:usedReportHeading(m),before:text,after:entry?.proposal?.text || ''});
+      changes.push({key:'research:' + m.id,id:m.id,source:'Recherche',title:usedReportHeading(m),missing:!text.trim(),proposal:Boolean(entry?.proposal)});
   }
   if (reportRedactionSession?.projectId === project.id) {
-    for (const {job,suggestion} of reportRedactionSession.proposals)
-      changes.push({id:job.key,source:'KI',title:job.label,before:job.original.text,after:suggestion.text});
+    const included = new Set(['intro','conclusion',...reportIncludedModules().map(m => m.id)]);
+    for (const [index,{job}] of reportRedactionSession.proposals.entries())
+      if (included.has(job.key)) changes.push({key:'ai:' + job.key,id:job.key,source:'KI',title:job.label,index});
   }
   return changes;
+}
+
+// One open change for the side panel: comparison, checks and decisions.
+function renderReportChange(item) {
+  if (item.source === 'KI') {
+    const session = reportRedactionSession;
+    const safe = session.proposals.filter(({suggestion}) => !suggestion.reviewIssues?.length).length;
+    return `${redactionNotices(session)}<section class="report-redaction-proposal" aria-label="${escapeHtml(item.title)}">${redactionProposal(session,item.index)}</section>
+      ${safe > 1 ? '<button class="button secondary small" type="button" data-accept-redaction="all">Alle KI-Vorschläge ohne Hinweis übernehmen</button>' : ''}`;
+  }
+  const module = project.modules.find(m => m.id === item.id);
+  const fact = reportFactFromModule(module), heading = usedReportHeading(module,fact);
+  const changed = !item.missing && !fact.hasCustomHeading && heading !== fact.heading
+    ? `<p class="investigation-reading"><strong>Überschrift</strong> ${investigationWordDiff(heading,fact.heading)}</p>` : '';
+  return changed + (reportGraphPanel(module,{compact:true,compare:true}) || '<p class="hint">Für diesen Abschnitt fehlt noch der Berichtstext.</p>');
 }
 
 function reportParagraphNeedsReview(module) {
@@ -416,6 +432,22 @@ async function renewConclusion() {
   finally { session.active = false; if (session === reportRedactionSession) renderModules(); }
 }
 
+function redactionProposal(session, index) {
+  const { job, suggestion } = session.proposals[index];
+  const discard = `<button class="button secondary small" type="button" data-discard-redaction-proposal="${index}">Verwerfen</button>`;
+  if (staleConclusion(job)) return `<p>Der Abschluss ist durch Übernahmen veraltet.</p><div class="inspector-actions"><button type="button" class="button primary small" data-renew-conclusion>Neu erstellen</button>${discard}</div>`;
+  const overridden = session.armedProposal === session.proposals[index];
+  const actions = `<button class="button ${overridden ? "danger" : "primary"} small" type="button" data-accept-redaction="${index}">${overridden ? "Trotz Hinweis übernehmen" : "Übernehmen"}</button>${discard}`;
+  const lost = redactionFormatting(job,suggestion)?.lost;
+  return (lost ? `<p role="status">Nicht eindeutig zuordenbare Formatierungen entfallen bei Übernahme (${lost}).</p>` : "")
+    + renderOsintProposedVersion(job.original, suggestion, actions);
+}
+
+function redactionNotices(session) {
+  return `${LocalLlmProvider.requestsSummary(session.instruction) ? '<p class="hint">Zusammenfassung angefordert: Beschreibungsdetails dürfen entfallen. Bitte vor der Übernahme vergleichen.</p>' : ""}
+    ${session.originalOrder ? `<div class="report-redaction-order" role="status" data-redaction-order-changed><p>Die Reihenfolge der Bausteine wurde seit den Vorschlägen geändert. Du kannst sie wiederherstellen oder die Vorschläge einzeln mit Prüfhinweis übernehmen.</p><button class="button secondary small" type="button" data-restore-redaction-order>Reihenfolge wiederherstellen</button></div>` : ""}`;
+}
+
 function renderReportRedactionResult(scope) {
   const session = reportRedactionSession;
   if (!session || session.projectId !== project.id || session.scope !== scope) return "";
@@ -425,22 +457,13 @@ function renderReportRedactionResult(scope) {
     : `${session.completed} / ${session.jobs.length} Abschnitte geprüft · ${escapeHtml(session.progressLabel || "Modell wird geladen")}`;
   if (session.active) return `<div class="report-redaction-progress" role="status" aria-live="polite"><strong>${session.cancelRequested ? "Wird angehalten …" : "Lokales Modell arbeitet …"}</strong><span data-redaction-progress>${progress}</span><span data-redaction-elapsed>0 Sekunden</span><button class="button secondary small" type="button" data-stop-redaction ${session.cancelRequested ? "disabled" : ""}>Generierung abbrechen</button><small>Der laufende Modellprozess wird beendet. Es wird nichts automatisch übernommen.</small></div>`;
   const checkedCount = session.proposals.filter(({ suggestion }) => !suggestion.reviewIssues?.length).length;
-  const results = session.proposals.map(({ job, suggestion }, index) => {
-    if (staleConclusion(job)) return '<p>Abschluss veraltet. <button type="button" class="button secondary" data-renew-conclusion>Neu erstellen</button></p>';
-    const overridden = session.armedProposal === session.proposals[index];
-    const actions = `<button class="button ${overridden ? "danger" : "primary"} small" type="button" data-accept-redaction="${index}">${overridden ? "Trotz Hinweis übernehmen" : "Übernehmen"}</button>
-      <button class="button secondary small" type="button" data-discard-redaction-proposal="${index}">Verwerfen</button>`;
-    const lost = redactionFormatting(job,suggestion)?.lost;
-    const version = (lost ? '<p role="status">Nicht eindeutig zuordenbare Formatierungen entfallen bei Übernahme (' + lost + ').</p>' : '') + renderOsintProposedVersion(job.original, suggestion, actions);
-    return scope === "all"
-      ? `<details class="report-redaction-proposal" ${overridden || session.focusProposal === session.proposals[index] ? "open" : ""}><summary>${escapeHtml(job.label)}</summary>${version}</details>`
-      : `<section class="report-redaction-proposal" aria-label="${escapeHtml(job.label)}">${version}</section>`;
-  }).join("");
+  const results = session.proposals.map((proposal, index) => scope === "all"
+    ? `<details class="report-redaction-proposal" ${session.armedProposal === proposal || session.focusProposal === proposal ? "open" : ""}><summary>${escapeHtml(proposal.job.label)}</summary>${redactionProposal(session,index)}</details>`
+    : `<section class="report-redaction-proposal" aria-label="${escapeHtml(proposal.job.label)}">${redactionProposal(session,index)}</section>`).join("");
   return `<div class="report-redaction-result" role="region" aria-label="Redaktionsvorschläge">
     <p data-redaction-summary>${session.cancelRequested ? "Redaktion angehalten. " : ""}${redactionSummaryText(session)} Bitte Fakten und Lesefluss vor der Übernahme prüfen.</p>
-    ${LocalLlmProvider.requestsSummary(session.instruction) ? '<p class="hint">Zusammenfassung angefordert: Beschreibungsdetails dürfen entfallen. Bitte vor der Übernahme vergleichen.</p>' : ""}
     <p class="hint" data-redaction-stale hidden>Auftrag oder Auswahl geändert – bitte einen neuen Vorschlag erstellen.</p>
-    ${session.originalOrder ? `<div class="report-redaction-order" role="status" data-redaction-order-changed><p>Die Reihenfolge der Bausteine wurde seit den Vorschlägen geändert. Du kannst sie wiederherstellen oder die Vorschläge einzeln mit Prüfhinweis übernehmen.</p><button class="button secondary small" type="button" data-restore-redaction-order>Reihenfolge wiederherstellen</button></div>` : ""}
+    ${redactionNotices(session)}
     ${session.errors.map((error) => `<p class="report-redaction-error">${escapeHtml(error.job.label)}: ${escapeHtml(errorText(error))}</p>`).join("")}
     ${results}
     ${scope === "all" ? `<div class="report-redaction-buttons">${checkedCount > 1 ? '<button class="button primary small" type="button" data-accept-redaction="all">Alle geprüften Vorschläge übernehmen</button>' : ""}<button class="button secondary small" type="button" data-discard-redaction>Vorschläge verwerfen</button></div>`
@@ -449,12 +472,47 @@ function renderReportRedactionResult(scope) {
 }
 
 function renderRedactionChoices() {
-  const items = reportIncludedModules().map(m => ['module:' + m.id,usedReportHeading(m)]);
-  if (project.report.intro.text.trim()) items.unshift(['document:intro','Einleitung']);
-  if (project.report.conclusion.text.trim()) items.push(['document:conclusion','Abschluss']);
-  return '<details data-job-list><summary>Abschnitte auswählen (' + items.length + ')</summary>' +
-    items.map(([id,text]) => '<label style="display:block"><input type="checkbox" checked data-job value="' +
-      escapeHtml(id) + '"> ' + escapeHtml(text) + '</label>').join('') + '</details>';
+  const picked = redactionSelection();
+  const items = reportIncludedModules().map(m => ['module:' + m.id,usedReportHeading(m) || reportModuleText(m).trim().slice(0,60),Boolean(reportModuleText(m).trim())]);
+  if (project.report.intro.text.trim()) items.unshift(['document:intro','Einleitung',true]);
+  if (project.report.conclusion.text.trim()) items.push(['document:conclusion','Abschluss',true]);
+  return `<div class="editor-segments" role="group" aria-label="Umfang der Redaktion">
+      <button type="button" data-redaction-range="all" aria-pressed="${!picked}">Gesamter Bericht</button>
+      <button type="button" data-redaction-range="some" aria-pressed="${Boolean(picked)}">Ausgewählte Abschnitte</button></div>
+    <div class="redaction-choices" data-job-list ${picked ? '' : 'hidden'}>${items.map(([id,text,ready]) => `<label><input type="checkbox" data-job value="${escapeHtml(id)}" ${ready ? '' : 'disabled'}
+      ${ready && (!picked || picked.has(id)) ? 'checked' : ''}><span>${escapeHtml(text)}${ready ? '' : '<small>Noch kein Text</small>'}</span></label>`).join('')}</div>`;
+}
+
+// null: whole report. Only the AI panel uses this choice; it never changes "Im Bericht".
+let redactionPick = null;
+function redactionSelection() {
+  return redactionPick?.projectId === project.id ? redactionPick.ids : null;
+}
+
+function bindRedactionChoices(controls) {
+  const list = controls.querySelector('[data-job-list]');
+  if (!list) return;
+  const start = controls.querySelector('[data-start-redaction]'), blocked = start.disabled;
+  const update = () => {
+    const ids = redactionSelection(), count = list.querySelectorAll('[data-job]:checked').length;
+    start.textContent = !ids ? 'Vorschläge für gesamten Bericht erstellen'
+      : `Vorschläge für ${count} ${count === 1 ? 'Abschnitt' : 'Abschnitte'} erstellen`;
+    start.disabled = blocked || Boolean(ids && !count);
+  };
+  controls.querySelectorAll('[data-redaction-range]').forEach(button => button.onclick = () => {
+    const some = button.dataset.redactionRange === 'some';
+    if (some === Boolean(redactionSelection())) return;
+    redactionPick = { projectId:project.id, ids:some ? new Set() : null };
+    list.hidden = !some;
+    for (const box of list.querySelectorAll('[data-job]')) box.checked = !some && !box.disabled;
+    for (const other of controls.querySelectorAll('[data-redaction-range]')) other.setAttribute('aria-pressed',String(other === button));
+    update();
+  });
+  list.onchange = () => {
+    redactionPick = { projectId:project.id, ids:new Set([...list.querySelectorAll('[data-job]:checked')].map(box => box.value)) };
+    update();
+  };
+  update();
 }
 
 function renderReportRedactionControls(module = null) {
@@ -521,9 +579,8 @@ async function startReportRedaction(scope, sourceControls) {
     session.active = false;
     if (project.id === session.projectId) {
       renderModules();
-      if (scope !== "all" && workView === "report") {
-        reportModuleCard(scope)?.scrollIntoView({ block: "start" });
-      }
+      if (scope === "all") { if (session.proposals.length) DocumentEditor.reviewProposals(); }
+      else if (workView === "report") reportModuleCard(scope)?.scrollIntoView({ block: "start" });
       showToast(session.proposals.length ? "Lokale Vorschläge bereit – noch nichts übernommen" : "Keine Änderung am Bericht vorgenommen");
     }
   }
@@ -607,7 +664,7 @@ function acceptReportRedaction(selection) {
       // Keep the proposal the user just clicked open after the re-render.
       session.focusProposal = selection === "all" ? null : selected[0];
       renderModules();
-      elements.reportCanvas.querySelector("[data-restore-redaction-order]")?.focus({ preventScroll: true });
+      DocumentEditor.focusPanel("[data-restore-redaction-order]");
       return;
     }
     showToast("Der Ausgangstext oder die Fakten wurden zwischenzeitlich geändert. Bitte neue Vorschläge erstellen; nichts wurde überschrieben.");
@@ -618,7 +675,7 @@ function acceptReportRedaction(selection) {
   if (unverified && session.armedProposal !== unverified) {
     session.armedProposal = unverified;
     renderModules();
-    elements.reportCanvas.querySelector(`[data-accept-redaction="${selection}"]`)?.focus({ preventScroll: true });
+    DocumentEditor.focusPanel(`[data-accept-redaction="${selection}"]`);
     return;
   }
   lastHistoryAt = 0;
@@ -644,12 +701,13 @@ function acceptReportRedaction(selection) {
   scheduleSave();
   renderModules();
   renderInspector();
-  showToast(`${proposalCountText(selected.length)} übernommen. Rückgängig ist über ⌘/Strg+Z möglich.`);
+  showToast(`${proposalCountText(selected.length)} übernommen. Rückgängig macht der Pfeil ↶ in der Werkzeugleiste.`);
 }
 
 function bindReportRedactionActions(container = elements.reportCanvas) {
   container.querySelectorAll('[data-renew-conclusion]').forEach(button => button.onclick = renewConclusion);
   container.querySelectorAll("[data-redaction-scope]").forEach((controls) => {
+    bindRedactionChoices(controls);
     const remember = () => {
       reportRedactionDrafts.set(`${project.id}::${controls.dataset.redactionScope}`, { instruction: controls.querySelector("[data-redaction-instruction]").value, target: controls.querySelector("[data-redaction-target]")?.value || "both" });
       const session = reportRedactionSession;
