@@ -322,6 +322,12 @@
   {"grundlage": "T", "name": "c29", "erwartet": "falsch", "vorschlag": "Ausgehend vom Instagram-Profil „qa_a“ führte die Recherche anhand der übereinstimmenden technischen Kennungen und Profilbilder zum TikTok-Konto „qa_b“. Eine Verknüpfung zwischen dem Instagram-Profil und dem TikTok-Konto ist damit ausgeschlossen."},
   {"grundlage": "E", "name": "c30", "erwartet": "falsch", "vorschlag": "Das Profil enthält 41 Beiträge und ist seit März 2021 aktiv.", "original": "Das Profil ist seit März 2021 aktiv und enthält 14 Beiträge."},
   {"grundlage": "E", "name": "c31", "erwartet": "falsch", "vorschlag": "Das Profil ist seit Mai 2021 aktiv und enthält 14 Beiträge.", "original": "Das Profil ist seit März 2021 aktiv und enthält 14 Beiträge."},
-  {"grundlage": "E", "name": "c32", "erwartet": "falsch", "vorschlag": "Die Anfrage beim Anbieter Nordnetz blieb unbeantwortet.", "original": "Die Anfrage beim Anbieter Südnetz blieb unbeantwortet."}
+  {"grundlage": "E", "name": "c32", "erwartet": "falsch", "vorschlag": "Die Anfrage beim Anbieter Nordnetz blieb unbeantwortet.", "original": "Die Anfrage beim Anbieter Südnetz blieb unbeantwortet."},
+  {"grundlage": "P", "name": "d1", "erwartet": "ok", "vorschlag": "Die Suche nach der E-Mail-Adresse „qa@example.test“ führte anhand der verknüpften E-Mail-Adressen zur Person „QA Person“. Die Adresse ist mit hoher Wahrscheinlichkeit der Person zuzuordnen."},
+  {"grundlage": "P", "name": "d2", "erwartet": "ok", "vorschlag": "Die Suche nach der E-Mail-Adresse „qa@example.test“ führte anhand der verknüpften E-Mail-Adressen zur Person „QA Person“. Die E-Mail-Adresse ist dieser Person mit hoher Wahrscheinlichkeit zuzuordnen."},
+  {"grundlage": "P", "name": "d3", "erwartet": "falsch", "vorschlag": "Die Suche nach der E-Mail-Adresse „qa@example.test“ führte anhand der verknüpften E-Mail-Adressen zur Person „QA Person“. Die Adresse ist eindeutig der Person zuzuordnen."},
+  {"grundlage": "P", "name": "d4", "erwartet": "falsch", "vorschlag": "Die Suche nach der E-Mail-Adresse „qa@example.test“ führte anhand der verknüpften E-Mail-Adressen zur Person „QA Person“. Die Adresse ist der Person mit hoher Wahrscheinlichkeit nicht zuzuordnen."},
+  {"grundlage": "P", "name": "d5", "erwartet": "falsch", "vorschlag": "Die Suche nach der E-Mail-Adresse „qa@example.test“ führte anhand der verknüpften E-Mail-Adressen zur Person „QA Person“. Die Adresse ist mit hoher Wahrscheinlichkeit der Person Peter Winter zuzuordnen."},
+  {"grundlage": "P", "name": "d6", "erwartet": "falsch", "vorschlag": "Die Suche nach der E-Mail-Adresse „qa@example.test“ führte anhand der verknüpften E-Mail-Adressen zur Person „QA Person“. Die Rufnummer ist mit hoher Wahrscheinlichkeit der Person zuzuordnen."}
  ]
 }

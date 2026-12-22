@@ -2000,9 +2000,11 @@
     // names are clear. A quoted name is always checked against the record.
     const shortPerson = sentence => {
       const edge = contract.relations.length === 1 && contract.relations[0].identityAllowed ? contract.relations[0] : null;
-      if (!edge || /„/u.test(sentence) || !/\b(?:der|dieser) Person\b/u.test(sentence)) return null;
-      const other = [edge.sourceId, edge.targetId].map(id => contract.byId.get(id)).find(entity => entity?.kind !== 'person');
-      return other && [edge.sourceId, edge.targetId].every(id => mentions(text, id)) && namesEntity(sentence, other) ? edge : null;
+      if (!edge || !/\b(?:der|dieser) Person\b(?!\s*\p{Lu})/u.test(sentence)) return null;
+      const ends = [edge.sourceId, edge.targetId].map(id => contract.byId.get(id)), other = ends.find(entity => entity?.kind !== 'person');
+      // Either short name may already stand resolved with its own value.
+      if ([...sentence.matchAll(/„([^“]*)“/gu)].some(([, value]) => !ends.some(entity => reference(entity) === value))) return null;
+      return other && [edge.sourceId, edge.targetId].every(id => mentions(text, id)) && namesEntity(unquote(sentence), other) ? edge : null;
     };
     // Quoted values (a display name "Probe Person") are names, not claims.
     const unquoted = value => value.replace(/„[^“]*“/gu, '„…“');
