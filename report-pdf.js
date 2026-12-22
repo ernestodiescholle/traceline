@@ -52,7 +52,7 @@
     const paper = document.createElement('article');
     paper.className = 'preview-paper';
     paper.innerHTML = source.innerHTML;
-    paper.querySelectorAll('.document-block-tools,.live-block-actions,.live-review,.live-section-action').forEach(tool => tool.remove());
+    paper.querySelectorAll('.document-block-tools,.live-block-actions,.live-review,.live-section-action,.section-strip,.section-handle').forEach(tool => tool.remove());
     paper.querySelectorAll('.live-draft-shell').forEach(block => {
       if (!block.querySelector('[data-format-key]')?.textContent.trim()) block.remove();
     });

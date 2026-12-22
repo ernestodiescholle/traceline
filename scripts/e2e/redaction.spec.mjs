@@ -553,6 +553,7 @@ test('live report runs a scoped edit and the global review with an isolated mode
   await page.locator('#liveReportButton').click();
   const block = page.locator('[data-live-id=qa-profile]');
   await block.locator('h3').click();
+  await block.getByText('Aktionen',{exact:true}).click();
   await block.getByTitle('Mit KI bearbeiten').click();
   const side = page.locator('#liveReportTools');
   await side.locator('[data-redaction-target]').selectOption('text');

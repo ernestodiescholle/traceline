@@ -545,6 +545,7 @@ test('live report layout, entity details, context, inclusion, order and editing 
   const order = () => page.locator('[data-live-id]').evaluateAll(nodes => nodes.map(n => n.dataset.liveId));
   const original = await order();
   await offer.locator('h3').click();
+  await offer.getByText('Aktionen',{exact:true}).click();
   await offer.getByTitle('Details öffnen').click();
   await expect(side.locator('#inspector')).toBeVisible();
   await side.getByText('Canvas-Ausschnitt',{exact:true}).first().click();
@@ -561,7 +562,7 @@ test('live report layout, entity details, context, inclusion, order and editing 
   const nav = page.locator('#documentOutline');
   const entry = nav.locator('.live-nav-row').filter({has:page.locator('[data-target=syn-offer]')});
   await entry.locator('[data-target]').click();
-  await offer.getByLabel('Nach oben').click();
+  await entry.getByLabel('Nach oben').click();
   expect((await order()).indexOf('syn-offer')).toBe(original.indexOf('syn-offer')-1);
   await nav.getByText('Reihenfolge zurücksetzen').click();
   expect(await order()).toEqual(original);

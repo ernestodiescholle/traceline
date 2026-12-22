@@ -1749,7 +1749,7 @@ const defaultProject = () => ({
   },
   onboarding: false,
   modules: [],
-  report: { intro: { text: "", provider: "manual" }, conclusion: { text: "", provider: "manual" }, includeEvidenceAppendix: true, includeConfidenceScores: true, transitions: [] },
+  report: { intro: { text: "", provider: "manual" }, conclusion: { text: "", provider: "manual" }, includeEvidenceAppendix: true, includeConfidenceScores: false, transitions: [] },
   canvas: { positions: {}, connections: [], groups: [], coordinateVersion: 2, textScale: 1, rootColor: "#846b2f" },
 });
 
@@ -2600,6 +2600,12 @@ function syncReportGraph({ notify = false } = {}) {
   // while the original inputs are still known, before the next canvas edit.
   for (const module of project.modules) {
     const entry = project.report.graph.sections[module.id];
+    if (entry?.acceptedInputFingerprint && entry.acceptedInputFingerprint === entry.currentInputFingerprint && !isDocumentBlock(module)) {
+      entry.acceptedHeading = reportFactFromModule(module).heading;
+      entry.acceptedTitle = moduleTitle(module);
+      entry.acceptedLevel = confidenceAssessment(module).level;
+      entry.acceptedLabels = [...module.images,...(module.attachments || [])].map(file => [file.id,file.caption || '',file.name]);
+    }
     if (entry?.legacy && entry.legacyText === undefined && module.autoText !== false && !module.narrative
         && entry.acceptedInputFingerprint === entry.currentInputFingerprint && isModuleComplete(module)) {
       entry.legacyText = generateNarrative(module);

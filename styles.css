@@ -3106,3 +3106,11 @@ body.case-mode-documentation [data-canvas-start] { display: none !important; }
 #documentOutline .live-nav-row button.active { background:#e2eefb; }
 .live-nav-row small { grid-column:1/-1; grid-row:2; color:var(--text-secondary); }
 #documentOutline .live-nav-row button:last-child { grid-column:1/-1; font-size:12px; opacity:1; }
+.section-strip,.section-handle,.section-menu { position:absolute; z-index:4; right:0; background:var(--surface); border-radius:8px; box-shadow:var(--shadow-small); }
+.section-strip:not([hidden]) { display:flex; gap:3px; }
+.section-strip .button,.section-handle.button { min-height:20px; padding:3px 5px; font-size:12px; }
+.section-handle.button { left:calc(100% + 6px); right:auto; }
+.section-menu:not([hidden]) { top:100%; display:grid; padding:6px; min-width:190px; }
+#previewContent .module-report:has(.section-strip) .live-review { position:absolute; right:calc(100% + 9px); top:0; width:24px; height:24px; padding:0; font-size:0; }
+#previewContent .module-report:has(.section-strip) .live-review::before { content:'!'; font-size:14px; }
+#liveReportTools>div:last-child>button { display:block; margin-bottom:6px; white-space:normal; }

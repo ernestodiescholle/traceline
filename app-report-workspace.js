@@ -24,6 +24,22 @@ function paragraphReviewed(module, entry) {
   return Boolean(entry?.reviewedParagraph && entry.reviewedParagraph === paragraphReviewKey(module, entry));
 }
 
+function openReportChanges() {
+  const changes = [];
+  for (const m of reportIncludedModules()) {
+    if (isDocumentBlock(m)) continue;
+    const entry = project.report.graph?.sections[m.id];
+    const text = reportModuleText(m);
+    if (entry?.proposal || reportParagraphNeedsReview(m) || !text.trim())
+      changes.push({id:m.id,source:'Recherche',title:usedReportHeading(m),before:text,after:entry?.proposal?.text || ''});
+  }
+  if (reportRedactionSession?.projectId === project.id) {
+    for (const {job,suggestion} of reportRedactionSession.proposals)
+      changes.push({id:job.key,source:'KI',title:job.label,before:job.original.text,after:suggestion.text});
+  }
+  return changes;
+}
+
 function reportParagraphNeedsReview(module) {
   const entry = project.report.graph?.sections[module.id];
   return Boolean(entry?.acceptedInputFingerprint && entry.currentInputFingerprint
@@ -150,6 +166,7 @@ function showReportDocumentBlock(id) {
 function usedReportHeading(module, fact = reportFactFromModule(module)) {
   if (module.type === "freeText" && module.values.documentOnly === true) return String(module.values.reportHeading || "").trim();
   const entry = project.report.graph?.sections[module.id];
+  if (!fact.hasCustomHeading && typeof entry?.acceptedHeading === 'string' && entry.acceptedInputFingerprint !== entry.currentInputFingerprint) return entry.acceptedHeading;
   if (!fact.hasCustomHeading && module.autoText !== false && !module.narrative && entry?.legacy && entry.legacyText && entry.legacyHeading) return entry.legacyHeading;
   return fact.heading;
 }

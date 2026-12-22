@@ -12,7 +12,10 @@ function validateForPrint() {
 function buildReportReview() {
   const analysis = buildReportAnalysis();
   const basisHints = reportIncludedModules().filter(reportParagraphNeedsReview).map(module => ({
-    level: "info", message: reportParagraphReviewMessage, module,
+    level: "info", message: reportParagraphReviewMessage + (project.report.includeConfidenceScores !== false &&
+      project.report.graph?.sections[module.id]?.acceptedLevel != null &&
+      project.report.graph.sections[module.id].acceptedLevel !== confidenceAssessment(module).level
+      ? ' Bewertung jetzt ' + confidenceAssessment(module).level + '/3, Text noch auf altem Stand.' : ''), module,
   }));
   const checks = [...analysis.issues.filter(item => item.level !== "info"), ...basisHints, ...analysis.issues.filter(item => item.level === "info")];
   if (!analysis.summary.errorCount && !analysis.summary.warningCount && !basisHints.length) checks.unshift({ level: "ok", message: "Pflichtangaben, Quellen, Texte und Verkettungen sind formal plausibel" });
@@ -120,8 +123,17 @@ function numberReportFigures(paragraphs) {
 function collectReportData() {
   retireLegacyReportTransitions();
   const c = project.case;
-  const modules = reportIncludedModules()
-    .map(module => ({ ...module, images: module.images.filter(file => file.includeInReport !== false), attachments: (module.attachments || []).filter(file => file.includeInReport !== false) }));
+  const included = reportIncludedModules();
+  const modules = included.filter(m => isDocumentBlock(m) || reportModuleText(m).trim()).map(module => {
+    const entry = project.report.graph?.sections[module.id];
+    const pending = entry && entry.acceptedInputFingerprint !== entry.currentInputFingerprint;
+    const files = list => list.filter(file => file.includeInReport !== false).map(file => {
+      const row = pending && Array.isArray(entry.acceptedLabels) && entry.acceptedLabels.find(r => Array.isArray(r) && r[0] === file.id);
+      return row && typeof row[1] === 'string' && typeof row[2] === 'string' ? {...file,caption:row[1],name:row[2]} : file;
+    });
+    return {...module, printTitle:pending && typeof entry.acceptedTitle === 'string' ? entry.acceptedTitle : moduleTitle(module),
+      images:files(module.images),attachments:files(module.attachments || [])};
+  });
   const facts = modules.map(reportFactFromModule);
   modules.forEach((module, index) => { module.reportAssessmentVisible = facts[index].includeAssessment; });
   // The graph plans proposals. Export reads only the currently used text and
@@ -346,7 +358,7 @@ function renderEvidenceAppendix(modules) {
     ...(module.attachments || []).map((file) => ({ module, file, label: file.caption ? `${file.caption} (${file.name})` : file.name })),
   ]);
   if (!evidence.length) return "";
-  return `<section class="report-section evidence-appendix"><h2>Anlagen- und Belegverzeichnis</h2><table><thead><tr><th>Nr.</th><th>Beleg</th><th>Zuordnung</th><th>Dateiangaben</th><th>SHA-256</th></tr></thead><tbody>${evidence.map(({ module, file, label }, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(label)}</td><td>${escapeHtml(moduleDisplayLabel(module))} – ${escapeHtml(moduleTitle(module))}</td><td>${escapeHtml(file.type || "–")}${file.size ? `<br>${escapeHtml(formatFileSize(file.size))}` : ""}${file.addedAt ? `<br>Import: ${escapeHtml(formatDate(file.addedAt, true))} Uhr` : ""}</td><td class="hash-cell">${escapeHtml(file.sha256 || "nicht vorhanden")}</td></tr>`).join("")}</tbody></table></section>`;
+  return `<section class="report-section evidence-appendix"><h2>Anlagen- und Belegverzeichnis</h2><table><thead><tr><th>Nr.</th><th>Beleg</th><th>Zuordnung</th><th>Dateiangaben</th><th>SHA-256</th></tr></thead><tbody>${evidence.map(({ module, file, label }, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(label)}</td><td>${escapeHtml(moduleDisplayLabel(module))} – ${escapeHtml(module.printTitle ?? moduleTitle(module))}</td><td>${escapeHtml(file.type || "–")}${file.size ? `<br>${escapeHtml(formatFileSize(file.size))}` : ""}${file.addedAt ? `<br>Import: ${escapeHtml(formatDate(file.addedAt, true))} Uhr` : ""}</td><td class="hash-cell">${escapeHtml(file.sha256 || "nicht vorhanden")}</td></tr>`).join("")}</tbody></table></section>`;
 }
 
 function paragraphs(value) {
