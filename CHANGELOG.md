@@ -8,6 +8,7 @@
 - Hinweis zur Weitergabe: Versionen vor 0.26 behalten eigene Felder, zeigen sie aber außer bei „Weitere Angabe“ nur in der Suche. Bei „Weitere Angabe“ geht dort die Einstellung „Im Bericht ausgeben“ verloren. Vorgänge mit internen eigenen Feldern deshalb nur an Version 0.26 oder neuer weitergeben.
 - Die Entitätsdetails nennen im Titel die geöffnete Entität und beginnen mit ihren Angaben und eigenen Feldern. Weitere leere Felder sind eingeklappt; Bausteintyp und angeheftete Funde stehen darunter. Im geöffneten Vorgang führt „← Vorgänge“ zur Übersicht, der doppelte Knopf in der Kopfzeile entfällt.
 - Behoben: Eine Vollsicherung mit mehr als zehn Vorgängen, die als eigener Arbeitsbereich geöffnet wurde, endete mit „Ungültiges Journal des ZIP-Imports“, und TraceLine startete danach nicht mehr. Die Daten blieben erhalten; eine so blockierte Ablage öffnet diese Version wieder.
+- Die KI-Redaktion im Bericht hält den Rechercheweg zuverlässiger fest, und die Prüfung beanstandet zutreffende Umformulierungen seltener. Neu gemeldet werden verneinte Bewertungen, verneinte eigene Felder und zitierte Namen oder Kennungen, die im Ausgangstext nicht stehen.
 - „Änderungen“ bündelt Recherche- und KI-Vorschläge. Für die KI-Redaktion lassen sich einzelne Abschnitte auswählen.
 - In den Entitätsdetails lassen sich unter „Bericht“ Formulierungsbausteine an der Schreibstelle einfügen. „Verknüpfung“ ist in drei Fragen gegliedert, seltene Optionen sind eingeklappt.
 - Bei neuen OSINT-Vorgängen ist die Confidence-Anzeige zunächst ausgeschaltet.

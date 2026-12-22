@@ -257,4 +257,74 @@ for (const value of ['', 'üß😀', { text: 'abc'.repeat(6000) }, Array.from({l
   }
 }
 
+// Review of a redaction: faithful rephrasings pass, changed statements do not.
+{
+  const pair = (sourceType, sourceValues, type, values, basis, grade = 'probable') => {
+    const source = module('q', sourceType, sourceValues), target = module('z', type, values);
+    Object.assign(target.values, { derivedFromId: 'q', relationType: 'derived', relationBasis: basis, attributionStatus: grade, includeInReport: true });
+    const plan = W.planReportSection(W.buildFactGraph({ id: 'edit', case: {}, modules: [source, target], canvas: { connections: [], positions: {} }, report: {} }, options), 'z');
+    const sourceText = R.graphRuleDraft(plan);
+    const edit = output => L.reviewSectionOutput(`<berichtstext>${output}</berichtstext>`, {}, { task: 'editSection', scope: 'text', heading: '', sourceText, instruction: 'Flüssiger', reportPlan: plan }).errors;
+    return { plan, sourceText, codes: output => R.reviewGraphContract(output, plan).findings.map(item => item.code), edit };
+  };
+  const mail = { email: 'qa@example.test' };
+  const own = (key, value) => ({ customFields: [{ id: key, key, value, report: true }] });
+  const person = pair('email', mail, 'person', { name: 'QA Person' }, ['email']);
+  const lead = 'Die Suche nach der E-Mail-Adresse „qa@example.test“ führte über verknüpfte E-Mail-Adressen zur Person „QA Person“. ';
+  // The address may be named briefly; grade, polarity and object may not change.
+  assert.deepEqual([...person.codes(lead + 'Die Adresse „qa@example.test“ ist mit hoher Wahrscheinlichkeit der Person „QA Person“ zuzuordnen.')], []);
+  for (const claim of ['Die Adresse „qa@example.test“ ist eindeutig der Person „QA Person“ zuzuordnen.', 'Die Adresse „qa@example.test“ ist der Person „QA Person“ nicht zuzuordnen.',
+    'Die Adresse „fremd@example.test“ ist mit hoher Wahrscheinlichkeit der Person „QA Person“ zuzuordnen.', 'Das Konto „qa@example.test“ ist mit hoher Wahrscheinlichkeit der Person „QA Person“ zuzuordnen.',
+    'Die Adresse „qa@example.test“ ist mit hoher Wahrscheinlichkeit der Person „Andere Person“ zuzuordnen.']) assert(person.codes(lead + claim).length, claim);
+  // Active, passive and split wordings of the same research path.
+  const domain = pair('email', mail, 'domain', { domain: 'ziel.example' }, ['email']);
+  const tail = ' Zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „ziel.example“ besteht mit hoher Wahrscheinlichkeit ein Zusammenhang.';
+  for (const path of ['Über verknüpfte E-Mail-Adressen konnte die Suche nach der E-Mail-Adresse „qa@example.test“ zur Domain „ziel.example“ führen.',
+    'Durch die Suche nach der E-Mail-Adresse „qa@example.test“ wurde anhand verknüpfter E-Mail-Adressen die Domain „ziel.example“ identifiziert.'])
+    assert(!domain.codes(path + tail).includes('PATH_DIRECTION'), path);
+  for (const path of ['Über verknüpfte E-Mail-Adressen konnte die Suche nach der Domain „ziel.example“ zur E-Mail-Adresse „qa@example.test“ führen.',
+    'Durch die Suche nach der Domain „ziel.example“ wurde anhand verknüpfter E-Mail-Adressen die E-Mail-Adresse „qa@example.test“ identifiziert.',
+    'Über verknüpfte E-Mail-Adressen konnte die Suche nach der E-Mail-Adresse „qa@example.test“ nicht zur Domain „ziel.example“ führen.',
+    'Die Suche nach der E-Mail-Adresse „qa@example.test“ könnte über verknüpfte E-Mail-Adressen zur Domain „ziel.example“ führen.',
+    'Über verknüpfte E-Mail-Adressen wurde ein Zusammenhang zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „ziel.example“ hergestellt.'])
+    assert(domain.codes(path + tail).includes('PATH_DIRECTION'), path);
+  // "Verbindung" grades the same pair; grade, polarity and endpoints stay checked.
+  const step = 'Die Suche nach der E-Mail-Adresse „qa@example.test“ führte über die Verknüpfung von E-Mail-Adressen zur Domain „ziel.example“. ';
+  assert.deepEqual([...domain.codes(step + 'Zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „ziel.example“ besteht mit hoher Wahrscheinlichkeit eine Verbindung.')], []);
+  for (const claim of ['Zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „ziel.example“ besteht eindeutig eine Verbindung.', 'Zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „ziel.example“ besteht eine Verbindung.',
+    'Zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „ziel.example“ besteht mit hoher Wahrscheinlichkeit keine Verbindung.', 'Zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „fremd.example“ besteht mit hoher Wahrscheinlichkeit eine Verbindung.'])
+    assert(domain.codes(step + claim).length, claim);
+  // A quoted value from nowhere is reported anywhere in an edit, unless the instruction supplies it.
+  assert(domain.edit(domain.sourceText + ' Die Domain gehört zur „Beispiel GmbH“.').some(error => error.includes('Beispiel GmbH')));
+  assert.deepEqual([...domain.edit(domain.sourceText)], []);
+  assert(domain.edit(domain.sourceText.replace('ein Zusammenhang', 'kein Zusammenhang')).length);
+  assert(domain.codes('Anhand verknüpfter E-Mail-Adressen wurde ein Zusammenhang zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „ziel.example“ festgestellt.' + tail).includes('PATH_DIRECTION'));
+  assert.deepEqual([...domain.codes(step + 'Zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „ziel.example“ besteht mit hoher Wahrscheinlichkeit ein Zusammenhang, weitere Angaben liegen nicht vor.')], []);
+  assert(domain.codes(step + 'Ein Zusammenhang zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „ziel.example“ ist mit hoher Wahrscheinlichkeit nicht gegeben.').length);
+  // Two features in one phrase count for both, unless one of them differs.
+  const tiktok = pair('instagram', { username: 'qa_a' }, 'tiktok', { username: 'qa_b' }, ['identifier', 'profileImage'], 'definite');
+  const both = reason => tiktok.codes(`Die Recherche führte vom Instagram-Profil „qa_a“ zum TikTok-Konto „qa_b“. ${reason} ist die Verknüpfung zwischen dem Instagram-Profil „qa_a“ und dem TikTok-Konto „qa_b“ eindeutig gegeben.`);
+  for (const reason of ['Da sowohl die technischen Kennungen als auch die Profilbilder übereinstimmen,', 'Aufgrund übereinstimmender technischer Kennungen und Profilbilder'])
+    assert.deepEqual([...both(reason)], [], reason);
+  for (const reason of ['Da die technischen Kennungen übereinstimmen,', 'Aufgrund übereinstimmender technischer Kennungen und abweichender Profilbilder', 'Da weder die technischen Kennungen noch die Profilbilder übereinstimmen,',
+    'Da die technischen Kennungen und die Profilbilder nicht übereinstimmen,']) assert(both(reason).length, reason);
+  // Own fields: same words in the same order, or the named property for "ja"/"nein".
+  const kept = (value, text, key = 'Auffälligkeit') => R.ownFieldKept(text, { key, value });
+  const mark = 'Kratzer hinten links, Aufkleber „Beispiel“';
+  assert(kept(mark, 'Auffällig sind ein Kratzer hinten links sowie ein Aufkleber mit der Aufschrift „Beispiel“.'));
+  for (const text of ['Auffällig sind ein Kratzer hinten rechts sowie ein Aufkleber mit der Aufschrift „Beispiel“.', 'Auffällig sind ein Kratzer hinten links und kein Aufkleber „Beispiel“.',
+    'Auffällig ist kein Kratzer hinten links, Aufkleber „Beispiel“ fehlt.', 'Auffällig ist ein Aufkleber „Beispiel“, dazu ein Kratzer hinten links.', 'Auffällig ist ein Kratzer hinten links. Es gibt einen Aufkleber „Beispiel“.',
+    'Auffällig sind ein Kratzer hinten links, zwei Dellen und ein Aufkleber „Beispiel“.', 'Auffällig ist ein Kratzer hinten links.']) assert(!kept(mark, text), text);
+  assert(!kept('A-17', 'Die Gerätenummer lautet A 17.') && !kept('Halle 3', 'Der Standort ist die Halle Nummer 3.'));
+  for (const [value, text, expected] of [['ja', 'Das Profil ist verifiziert und zeigt drei Beiträge.', true], ['ja', 'Das Profil ist nicht verifiziert.', false], ['ja', 'Das Profil ist möglicherweise verifiziert.', false],
+    ['nein', 'Das Profil ist nicht verifiziert.', true], ['nein', 'Das Profil ist verifiziert.', false], ['ja', 'Das Profil zeigt drei Beiträge.', false]]) assert.equal(kept(value, text, 'Verifiziert'), expected, `${value}: ${text}`);
+  const insta = pair('email', mail, 'instagram', { username: 'qa_ziel', ...own('Verifiziert', 'ja') }, ['email']);
+  const verified = insta.sourceText.replace(/[^.]*Verifiziert[^.]*\./u, ' Das Profil ist verifiziert.');
+  assert.notEqual(verified, insta.sourceText); assert.deepEqual([...insta.edit(verified)], []);
+  assert(insta.edit(verified.replace('ist verifiziert', 'ist nicht verifiziert')).length);
+  // The path is handed over as its own duty; a root path keeps its opening sentence.
+  const prompt = L.buildMessages({}, { task: 'editSection', scope: 'text', sourceText: domain.sourceText, instruction: 'Flüssiger', reportPlan: domain.plan });
+  assert(prompt.userPrompt.includes('"rechercheweg":{"von":"E-Mail-Adresse „qa@example.test“","zu":"Domain „ziel.example“"}') && /rechercheweg/u.test(prompt.systemPrompt));
+}
+
 console.log(`Report graph: ${Object.keys(registry).length} registry types; dependencies, convergence, chains/cycles, fingerprints, legacy/restart, acceptance, rejection, visual isolation and manual text: PASS`);
