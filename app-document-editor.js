@@ -505,9 +505,15 @@ const DocumentEditor = (() => {
       filter.add(new Option(label+' ('+counts[key]+')',key));
     filter.value = session.filter;
     filter.onchange = () => { session.filter = filter.value; buildOutline(); };
-    outline.replaceChildren(filter);
+    const jump = (label,selector) => button(label,() => {
+      const field = paper().querySelector(selector);
+      field.scrollIntoView({block:'center'});
+      field.focus({preventScroll:true});
+    });
+    outline.replaceChildren(filter,jump('Einleitung','.report-intro'));
     if (project.report.originalModuleOrder) outline.append(button('Reihenfolge zurücksetzen',() => reorderLive(null,null,'before',true)));
-    for (const m of ReportWorkspace.filterModules(reportListModules(),session.filter)) {
+    const visible = ReportWorkspace.filterModules(reportListModules(),session.filter);
+    for (const [index,m] of visible.entries()) {
       const row = document.createElement('div');
       row.className = 'live-nav-row';
       const included = m.values.includeInReport !== false;
@@ -515,14 +521,27 @@ const DocumentEditor = (() => {
         () => isDocumentBlock(m) ? changeKind(m) : openSide('details',m));
       nav.classList.toggle('active',session.id === m.id);
       if (!session.blocks.has(m.id)) nav.title = included ? 'Angaben vervollständigen' : 'Nicht im Bericht';
-      const toggle = button(included ? '−' : '+',() => {
+      const toggle = button(included ? 'Aus Bericht entfernen' : 'In Bericht aufnehmen',() => {
         setReportIncluded(m,!included);
         if (session.side?.id === m.id) closeSide();
         refresh(null);
       });
       toggle.title = included ? 'Aus Bericht entfernen' : 'In Bericht aufnehmen';
       toggle.setAttribute('aria-label',toggle.title);
-      row.append(nav,toggle);
+      nav.dataset.target = m.id;
+      row.append(nav);
+      const state = document.createElement('small');
+      state.textContent = !included ? 'Nicht im Bericht' : !isModuleComplete(m) ? 'Unvollständig' :
+        reportParagraphNeedsReview(m) || project.report.graph?.sections[m.id]?.proposal ? 'Änderung offen' : '';
+      row.append(state);
+      for (const delta of [-1,1]) {
+        const target = visible[index+delta];
+        const move = button(delta < 0 ? '↑':'↓', () => reorderLive(m.id,target.id,delta < 0 ? 'before':'after'));
+        move.disabled = !target;
+        move.setAttribute('aria-label',delta < 0 ? 'Nach oben':'Nach unten');
+        row.append(move);
+      }
+      row.append(toggle);
       row.draggable = true;
       row.ondragstart = e => { session.drag = m.id; e.dataTransfer.setData('application/x-traceline-order','move'); };
       row.ondragover = e => {
@@ -542,6 +561,7 @@ const DocumentEditor = (() => {
       };
       outline.append(row);
     }
+    outline.append(jump('Abschluss','.report-conclusion p'));
     outline.scrollTop = top;
   }
 

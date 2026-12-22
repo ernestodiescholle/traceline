@@ -3101,3 +3101,8 @@ body.case-mode-documentation [data-canvas-start] { display: none !important; }
 .live-check #previewReview ul { grid-template-columns:1fr; }
 .live-check #previewReview li { font-size:15px; }
 .live-check [data-review-toggle] { display:none; }
+#documentOutline .live-nav-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:3px; border-bottom:1px solid var(--separator); padding:4px 0; }
+#documentOutline .live-nav-row button:first-child { grid-column:1; grid-row:1; background:transparent; border:0; }
+#documentOutline .live-nav-row button.active { background:#e2eefb; }
+.live-nav-row small { grid-column:1/-1; grid-row:2; color:var(--text-secondary); }
+#documentOutline .live-nav-row button:last-child { grid-column:1/-1; font-size:12px; opacity:1; }
