@@ -1056,38 +1056,118 @@
     }
     return paths;
   }
-  // An own field may be rephrased only as far as its statement provably stays:
-  // all its words in their order, joined by nothing but articles, prepositions
-  // and conjunctions, with the same polarity. "ja"/"nein" may turn into the
-  // named property itself ("Verifiziert: ja" -> "ist verifiziert").
-  const ownValueGlue = /^(?:ein\p{L}{0,2}|der|die|das|den|dem|des|und|sowie|mit|am|im|an|in|auf|aufschrift|bezeichnung)$/iu;
-  const ownNegation = value => (value.match(/\b(?:nicht|kein\p{L}*|ohne|weder|un(?:klar|bekannt))\b/giu) || []).length;
-  function ownFieldKept(text, field) {
-    const value = cleanPart(field.value), key = cleanPart(field.key);
-    const exact = new RegExp(`(?<![\\p{L}\\p{N}])${value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?![\\p{L}\\p{N}])`,'gu');
-    if ([...text.matchAll(exact)].some(match => !/\b(?:nicht|kein\p{L}*|ohne)\s+[„"]?$/iu.test(text.slice(0, match.index)))) return true;
-    const words = input => (String(input).toLocaleLowerCase('de-DE').match(/[\p{L}\p{N}]+(?:[.,:/-][\p{L}\p{N}]+)*/gu) || []);
-    if (/^(?:ja|nein)$/iu.test(value)) {
-      const property = words(key);
-      if (property.length !== 1 || property[0].length < 5) return false;
-      return splitSentences(text).some(line => {
-        const clause = line.split(/[,;]|\s(?:und|sowie|aber|jedoch)\s/u).find(part => words(part).includes(property[0]));
-        return Boolean(clause) && new RegExp(`\\b(?:ist|war|wurde|wird|gilt)\\b`,'iu').test(line)
-          && ownNegation(clause) === (/^nein$/iu.test(value) ? 1 : 0)
-          && !/\b(?:möglich\p{L}*|vermutlich|wahrscheinlich|angeblich|vielleicht|ob|falls|soll\p{L}*|könnte\p{L}*)\b/iu.test(clause);
-      });
-    }
-    const wanted = words(value);
-    if (wanted.length < 3) return false;
-    return splitSentences(text).some(line => {
-      const found = words(line);
-      for (let start = found.indexOf(wanted[0]); start >= 0; start = found.indexOf(wanted[0], start + 1)) {
-        let at = start, next = 0;
-        while (at < found.length && next < wanted.length && (found[at] === wanted[next] || ownValueGlue.test(found[at]))) { if (found[at] === wanted[next]) next++; at++; }
-        if (next === wanted.length && !/^(?:nicht|kein\p{L}*|ohne)$/iu.test(found[start-1] || '') && !/^(?:nicht|fehl\p{L}*)$/iu.test(found[at] || '')) return true;
+  // What a reworded sentence says, not how it is built. One place for the few
+  // words that turn, strengthen or weaken a statement.
+  const wording = {
+    // "nicht nur …", "nicht bloß …" and "kein Zweifel" do not negate anything.
+    aside: /\bnicht\s+(?:nur|bloß|lediglich|allein)\b[^,;.!?]*|\b(?:kein\p{L}*|ohne)\s+(?:\p{L}+\s+)?Zweifel\b/giu,
+    reversed: /\b(?:nicht|kein\p{L}*|weder|niemals|ausgeschlossen|auszuschließen|widerlegt|verneint|unwahrscheinlich|fehl(?:t|te|en|ten|end\p{L}*))\b/iu,
+    stronger: /\b(?:gesichert\p{L}*|sicher|Sicherheit|erwiesen\p{L}*|definitiv\p{L}*|ausschließlich)\b|\baußer\s+(?:\p{L}+\s+)?Zweifel\b|\bsteht\s+(?:\p{L}+\s+)?fest\b/iu,
+    weaker: /\b(?:möglich(?:e|er|en|es|erweise)?|womöglich|allenfalls|höchstens|eventuell|vielleicht|denkbar\p{L}*|angeblich\p{L}*|scheinbar\p{L}*|\p{L}*hypothese\p{L}*|vermut\p{L}*|geringe[rn]?)\b/iu,
+    open: /^\s*ob\b|\b(?:offen|unklar|ungeklärt|unbekannt)\b/iu,
+    former: /\b(?:früher|ehemals|einst|zuvor|nicht\s+mehr)\b/iu,
+  };
+  const unquote = value => value.replace(/„[^“]*“/gu, '„“');
+  const plainWording = value => unquote(value).replace(wording.aside, ' ');
+  const isReversed = value => wording.reversed.test(plainWording(value));
+  const wordStems = value => (String(value).toLocaleLowerCase('de-DE').match(/[\p{L}\p{N}]+(?:[.,:/-][\p{L}\p{N}]+)*/gu) || [])
+    .map(word => word.length > 4 ? word.replace(/(?:en|er|es|em|e|n|s)$/u, '') : word);
+  // "Verifiziert", "Verifizierung" and "unverifiziert" name one property.
+  const propertyRoot = stem => stem.replace(/^ge(?=\p{L}{4})/u, '').replace(/(?:ierung|iert|ung|t)$/u, '');
+  const namesProperty = (stems, key) => key.every(part => {
+    const base = propertyRoot(part);
+    return stems.some(stem => stem === part || (base.length > 4 && propertyRoot(stem.replace(/^un(?=\p{L}{5})/u, '')).startsWith(base)));
+  });
+  const deniesProperty = (stems, key) => stems.some(stem => /^un/u.test(stem) && namesProperty([stem.slice(2)], key.slice(-1)));
+  const coordinated = value => value.split(/[,;]\s*|\s+(?:und|sowie|als auch|aber|jedoch|sondern|während|wobei)\s+/u).filter(part => part.trim());
+  // Nouns that name an object of this section in running text.
+  function graphEntityNouns(entity) {
+    if (graphAccount(entity)) return entity.platform ? [`${entity.platform}-${entity.subjectNoun || 'Konto'}`, entity.platform] : [];
+    const label = graphObjectLabel(entity).replace(/\s*„[\s\S]*$/u, '');
+    return [label, ...({ email: ['Mailadresse', 'Adresse'], phone: ['Telefonnummer', 'Handynummer', 'Nummer'] }[entity.kind] || [])];
+  }
+  const namesEntity = (part, entity) => Boolean(graphReferenceValue(entity) && part.includes(graphReferenceValue(entity)))
+    || graphEntityNouns(entity).some(noun => new RegExp(`(?<![\\p{L}-])${noun.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}-])`, 'u').test(part));
+  /** '' while the statement of an own field is kept, else what to look at. */
+  function ownFieldIssue(text, field, target = null, others = []) {
+    const value = cleanPart(field.value), key = wordStems(field.key), segments = coordinated(value).map(wordStems).filter(part => part.length);
+    const flag = /^(?:ja|nein)$/iu.test(value) ? value.toLocaleLowerCase('de-DE') : '';
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), exact = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'u');
+    // Identifiers and single words stay literal; a description may be reworded.
+    const literal = !flag && wordStems(value).length < 3;
+    const certain = part => !(wording.weaker.test(plainWording(part)) && !wording.weaker.test(value)) && !(wording.former.test(part) && !wording.former.test(value)) && !(wording.open.test(part) && !wording.open.test(value));
+    let issue = 'missing';
+    const found = new Set();
+    for (const sentence of splitSentences(text)) {
+      const parts = literal && exact.test(sentence) ? sentence.split(/;\s*|,\s+(?![^„]*“)/u) : coordinated(sentence);
+      let subject = '';
+      const hits = [];
+      for (const [index, part] of parts.entries()) {
+        const foreign = others.some(entity => namesEntity(part, entity));
+        const own = target && (namesEntity(part, target) || (graphAccount(target) && /(?<![\p{L}-])(?:Profil|Konto|Account|Kanal)/u.test(part)));
+        if (own) subject = 'target'; else if (foreign) subject = 'other';
+        const stems = wordStems(part), named = flag && namesProperty(stems, key);
+        let hit = false, right = true;
+        if (flag) {
+          if (!key.length || !named) continue;
+          const stated = stems.find(stem => stem === 'ja' || stem === 'nein');
+          hit = true;
+          right = stated ? stated === flag : (isReversed(part) || deniesProperty(stems, key)) === (flag === 'nein') && certain(part);
+        } else if (literal) {
+          hit = exact.test(part); if (hit) found.add(0);
+          right = isReversed(part.replace(value, '')) === false && certain(part);
+        } else segments.forEach((segment, number) => {
+          if (!segment.every(stem => stems.includes(stem))) return;
+          hit = true; found.add(number);
+          right &&= isReversed(part) === isReversed(value) && certain(part);
+        });
+        if (!hit) continue;
+        hits.push(index);
+        if (!right) return 'changed';
+        if (subject === 'other') return 'subject';
+        if (flag) issue = '';
       }
-      return false;
-    });
+      // "Kratzer, zwei Dellen und Aufkleber": a bare extra item inside the list.
+      if (hits.length > 1 && parts.slice(hits[0], hits.at(-1)).some((part, offset) => !hits.includes(hits[0] + offset)
+        && /^\s*(?:\p{Ll}+\s+){0,2}\p{Lu}[\p{L}-]+\s*$/u.test(part))) return 'changed';
+    }
+    return flag ? issue : found.size === (literal ? 1 : segments.length) ? '' : 'missing';
+  }
+  // Role of an object in a described search, read from the words before it:
+  // "Suche nach X", "ausgehend von X" start there, "führte zu X" ends there.
+  function graphPathRole(sentence, entity) {
+    const index = graphMentionIndex(sentence, entity);
+    if (index < 0) return '';
+    const lead = sentence.slice(0, index).replace(/(?<=\s)(?!Such|Recherch)\p{Lu}[\p{L}-]*\s*$/u, '')
+      .replace(/(?<=^|\s)(?:de[rmns]|die|das|diese[mnrs]?|eine[mnrs]?)\s*$/iu, '').trimEnd();
+    // "Recherche zu X" starts at X, "führte die Recherche zu X" ends there.
+    const toward = /(?<!\p{L})(?:zu|zum|zur|auf)$/iu.test(lead);
+    if (toward && pathVerb.test(unquote(lead))) return 'target';
+    if (/(?:such|recherch|abfrag|prüf|auswert|analys|eingab)\p{L}*(?:\s+(?:nach|zu|zum|zur|mit|von|vom|über|bei|beim))?$/iu.test(lead)
+      || /\bgesucht\s+(?:\p{L}+\s+){0,2}nach$/iu.test(lead) || /\b(?:begann|startete)\s+(?:mit|bei|beim)$/iu.test(lead)
+      || /(?<!\p{L})(?:von|vom|über|durch|mithilfe|mittels|anhand)$/iu.test(lead)) return 'start';
+    return toward ? 'target' : '';
+  }
+  const pathVerb = /(?<!\p{L})(?:(?:weiter|hin)?ge?führt|führ(?:t|te|ten|en)|erg(?:ab|aben|ibt)|brachten?|lieferten?|stie(?:ß|ßen)|(?:auf)?(?:gefunden|find(?:en|et|bar))|fand(?:en)?|ermittel\p{L}*|identifizier\p{L}*|fest(?:zu)?(?:ge)?stell\p{L}*|entdeck\p{L}*|erreich\p{L}*|ausgehend|ausging\p{L}*|gelangten?|geschlossen|zurückgeführt|in\s+Verbindung\s+(?:gebracht|bringen)|begann|folgte|verlief|verwies\p{L}*)(?!\p{L})/iu;
+  /** 'kept', 'reversed' or 'missing' for the documented step source -> target. */
+  function graphPathState(sentences, source, target) {
+    let state = 'missing';
+    const passages = sentences.flatMap((sentence, index) => [{ passage: sentence, joined: false },
+      ...(index ? [{ passage: `${sentences[index - 1]} ${sentence}`, joined: true }] : [])]);
+    for (const { passage, joined } of passages) {
+      if (!pathVerb.test(unquote(passage)) || /\b(?:könnten?|würden?)\b/iu.test(passage)) continue;
+      const from = graphPathRole(passage, source), to = graphPathRole(passage, target);
+      if (graphMentionIndex(passage, source) < 0 || graphMentionIndex(passage, target) < 0) continue;
+      // Two sentences form one step only if the first really opens a search.
+      if (joined && from !== 'start') continue;
+      if (from === 'target' || to === 'start') { if (!joined) return 'reversed'; continue; }
+      if (isReversed(passage)) continue;
+      // "ein Zusammenhang zwischen A und B wurde festgestellt" tells no search.
+      // "B wurde im Zusammenhang mit A gefunden" does: B is the find.
+      if (!from && !to && /\b(?:Zusammenhang|Verbindung|Verknüpfung|Bezug)\b(?!\s+mit\s+(?:der|dem|dieser|diesem)\b[^.!?]*(?:gefunden|ermittelt|identifiziert|entdeckt))/u.test(passage) && !/\b(?:Suche|Recherche)\b/u.test(passage)) continue;
+      state = 'kept';
+    }
+    return state;
   }
   function graphContract(plan) {
     const entities = plan.sectionFacts || plan.facts;
@@ -1555,10 +1635,6 @@
     const sentences = splitSentences(text);
     const pathSentences = graphPathSentences(sentences);
     const reference = graphReferenceValue;
-    const before = (sentence, first, second) => {
-      const a = graphMentionIndex(sentence, first), b = graphMentionIndex(sentence, second);
-      return a >= 0 && b >= 0 && (first.kind === 'caseRoot' || a < b);
-    };
     // A platform name ("zwischen Facebook und X") names an account when that
     // platform occurs only once in this paragraph.
     const platformOnce = entity => entity?.platform && contract.entities.filter(other => other.platform === entity.platform).length === 1;
@@ -1578,6 +1654,10 @@
         if (plural || noObject || fact.participants.some(id => mentions(sentence, id))) return true;
       }
       if (pathSentences.some(path=>path.includes(sentence) && refs.every(ref=>path.includes(ref)))) return true;
+      // "Zu demselben Konto führte …" takes up the object of the sentence before.
+      const earlier = sentences[sentences.indexOf(sentence) - 1] || '';
+      if (/\b(?:dasselbe|demselben|diese[ms])\s+(?:\p{L}+-)?(?:Profil|Konto|Account|Kanal)/iu.test(sentence)
+        && fact.participants.some(id => mentions(sentence, id)) && fact.participants.every(id => mentions(sentence, id) || mentions(earlier, id))) return true;
       if (!/beide|Abgleich|Bezug|Beziehung|Verbindung|Verknüpfung|Zuordnung|Zusammenhang|Übereinstimmung|Hinter/iu.test(sentence)) return false;
       for (let index=0;index<sentences.length;index++) {
         if (sentences[index] !== sentence) continue;
@@ -1598,28 +1678,40 @@
     };
     for (const fact of contract.facts) {
       const refs = fact.participants.map(id=>reference(contract.byId.get(id))).filter(Boolean);
-      if (refs.some(value=>!text.includes(value))) fail(fact,'ENDPOINT_MISSING','Ein dokumentierter Relationsendpunkt fehlt oder seine Schreibweise wurde verändert.');
+      if (refs.some(value=>!text.includes(value))) fail(fact,'ENDPOINT_MISSING','Bitte die genannten Funde prüfen: Eine Seite der Verbindung fehlt oder ist anders geschrieben.');
       if (fact.kind === 'relation') {
         const source = reference(contract.byId.get(fact.edge.sourceId)), target = reference(contract.byId.get(fact.edge.targetId));
         if (fact.value === 'derived' && !plan.limitations.length && contract.byId.get(fact.edge.sourceId).kind === 'caseRoot') {
-          if (!sentences.some(sentence=>/(?:Ausgangsinformationen|Informationsgrundlage)/iu.test(sentence) && sentence.includes(target)
-            && /führte|führten|ergab|ausgehend|ausging/iu.test(sentence) && !/\b(?:nicht|kein\w*)\b/iu.test(sentence))) {
-            fail(fact,'ROOT_PATH_MISSING','Die Herleitung von der Informationsgrundlage zum Ziel fehlt. Sie muss als Rechercheweg erhalten bleiben.');
+          // "Das Profil wurde identifiziert" keeps the step once the text names its basis.
+          if (!/(?:Ausgangsinformationen|Informationsgrundlage)/iu.test(text)
+            || !sentences.some(sentence => sentence.includes(target) && pathVerb.test(unquote(sentence)) && !isReversed(sentence))) {
+            fail(fact,'ROOT_PATH_MISSING','Der Weg von den Ausgangsinformationen zum Fund ist im Vorschlag nicht mehr erkennbar.');
           }
         }
-        if (fact.value === 'derived' && !plan.limitations.length && source && target && source !== target) {
-          const paths = pathSentences.filter(sentence => /führte|ergab|ausgehend|ausging|verlief|begann\b[\s\S]+(?:\bfolgte\b|identifiziert|festgestellt|gefunden|ermittelt|stieß|erreicht)|vom?\b[^.!?]+\bzu[mr]?\b|(?:^|[^\p{L}])(?:[Vv]om|[Vv]on\s+de[mr])\s.+\b(?:gefunden|ermittelt|festgestellt|identifiziert)\b|(?:^|[^\p{L}])über\s.+\b(?:gefunden|festgestellt|ermittelt|identifiziert|aufgefunden|entdeckt|erreicht)\b|(?:^|[^\p{L}])(?:durch|anhand|mithilfe)\s(?!.*\b(?:Zusammenhang|Verbindung|Verknüpfung|Bezug)\b).+\b(?:gefunden|festgestellt|ermittelt|identifiziert|aufgefunden|entdeckt|erreicht)\b|\bstie(?:ß|ßen)\b.*\bauf\b|\bkonnten?\b.+\bzu[mr]?\b.+\bführen\b/iu.test(sentence) && sentence.includes(source) && sentence.includes(target));
-          if (!paths.some(sentence => before(sentence, contract.byId.get(fact.edge.sourceId), contract.byId.get(fact.edge.targetId)) && !/\b(?:nicht|kein\w*)\b/iu.test(sentence))) fail(fact,'PATH_DIRECTION','Rechercheweg oder Richtung fehlt bzw. wurde verändert.');
+        if (fact.value === 'derived' && !plan.limitations.length && source && target && fact.edge.sourceId !== fact.edge.targetId) {
+          const from = contract.byId.get(fact.edge.sourceId), to = contract.byId.get(fact.edge.targetId), state = graphPathState(sentences, from, to);
+          if (state !== 'kept') fail(fact, 'PATH_DIRECTION', state === 'reversed'
+            ? `Bitte die Richtung des Recherchewegs prüfen. Dokumentiert ist: von ${graphObjectLabel(from)} zu ${graphObjectLabel(to)}.`
+            : `Der Rechercheweg von ${graphObjectLabel(from)} zu ${graphObjectLabel(to)} ist im Vorschlag nicht mehr erkennbar.`);
         }
-        if (fact.value !== 'derived' && !sentences.some(sentence => graphRelationSupported(sentence, fact.edge, contract.byId))) fail(fact,'RELATION_MEANING','Die konkrete Beziehung fehlt oder ihre Richtung bzw. Bedeutung wurde verändert.');
+        if (fact.value !== 'derived' && !sentences.some(sentence => graphRelationSupported(sentence, fact.edge, contract.byId))) fail(fact,'RELATION_MEANING','Bitte die Beziehung prüfen: Art oder Richtung könnten sich verändert haben.');
       } else if (fact.kind === 'feature') {
         const language = graphFeatureLanguage[fact.value];
-        if (!language) { fail(fact,'UNKNOWN_FEATURE','Automatische Prüfung nicht eindeutig: unbekannte Merkmalsart.'); continue; }
+        if (!language) { fail(fact,'UNKNOWN_FEATURE','Dieses Merkmal lässt sich nicht automatisch vergleichen. Bitte selbst prüfen.'); continue; }
         // A quoted value ("muster.zahlung@…") is data, not a mention of the payment.
         const related = contract.relations.find(edge => edge.id === fact.relationId);
         const first = contract.byId.get(related.sourceId), second = contract.byId.get(related.targetId);
         const comparisons = [false,true].map(dative => comparisonReason(fact.value, first, second, dative)).filter(Boolean);
-        const matches = sentences.filter(sentence => language.match.test(fact.value === 'payment' ? sentence.replace(/„[^“]*“/gu,'') : sentence)
+        // "Profilbilder und Kennungen stimmen überein": the noun and the match in
+        // one sentence are enough unless the noun itself is said to differ.
+        const noun = { profileImage: 'Profil(?:bild|foto)\\p{L}*', username: '(?:Benutzer|Nutzer)name\\p{L}*', displayName: 'Anzeigename\\p{L}*', email: '(?:E-Mail-Adresse|Mailadresse)\\p{L}*',
+          phone: '(?:Ruf|Telefon|Handy|Mobil)nummer\\p{L}*', identifier: 'Kennung\\p{L}*' }[fact.value];
+        const looseFeature = noun && !comparisonReason(fact.value, contract.byId.get(contract.relations.find(edge => edge.id === fact.relationId).sourceId), contract.byId.get(contract.relations.find(edge => edge.id === fact.relationId).targetId))
+          ? sentence => new RegExp(`(?<![\\p{L}-])${noun}(?!\\s*„)`, 'iu').test(sentence)
+            && /(?:übereinstimm|überein(?!\p{L})|identisch|gleich(?!zeitig|falls|wohl)|verknüpf)/iu.test(unquote(sentence))
+            && !new RegExp(`(?:abweichend|unterschiedlich|verschieden|weder)\\p{L}*\\s+(?:\\p{L}+\\s+){0,2}${noun}|\\bnoch\\s+(?:\\p{L}+\\s+)?${noun}`, 'iu').test(sentence)
+          : () => false;
+        const matches = sentences.filter(sentence => looseFeature(sentence) || language.match.test(fact.value === 'payment' ? sentence.replace(/„[^“]*“/gu,'') : sentence)
           || (fact.value === 'email' && sentence && sentence === registrationByEmail(related, first, second))
           || comparisons.some(value => sentence.includes(value))
           || (fact.value === 'displayName' && /dokumentierten Anzeigenamens?\b/u.test(sentence)));
@@ -1649,42 +1741,67 @@
           }
         }
         if (comparisons.length && !matches.some(line => comparisons.some(value => line.includes(value)) && scopedSentence(line, fact))) {
-          fail(fact,'COMPARISON_CHANGED','Abweichende Angaben dürfen nicht als Übereinstimmung dargestellt werden.');
+          fail(fact,'COMPARISON_CHANGED','Bitte die Übereinstimmung prüfen: Die dokumentierten Angaben weichen voneinander ab.');
         }
-        if (!matches.length) fail(fact,'FEATURE_MISSING',`Das dokumentierte Merkmal ${language.noun} fehlt oder wurde verändert.`);
+        if (!matches.length) fail(fact,'FEATURE_MISSING',`Das dokumentierte Merkmal „${language.noun}“ ist im Vorschlag nicht mehr als Übereinstimmung erkennbar.`);
         if (fact.value === 'url' && matches.some(sentence => !/identisch\w*\s+oder\s+verknüpft|verknüpft\w*\s+oder\s+identisch/iu.test(sentence))) {
-          fail(fact,'URL_ALTERNATIVE_LOST','Das Merkmal lautet identische oder verknüpfte URLs. Ohne genauere dokumentierte Angabe darf daraus nicht ausschließlich identische URLs oder eine tatsächliche Verlinkung werden.');
+          fail(fact,'URL_ALTERNATIVE_LOST','Bitte die Angabe zu den URLs prüfen: Dokumentiert ist „identische oder verknüpfte URLs“, nicht nur eines davon.');
         }
-        if (!comparisons.length && matches.some(sentence=>/\b(?:nicht|kein\w*)\b/iu.test(sentence))) fail(fact,'FEATURE_NEGATED','Eine dokumentierte Übereinstimmung wurde verneint.',matches.join(' '));
+        if (!comparisons.length && matches.some(sentence=>/\b(?:nicht|kein\p{L}*)\b/iu.test(plainWording(sentence)))) fail(fact,'FEATURE_NEGATED',`Die dokumentierte Übereinstimmung „${language.noun}“ könnte im Vorschlag verneint sein.`,matches.join(' '));
         const scoped = matches.some(sentence => scopedSentence(sentence, fact));
-        if (matches.length && !scoped) fail(fact,'FEATURE_ENDPOINTS','Die Übereinstimmung ist nicht eindeutig den dokumentierten Endpunkten zugeordnet.');
+        if (matches.length && !scoped) fail(fact,'FEATURE_ENDPOINTS','Bitte prüfen, zwischen welchen Funden die Übereinstimmung besteht.');
       } else if (fact.kind === 'customFeature' && fact.comparison) {
         const matches = sentences.filter(sentence=>graphComparisonMatches(sentence, fact.comparison));
-        if (!matches.some(sentence=>scopedSentence(sentence,fact))) fail(fact,'CUSTOM_COMPARISON_MISSING','Die eigene Übereinstimmung fehlt oder ist nicht dem dokumentierten Paar zugeordnet.');
-        if (matches.some(sentence=>/\b(?:nicht|kein\w*|abweichend\w*|unterschiedlich\w*)\b/iu.test(sentence))) fail(fact,'CUSTOM_COMPARISON_NEGATED','Die eigene Übereinstimmung wurde verneint oder verändert.');
+        if (!matches.some(sentence=>scopedSentence(sentence,fact))) fail(fact,'CUSTOM_COMPARISON_MISSING','Bitte die eigene Übereinstimmung prüfen: Sie fehlt oder bezieht sich auf andere Funde.');
+        if (matches.some(sentence=>/\b(?:nicht|kein\w*|abweichend\w*|unterschiedlich\w*)\b/iu.test(sentence))) fail(fact,'CUSTOM_COMPARISON_NEGATED','Bitte die eigene Übereinstimmung prüfen: Sie könnte verneint oder verändert sein.');
       } else if (fact.verbatim) {
         // Released notes and complete "Beide …" statements: word for word.
         if (!text.includes(verbatimCore(fact.value))) fail(fact,'VERBATIM_CHANGED',`Die freigegebene Aussage muss wortgleich als Satz erhalten bleiben: ${sentence(fact.value)}`);
       } else if (['customFeature','releasedNote'].includes(fact.kind)) {
-        if (!text.includes(quote(fact.value))) fail(fact,'CUSTOM_CHANGED','Die freigegebene Bearbeiterangabe wurde verändert oder nicht als solche zitiert.');
+        if (!text.includes(quote(fact.value))) fail(fact,'CUSTOM_CHANGED','Bitte die eigene Angabe prüfen: Sie wurde verändert oder nicht als Zitat übernommen.');
         else if (!sentences.some(sentence => sentence.includes(quote(fact.value)) && /Hinweis|Angabe|festgehalten|notiert|dokumentiert|Bearbeiter/iu.test(sentence))) fail(fact,'CUSTOM_ORIGIN','Die eigene Angabe muss als Recherchehinweis erkennbar bleiben.');
       } else if (fact.kind === 'verbatimFinding' && !text.includes(fact.value)) fail(fact,'FINDING_CHANGED','Die dokumentierte Feststellung muss wortgleich erhalten bleiben.');
       else if (fact.kind === 'evaluation') {
         const marker = fact.value === 'definite' ? /eindeutig/iu : /hohe[rn]? Wahrscheinlichkeit|sehr wahrscheinlich/iu;
-        // "keine Verbindung" or "nicht gegeben" turns the released assessment around.
-        const link = '(?:Zusammenhang|Verbindung|Verknüpfung|Übereinstimmung)';
-        const reversed = new RegExp(`\\bkein\\p{L}*\\s+(?:\\p{L}+\\s+)?${link}|${link}[^.!?;,]*\\bnicht\\b|\\bnicht\\b[^.!?;,]*(?:${link}|verknüpft)`,'iu');
-        // An assessment of an object the case does not contain is not the released one.
+        const link = /Bewert|bewertet|Bearbeiter|eingeschätzt|Übereinstimmung|zutreffend|zusammenh|hängen|verknüpf|verb(?:ind|und)|\bbezug|beziehung|zuordn|zugeordnet|zuzurechnen|zugerechnet|gehör/iu;
+        // An assessment names both sides and no object the case does not contain.
         knownValues ??= JSON.stringify([plan, contract.entities]).toLocaleLowerCase('de-DE');
         const foreign = sentence => [...sentence.matchAll(/„([^„“”"]{2,})[“”"]/gu)].some(match => !knownValues.includes(match[1].toLocaleLowerCase('de-DE')));
-        const scopes = sentences.filter(sentence=>!reversed.test(sentence.replace(/„[^“]*“/gu, '„“')) && !foreign(sentence) && (marker.test(sentence) || (fact.value === 'definite' && fact.accountHolderAllowed && /(?:gehören|zugeordnet|zuzuordnen)[^.!?]*derselben Person|derselben Person[^.!?]*(?:gehören|zugeordnet|zuzuordnen)/iu.test(sentence) && !/wahrscheinlich|möglich|vielleicht|vermutlich/iu.test(sentence))) && (/(?:Bearbeiter|Bewertung|bewertet|eingeschätzt|Zusammenhang|zusammenh\p{L}*|Übereinstimmung|Verknüpfung|verknüpft|Verbindung|zuordnen|zutreffend)/iu.test(sentence)
-            || (fact.accountHolderAllowed && /(?:derselben|dieselbe) Person/iu.test(sentence)) || (fact.identityAllowed && /\b(?:zuzuordnen|zugeordnet|gehört|gehören)\b/iu.test(sentence)))
+        const incomplete = /^\s*(?:Diese[rs]?|Er|Sie|Es)\s+(?:ist|sind|war|waren|wurde|wurden)\s[^„]*\b(?:zuzuordnen|zugeordnet)\s*[.!]?\s*$/iu;
+        const graded = sentences.filter(sentence => marker.test(sentence)
+          || (fact.value === 'definite' && fact.accountHolderAllowed && /(?:gehören|zugeordnet|zuzuordnen)[^.!?]*derselben Person|derselben Person[^.!?]*(?:gehören|zugeordnet|zuzuordnen)/iu.test(sentence) && !/wahrscheinlich/iu.test(sentence)));
+        const scopes = graded.filter(sentence => !incomplete.test(sentence) && !foreign(sentence)
+          && (link.test(unquote(sentence)) || (fact.accountHolderAllowed && /(?:derselben|dieselbe) Person/iu.test(sentence)) || (fact.value === 'definite' && /kein\p{L}*\s+Zweifel/iu.test(sentence)))
           && (refs.every(value=>sentence.toLocaleLowerCase('de-DE').includes(value.toLocaleLowerCase('de-DE')))
             || scopedSentence(sentence,fact)
-            || (contract.relations.length===1 && /(?:beide[nr]?|diese[r]?)\s+(?:Profile[n]?|Konten|Verbindung)/iu.test(sentence) && refs.every(value=>text.includes(value)))
+            || (contract.relations.length===1 && /\bbeide[nr]?\b|\b(?:dies|damit|diese[rs]?)\b/iu.test(sentence) && refs.every(value=>text.includes(value)))
             // One pair only: "… lässt sich ihm … zuordnen" names one endpoint, the pronoun the other.
             || (contract.relations.length===1 && refs.some(value=>sentence.includes(value)) && /\b(?:ihm|ihr|ihnen|diesem|dieser)\b/iu.test(sentence) && refs.every(value=>text.includes(value)))));
-        if (!scopes.length) fail(fact,'EVALUATION_SCOPE','Bewertung, Herkunft oder Endpunkte der bewerteten Verbindung wurden verändert.');
+        // The clause that carries the assessment, and "Diese steht außer Zweifel." right after it.
+        const shifted = sentence => {
+          const clause = plainWording(sentence).split(/[,;:]\s*|\s+(?:und|aber|jedoch|sondern|während|wobei)\s+(?=(?:de[rmns]|die|das|es|ein\p{L}*|weitere|nicht|kein\p{L}*)\s)/u)
+            .filter(part => marker.test(part) || /zusammenhang|verbindung|verknüpf/iu.test(part));
+          const next = plainWording(sentences[sentences.indexOf(sentence) + 1] || '');
+          // The pronoun may already stand resolved as the object just named.
+          const follows = /^\s*(?:Diese[rs]?|Dies|Er|Sie|Es)\s+(?:ist|steht|gilt|wäre|erscheint|bleibt)(?!\p{L})/u.test(next)
+            || /^\s*(?:Der|Die|Das)\s+[\p{L}-]+\s+„“\s+(?:ist|steht|gilt|wäre|erscheint|bleibt)\s+(?:[\p{L}-]+\s*){1,3}[.!]?\s*$/u.test(next);
+          const about = [...clause, ...plainWording(sentence).split(/,\s*/u).slice(1).filter(part => /^(?:die|der|das|welche[rs]?|wobei|ist|gilt|bleibt|aber|jedoch|allerdings|wenn)\s/u.test(part)), ...(follows ? [next] : [])];
+          // "…, der noch nicht geprüft ist" limits the statement it belongs to.
+          const limited = /(?:zusammenhang|verbindung|verknüpfung|bezug),\s*(?:die|der|das|welche[rs]?)\s[^,;]*/iu.exec(plainWording(sentence))?.[0];
+          return clause.some(part => wording.reversed.test(part)) || (limited && wording.reversed.test(limited)) || about.some(part => wording.stronger.test(part) || wording.weaker.test(part));
+        };
+        const changed = scopes.find(shifted);
+        if (!scopes.length) fail(fact,'EVALUATION_SCOPE',`Bitte die Bewertung prüfen: ${fact.value === 'definite' ? '„eindeutig“' : '„mit hoher Wahrscheinlichkeit“'} ist nicht mehr klar mit ${refs.map(quote).join(' und ') || 'dieser Verbindung'} verbunden.`);
+        else if (changed) fail(fact,'EVALUATION_CHANGED','Die Bewertung könnte sich gegenüber dem Ausgangstext verändert haben.',changed);
+        // With several connections, a grade must not move to an ungraded one.
+        if (contract.relations.length > 1) {
+          const same = new Set(contract.facts.filter(other => other.kind === 'evaluation' && other.value === fact.value).flatMap(other => other.participants));
+          const moved = graded.find(sentence => contract.entities.some(entity => entity.kind !== 'caseRoot' && !same.has(entity.id) && mentions(sentence, entity.id)
+              // An equal name on a graded object is that object, not another one.
+              && (sentence.includes(graphObjectLabel(entity)) || ![...same].some(id => reference(contract.byId.get(id)) === reference(entity))))
+            && !(pathVerb.test(unquote(sentence)) && refs.every(value => sentence.includes(value))));
+          if (moved) fail(fact,'EVALUATION_MOVED','Bitte prüfen, auf welche Verbindung sich die Bewertung bezieht. Dokumentiert ist sie für eine andere.',moved);
+        }
       }
     }
     for (const entity of contract.entities.filter(entity=>entity.id===plan.id)) {
@@ -1696,8 +1813,10 @@
       // An own field may hold a short word ("ja"): it must stand on its own.
       for (const field of entity.ownFields || []) {
         const value = cleanPart(field.value);
-        if (!ownFieldKept(text, field)) {
-          fail({id:entity.id+':own:'+field.key,participants:[entity.id]},'VALUE_MISSING',`Angabe aus dem eigenen Feld ${quote(field.key)} fehlt oder wurde verändert: ${value}`);
+        const issue = ownFieldIssue(text, field, entity, contract.entities.filter(other => other.id !== entity.id && other.kind !== 'caseRoot'));
+        if (issue === 'subject') fail({id:entity.id+':own:'+field.key,participants:[entity.id]},'OWN_FIELD_SUBJECT',`Die Angabe zu ${quote(field.key)} könnte sich im Vorschlag auf etwas anderes beziehen als ${graphObjectLabel(entity)}.`);
+        else if (issue) {
+          fail({id:entity.id+':own:'+field.key,participants:[entity.id]},'VALUE_MISSING',`Bitte die Angabe zu ${quote(field.key)} prüfen. Dokumentiert ist: ${value}`);
         }
       }
     }
@@ -1715,7 +1834,7 @@
           || (mentions.length===1 ? mentions[0].entity : contract.byId.get(plan.id));
         const expected = match[1].startsWith('Anzeige') ? [owner?.values.displayName,owner?.values.profileName] : [owner?.values.username];
         const own = (contract.byId.get(plan.id)?.ownFields || []).some(field => cleanPart(field.value) === match[2] && cleanPart(field.key).endsWith(match[1]));
-        if (!own && !expected.includes(match[2])) fail({id:plan.id,participants:owner ? [owner.id] : []},'VALUE_ROLE_CHANGED','Benutzername und Anzeigename dürfen nicht vertauscht oder neu behauptet werden.',sentence);
+        if (!own && !expected.includes(match[2])) fail({id:plan.id,participants:owner ? [owner.id] : []},'VALUE_ROLE_CHANGED','Bitte Benutzername und Anzeigename prüfen: Sie könnten vertauscht oder ergänzt sein.',sentence);
       }
       if (!mentions.length) continue;
       // A value inside a longer documented value is part of that value
@@ -1759,7 +1878,7 @@
     if (/\bdefinit(?:e)?\b/iu.test(text)) fail({id:plan.id},'INTERNAL_ENUM','Interner Bewertungswert statt einer fachlichen Aussage.');
     const assessmentText = contract.facts.filter(fact=>fact.quote || fact.verbatim).reduce((value,fact)=>value.replaceAll(fact.quote ? quote(fact.value) : verbatimCore(fact.value),''),text);
     const definitive = assessmentText.match(/\b(?:eindeutig|zweifelsfrei|zweifelslos)\b/giu) || [];
-    if (definitive.length > contract.facts.filter(fact=>fact.kind==='evaluation' && fact.value==='definite').length) fail({id:plan.id},'UNSUPPORTED_GRADE','Der Text ergänzt eine nicht freigegebene eindeutige Bewertung.');
+    if (definitive.length > contract.facts.filter(fact=>fact.kind==='evaluation' && fact.value==='definite').length) fail({id:plan.id},'UNSUPPORTED_GRADE','Bitte die Bewertung prüfen: „eindeutig“ ist im Vorgang nicht dokumentiert.');
     // Only the literal, documented sentence is exempt. Additional assertions
     // elsewhere in the paragraph must still pass the feature check.
     const literals = [contract.byId.get(plan.id)?.values.description,
@@ -1778,9 +1897,9 @@
       // Quoted values ("muster.zahlung@…") are data, never a mention of a payment.
       if (language.match.test(key === 'payment' ? featureProse.replace(/„[^“]*“/gu,'') : featureProse) && !contract.facts.some(fact=>fact.kind==='feature' && fact.value===key)
         && !contract.facts.some(fact=>fact.kind==='customFeature' && language.match.test(fact.value))
-        && !ownSentences.some(line => language.match.test(line))) fail({id:plan.id},'INVENTED_FEATURE','Eine nicht dokumentierte Merkmalsübereinstimmung wurde ergänzt.');
+        && !ownSentences.some(line => language.match.test(line))) fail({id:plan.id},'INVENTED_FEATURE','Bitte die genannte Übereinstimmung prüfen: Sie ist im Vorgang nicht dokumentiert.');
     }
-    if (/Gesichtserkennung|biometrisch\w*/iu.test(text) && !contract.entities.some(entity=>JSON.stringify(entity.values).match(/Gesichtserkennung|biometrisch/iu))) fail({id:plan.id},'INVENTED_METHOD','Eine nicht dokumentierte Untersuchungsmethode wurde ergänzt.');
+    if (/Gesichtserkennung|biometrisch\w*/iu.test(text) && !contract.entities.some(entity=>JSON.stringify(entity.values).match(/Gesichtserkennung|biometrisch/iu))) fail({id:plan.id},'INVENTED_METHOD','Bitte die genannte Untersuchung prüfen: Sie ist im Vorgang nicht dokumentiert.');
     const definiteSentences = [], linkAssessments = [];
     const documented = graphResolveShortReferences(graphRuleDraft(plan, definiteSentences, linkAssessments), contract);
     // A documented payment says only that the two objects are linked by it.
@@ -1796,7 +1915,7 @@
           && !documented.includes(sentence.replace(/[.!?]$/u,''))) fail({id:plan.id},'PAYMENT_DIRECTION_ADDED','Wer an wen gezahlt hat, ist nicht dokumentiert.',sentence);
     }
     for (const method of text.match(/\b[\p{L}]+-Suche\b|\b(?:Bilder|Plattform|Profil|Namens|Google|Reverse)[- ]?suche\b/giu) || []) {
-      if (!documented.toLocaleLowerCase('de-DE').includes(method.toLocaleLowerCase('de-DE'))) fail({id:plan.id},'INVENTED_SEARCH','Eine nicht dokumentierte Suchmethode wurde ergänzt.',method);
+      if (!documented.toLocaleLowerCase('de-DE').includes(method.toLocaleLowerCase('de-DE'))) fail({id:plan.id},'INVENTED_SEARCH','Bitte die genannte Suchmethode prüfen: Sie ist im Vorgang nicht dokumentiert.',method);
     }
     const instructionEcho = /Aussagegrenze|positive Zuordnungsbewertung|redaktionelle Grenzen|(?:positive )?Bewertung (?:ist )?(?:nicht |keinesfalls )?freigegeben|(?:keine|ohne) (?:positive |abschließende )?Bewertung\b|Bewertung\b[^.!?]{0,50}\b(?:liegt nicht vor|fehlt|nicht vorhanden|ausstehend)/iu;
     if ((instructionEcho.test(text) && !instructionEcho.test(documented))
@@ -1809,14 +1928,14 @@
     for (const sentence of proseSentences) {
       if (!contract.relations.some(edge=>contract.byId.get(edge.targetId)?.kind==='caseRoot')
         && /(?:Informationsgrundlage|Ausgangsinformationen)\s+(?:leitete[n]? sich|ergab(?:en)? sich)\s+(?:von|aus)|(?:dieses?\s+(?:[\p{L}\p{N}-]+-)?(?:Profil|Konto|Kanal)(?:\s+„[^“]*“)?|dieser\s+Fund)\s+führte\s+zur\s+Informationsgrundlage/iu.test(sentence))
-        fail({id:plan.id},'ROOT_PATH_REVERSED','Die Ausgangsinformationen führten zum Fund, nicht umgekehrt.',sentence);
+        fail({id:plan.id},'ROOT_PATH_REVERSED','Bitte die Richtung des Recherchewegs prüfen. Dokumentiert ist: von den Ausgangsinformationen zum Fund.',sentence);
       if (/\b(?:keine?\w*|nicht)\b/iu.test(sentence) && /\b(?:[\p{L}-]*verlinkung\w*|Beobachtung\w*|Fund\w*|Funde|Erkenntnisse)\b/iu.test(sentence)
         && !documented.includes(sentence)) fail({id:plan.id},'ABSENCE_INVENTED','Eine leere Datenliste belegt nicht das Fehlen weiterer Funde oder Verlinkungen.',sentence);
     }
     for (const sentence of proseSentences) {
       const comparison = /\b(?:beide|beiden)\b[^.!?]*?\b(?:identisch|gleich|übereinstimmend|gemeinsam)(?:en|es|er|e)\s+(.+?)\s+auf[.!]?$/iu.exec(sentence);
       if (comparison && !contract.facts.some(fact => (fact.comparison && graphComparisonMatches(sentence,fact.comparison))
-        || (fact.kind === 'feature' && graphFeatureLanguage[fact.value]?.match.test(sentence))) && !documented.includes(sentence)) fail({id:plan.id},'CUSTOM_COMPARISON_INVENTED','Ein nicht dokumentierter eigener Vergleich wurde ergänzt.',sentence);
+        || (fact.kind === 'feature' && graphFeatureLanguage[fact.value]?.match.test(sentence))) && !documented.includes(sentence)) fail({id:plan.id},'CUSTOM_COMPARISON_INVENTED','Bitte den genannten Vergleich prüfen: Er ist im Vorgang nicht dokumentiert.',sentence);
     }
     for (const sentence of proseSentences) {
       if (/\bregistriert\b/iu.test(sentence.replace(/„[^“]*“/gu,''))
@@ -1833,7 +1952,7 @@
       for (const [type,verb] of actions) {
         if (verb.test(sentence) && contract.relations.some(edge=>graphRelationSupported(sentence,{...edge,type},contract.byId))
           && !contract.relations.some(edge=>edge.type===type && graphRelationSupported(sentence,edge,contract.byId)))
-          fail({id:plan.id},'RELATION_ACTION_ADDED','Eine Aussage ergänzt einen nicht dokumentierten Beziehungstyp.',sentence);
+          fail({id:plan.id},'RELATION_ACTION_ADDED','Bitte die Beziehung prüfen: So ist sie im Vorgang nicht dokumentiert.',sentence);
       }
       // "A zeigt dasselbe Profilbild wie B" states the documented feature of
       // this pair; the verb does not add a depicts/uses relation.
@@ -1844,21 +1963,27 @@
         && contract.facts.some(fact=>(fact.kind==='feature' && graphFeatureLanguage[fact.value]?.match.test(sentence) || fact.comparison && graphComparisonMatches(sentence,fact.comparison)) && scopedSentence(sentence,fact))) continue;
       // A directly authorized personal attribution is reviewed pair by pair
       // below; it is not an invented assignedTo edge. No other verb is exempt.
-      if (/\bzugeordnet\b/iu.test(sentence) && !/veröffentlich|erwähnt|kommuniziert|registriert|zeigt|verwendet|nutzt|belegt|verknüpft|identisch|gehört|befindet|liegt|steht|abgebildet/iu.test(sentence)
+      if (/\bzugeordnet\b/iu.test(sentence) && !/veröffentlich|erwähnt|kommuniziert|registriert|zeigt|verwendet|nutzt|belegt|verknüpft(?!e)|identisch|gehört|befindet|liegt|steht|abgebildet/iu.test(sentence)
         && contract.relations.some(edge=>edge.identityAllowed && [edge.sourceId,edge.targetId].every(id=>sentence.includes(graphObjectLabel(contract.byId.get(id)))))) continue;
-      if (!contract.relations.some(edge=>edge.type !== 'derived' && graphRelationSupported(sentence,edge,contract.byId))) fail({id:plan.id},'RELATION_INVENTED','Die Aussage ergänzt eine nicht dokumentierte Beziehung oder vertauscht deren Richtung.',sentence);
+      // "A steht mit B in Verbindung" names the documented link, no new one.
+      if (/\bsteh(?:t|en)\b[^.!?]*\b(?:Verbindung|Zusammenhang|Bezug|Beziehung)\b/iu.test(sentence)
+        && contract.relations.some(edge=>edge.evaluation && [edge.sourceId,edge.targetId].every(id=>mentions(sentence,id)))) continue;
+      // "gehört zur Person" states the same graded attribution.
+      if (/\bgehör(?:t|en)\b[^.!?]*\bzu[rm]?\s+Person\b/iu.test(sentence)
+        && contract.relations.some(edge=>edge.identityAllowed && edge.evaluation && [edge.sourceId,edge.targetId].every(id=>sentence.includes(graphObjectLabel(contract.byId.get(id)))))) continue;
+      if (!contract.relations.some(edge=>edge.type !== 'derived' && graphRelationSupported(sentence,edge,contract.byId))) fail({id:plan.id},'RELATION_INVENTED','Bitte die Beziehung prüfen: So oder in dieser Richtung ist sie nicht dokumentiert.',sentence);
     }
     const expectedLinks = contract.facts.filter(fact=>fact.kind==='accountLink');
     const observedLinks = [];
     for (const sentence of proseSentences.filter(value => /\bverlink\w*|\bverweist auf|\b(?:Link|Verweis) (?:zu|auf)\b/iu.test(value))) {
       const link = graphAccountLink(sentence.replace(/^Auch\s+/u,''), contract.entities, true);
       if (!link) fail({id:plan.id},'LINK_UNRESOLVED','Die Kontoverlinkung lässt sich nicht eindeutig auf eine freigegebene Beobachtung zurückführen.',sentence);
-      else if (!expectedLinks.some(fact => fact.link.source.key === link.source.key && fact.link.target.key === link.target.key)) fail({id:plan.id},'LINK_INVENTED','Eine Kontoverlinkung wurde ergänzt oder ihre Richtung verändert.',sentence);
+      else if (!expectedLinks.some(fact => fact.link.source.key === link.source.key && fact.link.target.key === link.target.key)) fail({id:plan.id},'LINK_INVENTED','Bitte die Verlinkung prüfen: So oder in dieser Richtung ist sie nicht dokumentiert.',sentence);
       else observedLinks.push(link);
     }
-    for (const fact of expectedLinks) if (!observedLinks.some(link => fact.link.source.key === link.source.key && fact.link.target.key === link.target.key)) fail(fact,'LINK_MISSING','Die freigegebene Kontoverlinkung fehlt oder ihre Richtung wurde verändert.');
+    for (const fact of expectedLinks) if (!observedLinks.some(link => fact.link.source.key === link.source.key && fact.link.target.key === link.target.key)) fail(fact,'LINK_MISSING','Bitte die Verlinkung prüfen: Sie fehlt oder ihre Richtung hat sich verändert.');
     if (!contract.facts.some(fact => fact.kind === 'evaluation') && proseSentences.some(sentence => /Verbindung|Zusammenhang|Zuordnung/iu.test(sentence) && /wahrscheinlich|Wahrscheinlichkeit|mögliche|eindeutig|zweifelsfrei/iu.test(sentence))
-      && !/Verbindung|Zusammenhang|Zuordnung/iu.test(documented.replace(/\bzugeordnet\b/giu,''))) fail({id:plan.id},'ASSESSMENT_INVENTED','Der Text ergänzt eine nicht dokumentierte Bewertung der Verbindung.');
+      && !/Verbindung|Zusammenhang|Zuordnung/iu.test(documented.replace(/\bzugeordnet\b/giu,''))) fail({id:plan.id},'ASSESSMENT_INVENTED','Bitte die Bewertung prüfen: Für diese Verbindung ist keine dokumentiert.');
     // Pair authorization is independent of research direction and never
     // transitive. A display name is not a civil-person identity permission.
     // "das Profil „Max Probe“" names the same account as its full label.
@@ -1869,24 +1994,32 @@
     const namedShort = (sentence, entity) => Boolean(shortNouns[entity.kind] && reference(entity))
       && contract.entities.filter(other => reference(other) === reference(entity)).length === 1
       && new RegExp(`(?<![\\p{L}-])${shortNouns[entity.kind]} ${quote(reference(entity)).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}`,'u').test(sentence);
+    // "Die Adresse ist … der Person zuzuordnen": with one graded pair both short
+    // names are clear. A quoted name is always checked against the record.
+    const shortPerson = sentence => {
+      const edge = contract.relations.length === 1 && contract.relations[0].identityAllowed ? contract.relations[0] : null;
+      if (!edge || /„/u.test(sentence) || !/\b(?:der|dieser) Person\b/u.test(sentence)) return null;
+      const other = [edge.sourceId, edge.targetId].map(id => contract.byId.get(id)).find(entity => entity?.kind !== 'person');
+      return other && [edge.sourceId, edge.targetId].every(id => mentions(text, id)) && namesEntity(sentence, other) ? edge : null;
+    };
     // Quoted values (a display name "Probe Person") are names, not claims.
     const unquoted = value => value.replace(/„[^“]*“/gu, '„…“');
     // A documented connection is not proof of personal ownership.
     const ownerRole = /\b(?:ist|war)\s+(?:(?:mit hoher Wahrscheinlichkeit|wahrscheinlich|eindeutig|vermutlich)\s+)?(?:(?:der|die)\s+)?(?:Inhaber|Eigentümer|Betreiber)(?:in)?\s+(?:des|der|von)\s+(?:[\p{L}\d-]+-)?(?:Kontos?|Konten|Profils?|Accounts?|Kanals?)\b/iu;
     for (const sentence of proseSentences) {
       if (ownerRole.test(unquoted(sentence)) && !documented.includes(sentence)) {
-        fail({id:plan.id},'PERSON_EXTRA_CLAIM','Der Vorschlag ergänzt eine nicht dokumentierte Inhaberschaft.',sentence);
+        fail({id:plan.id},'PERSON_EXTRA_CLAIM','Bitte prüfen, wem das Konto zugeschrieben wird. Ein Inhaber ist nicht dokumentiert.',sentence);
       }
     }
-    for (const sentence of proseSentences.filter(value => unquoted(value).match(/(?:derselb\w*|dieselb\w*|denselb\w*|gleich\w*|identisch\w*|gemeinsam\w*)\s+(?:Person(?:en)?|Inhaber(?:n)?|Nutzer(?:n)?|Betreiber(?:n)?)\b|(?:Inhaber|Betreiber)\s+ist|(?:gehört|gehören|zugeordnet|zuzuordnen)\b[^.!?]*\b(?:Person|Inhaber|Nutzer)|\bPerson\b[^.!?]*\b(?:zugeordnet|zuzuordnen)|hinter\b[^.!?]*\bsteht|\bvon\b[^.!?]*\b(?:betrieben|geführt)|\bbetreibt\b[^.!?]*\b(?:Konten|Profile)|(?:Inhaber|Betreiber|Eigentümer)\w*\b[^.!?]{0,60}\bist\b|\bvon\s+(?:einer|derselben|der gleichen)\s+(?:einzigen\s+)?Person\b|\b(?:gesucht|recherchiert|betroffen)\w*\s+Person\b|\bZielperson\b/iu))) {
-      const directPerson = contract.relations.find(edge => edge.identityAllowed && [edge.sourceId,edge.targetId].every(id => {
+    for (const sentence of proseSentences.filter(value => unquoted(value).match(/(?:derselb\w*|dieselb\w*|denselb\w*|gleich\w*|identisch\w*|gemeinsam\w*)\s+(?:Person(?:en)?|Inhaber(?:n)?|Nutzer(?:n)?|Betreiber(?:n)?)\b|(?:Inhaber|Betreiber)\s+ist|(?:gehört|gehören|zugeordnet|zuzuordnen)\b[^.!?]*\b(?:Person|Inhaber|Nutzer)|\bPerson\b[^.!?]*\b(?:zugeordnet|zuzuordnen)|hinter\b[^.!?]*\bsteht|\bvon\b(?![^.!?]*\bzu[mr]?\s[^.!?]*\bgeführt)[^.!?]*\b(?:betrieben|geführt)|\bbetreibt\b[^.!?]*\b(?:Konten|Profile)|(?:Inhaber|Betreiber|Eigentümer)\w*\b[^.!?]{0,60}\bist\b|\bvon\s+(?:einer|derselben|der gleichen)\s+(?:einzigen\s+)?Person\b|\b(?:gesucht|recherchiert|betroffen)\w*\s+Person\b|\bZielperson\b/iu))) {
+      const directPerson = shortPerson(sentence) || contract.relations.find(edge => edge.identityAllowed && [edge.sourceId,edge.targetId].every(id => {
         const entity = contract.byId.get(id);
         return entity.kind === 'person' ? sentence.includes('Person ' + quote(reference(entity))) : namedIn(sentence, entity) || namedShort(sentence, entity);
       }));
       if (directPerson) {
-        if (/\b(?:nicht|kein\w*)\b/iu.test(sentence)) fail({id:directPerson.id},'PERSON_POLARITY','Die dokumentierte Personenzuordnung wurde verneint oder widersprüchlich verändert.',sentence);
-        if (directPerson.evaluation === 'probable' && (!/mit hoher Wahrscheinlichkeit|sehr wahrscheinlich/iu.test(sentence) || /\b(?:sicher|eindeutig|zweifelsfrei|zweifelslos|definitiv)\b/iu.test(sentence))) fail({id:directPerson.id},'PERSON_GRADE_STRENGTHENED','Die wahrscheinliche Personenzuordnung wurde verstärkt.',sentence);
-        if (/\bvon\b[^.!?]*\b(?:betrieben|geführt)|\bbetreibt\b|\b(?:Inhaber|Betreiber) ist\b|\b(?:namens|nämlich|bürgerlich)\b/iu.test(sentence)) fail({id:directPerson.id},'PERSON_EXTRA_CLAIM','Eine direkte Personenrelation erlaubt keine zusätzliche Inhaberschaftsaussage.',sentence);
+        if (/\b(?:nicht|kein\w*)\b/iu.test(sentence)) fail({id:directPerson.id},'PERSON_POLARITY','Bitte die Zuordnung der genannten Person prüfen: Sie könnte verneint sein.',sentence);
+        if (directPerson.evaluation === 'probable' && (!/mit hoher Wahrscheinlichkeit|sehr wahrscheinlich/iu.test(sentence) || /\b(?:sicher|eindeutig|zweifelsfrei|zweifelslos|definitiv)\b/iu.test(sentence))) fail({id:directPerson.id},'PERSON_GRADE_STRENGTHENED','Die Bewertung könnte verstärkt worden sein. Dokumentiert ist „mit hoher Wahrscheinlichkeit“.',sentence);
+        if (/\bvon\b[^.!?]*\b(?:betrieben|geführt)|\bbetreibt\b|\b(?:Inhaber|Betreiber) ist\b|\b(?:namens|nämlich|bürgerlich)\b/iu.test(sentence)) fail({id:directPerson.id},'PERSON_EXTRA_CLAIM','Bitte prüfen, ob die Person als Inhaber dargestellt wird. Dokumentiert ist nur die Zuordnung.',sentence);
         continue;
       }
       const candidates = contract.entities.filter(entity => graphAccount(entity) && namedIn(sentence, entity));
@@ -1895,11 +2028,11 @@
           ? [contract.relations[0].sourceId, contract.relations[0].targetId] : [];
       const approved = contract.relations.find(edge => edge.accountHolderAllowed && pair.length === 2 && pair.includes(edge.sourceId) && pair.includes(edge.targetId));
       const civilIdentity = unquoted(sentence).match(/(?:namens|nämlich|bürgerlich)|(?:Inhaber|Betreiber)\s+ist|(?:Inhaber|Betreiber|Eigentümer)\w*\b[^.!?]{0,60}\bist\b|hinter\b(?![^.!?]*\b(?:dieselbe|die gleiche)\s+Person)[^.!?]*\bsteht\s+(?!(?:eindeutig\s+|mit\s+hoher\s+Wahrscheinlichkeit\s+|sehr\s+wahrscheinlich\s+)?(?:dieselbe|die gleiche)\s+Person)|\bPerson\s+(?!(?:zugeordnet|zuzuordnen|zu|gehören|gehört|stehen|steht|betrieben|geführt|hin)\b)[^.!?]|\bvon\s+(?!derselben Person\b)[^.!?]*\b(?:betrieben|geführt)|\bbetreibt\b[^.!?]*\b(?:Konten|Profile)/iu) !== null;
-      if (civilIdentity) fail({id:plan.id},'CIVIL_IDENTITY_ADDED','Die Kontenbewertung belegt keine neue namentliche Personenidentität.',sentence);
-      if (/\b(?:nicht|kein\w*)\b/iu.test(sentence)) fail({id:plan.id},'HOLDER_POLARITY','Die dokumentierte positive Kontenzuordnung wurde verneint oder widersprüchlich verändert.',sentence);
-      if (!approved && pair.length === 2) fail({id:plan.id},'HOLDER_PAIR_UNAPPROVED','Die Zuordnung derselben Person ist für dieses Kontenpaar nicht ausdrücklich freigegeben.',sentence);
-      else if (!approved) fail({id:plan.id},'PERSON_CLAIM_UNAPPROVED','Die Aussage ordnet einen Fund einer Person oder einem Inhaber zu, ohne dass diese Zuordnung dokumentiert und bewertet ist.',sentence);
-      else if (approved.evaluation === 'probable' && (!/mit hoher Wahrscheinlichkeit|sehr wahrscheinlich/iu.test(sentence) || /\b(?:sicher|eindeutig|zweifelsfrei|zweifelslos|definitiv)\b/iu.test(sentence))) fail({id:approved.id,participants:pair},'HOLDER_GRADE_STRENGTHENED','Eine wahrscheinliche Kontenzuordnung wurde zu einer sicheren Aussage verstärkt.',sentence);
+      if (civilIdentity) fail({id:plan.id},'CIVIL_IDENTITY_ADDED','Bitte die Zuordnung der genannten Person prüfen. So ist sie nicht dokumentiert.',sentence);
+      if (/\b(?:nicht|kein\w*)\b/iu.test(sentence)) fail({id:plan.id},'HOLDER_POLARITY','Bitte die Zuordnung der Konten prüfen: Sie könnte verneint sein.',sentence);
+      if (!approved && pair.length === 2) fail({id:plan.id},'HOLDER_PAIR_UNAPPROVED','Bitte die Zuordnung prüfen: Für diese beiden Konten ist dieselbe Person nicht dokumentiert.',sentence);
+      else if (!approved) fail({id:plan.id},'PERSON_CLAIM_UNAPPROVED','Bitte die Zuordnung zu einer Person prüfen: Für diesen Fund ist keine dokumentiert.',sentence);
+      else if (approved.evaluation === 'probable' && (!/mit hoher Wahrscheinlichkeit|sehr wahrscheinlich/iu.test(sentence) || /\b(?:sicher|eindeutig|zweifelsfrei|zweifelslos|definitiv)\b/iu.test(sentence))) fail({id:approved.id,participants:pair},'HOLDER_GRADE_STRENGTHENED','Die Bewertung der Konten könnte verstärkt worden sein. Dokumentiert ist „mit hoher Wahrscheinlichkeit“.',sentence);
     }
     const personEntities = contract.relations.filter(edge => edge.identityAllowed).flatMap(edge => [edge.sourceId, edge.targetId])
       .map(id => contract.byId.get(id)).filter(entity => entity?.kind === 'person');
@@ -1919,8 +2052,15 @@
         && [edge.sourceId,edge.targetId].every(id => {
           const entity = contract.byId.get(id);
           return entity.kind === 'caseRoot' ? /Ausgangsinformationen|Informationsgrundlage/iu.test(sentence) : sentence.includes(reference(entity));
-        }) && before(sentence, contract.byId.get(edge.sourceId), contract.byId.get(edge.targetId)));
-      if (relevant && !allowed) fail({id:plan.id},'PATH_INVENTED','Der Text ergänzt einen nicht mehr dokumentierten Rechercheweg.',sentence);
+        }));
+      // "Über verknüpfte E-Mail-Adressen wurde das Profil gefunden" names the find
+      // only; its start stands elsewhere in the text, so nothing was added.
+      const findOnly = contract.relations.some(edge => edge.type === 'derived' && !plan.limitations.length && edge.targetId === plan.id && mentions(sentence, plan.id)
+        && (contract.byId.get(edge.sourceId).kind === 'caseRoot' ? /Ausgangsinformationen|Informationsgrundlage/iu.test(text) : mentions(text, edge.sourceId)))
+        && !contract.entities.some(entity => entity.id !== plan.id && mentions(sentence, entity.id))
+        && [...sentence.matchAll(/„([^“]+)“/gu)].every(([, value]) => Object.values(contract.byId.get(plan.id)?.values || {}).includes(value) || value === reference(contract.byId.get(plan.id)));
+      // A documented pair told backwards was already pointed out above.
+      if (relevant && !allowed && !findOnly) fail({id:plan.id},'PATH_INVENTED','Bitte den Rechercheweg prüfen. Diese Verbindung ist im Vorgang so nicht dokumentiert.',sentence);
     }
     // Only exact, current edge assessments can explain a stronger word than
     // the card-level grade. Never exempt additional prose or a changed pair.
@@ -1934,5 +2074,5 @@
     return {ok:!errors.length, errors:[...new Set(errors)], findings, exactGrades, conflicts, linkAssessments};
   }
 
-  root.ReportText = { analyze, assessmentText, basisLabels, compose, createContext, generateEntity, normalizeStyle, planParagraphs, graphObjectLabel, graphRuleDraft, ownFieldKept, graphContract, reviewGraphContract, reviewGraphProse, graphRelationSupported, graphRelationStatement, graphLinkStatement: graphLinkSentence, graphStructuralAttributions, graphInputHints, splitSentences, nameIdentityClaims };
+  root.ReportText = { analyze, assessmentText, basisLabels, compose, createContext, generateEntity, normalizeStyle, planParagraphs, graphObjectLabel, graphRuleDraft, ownFieldIssue, isReversed, graphContract, reviewGraphContract, reviewGraphProse, graphRelationSupported, graphRelationStatement, graphLinkStatement: graphLinkSentence, graphStructuralAttributions, graphInputHints, splitSentences, nameIdentityClaims };
 })(globalThis);

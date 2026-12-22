@@ -280,10 +280,12 @@ for (const value of ['', 'üß😀', { text: 'abc'.repeat(6000) }, Array.from({l
   const domain = pair('email', mail, 'domain', { domain: 'ziel.example' }, ['email']);
   const tail = ' Zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „ziel.example“ besteht mit hoher Wahrscheinlichkeit ein Zusammenhang.';
   for (const path of ['Über verknüpfte E-Mail-Adressen konnte die Suche nach der E-Mail-Adresse „qa@example.test“ zur Domain „ziel.example“ führen.',
+    'Über verknüpfte E-Mail-Adressen wurde die Suche nach der E-Mail-Adresse „qa@example.test“ zur Domain „ziel.example“ geführt.',
     'Durch die Suche nach der E-Mail-Adresse „qa@example.test“ wurde anhand verknüpfter E-Mail-Adressen die Domain „ziel.example“ identifiziert.'])
     assert(!domain.codes(path + tail).includes('PATH_DIRECTION'), path);
   for (const path of ['Über verknüpfte E-Mail-Adressen konnte die Suche nach der Domain „ziel.example“ zur E-Mail-Adresse „qa@example.test“ führen.',
     'Durch die Suche nach der Domain „ziel.example“ wurde anhand verknüpfter E-Mail-Adressen die E-Mail-Adresse „qa@example.test“ identifiziert.',
+    'Über verknüpfte E-Mail-Adressen wurde die Suche nach der Domain „ziel.example“ zur E-Mail-Adresse „qa@example.test“ geführt.',
     'Über verknüpfte E-Mail-Adressen konnte die Suche nach der E-Mail-Adresse „qa@example.test“ nicht zur Domain „ziel.example“ führen.',
     'Die Suche nach der E-Mail-Adresse „qa@example.test“ könnte über verknüpfte E-Mail-Adressen zur Domain „ziel.example“ führen.',
     'Über verknüpfte E-Mail-Adressen wurde ein Zusammenhang zwischen der E-Mail-Adresse „qa@example.test“ und der Domain „ziel.example“ hergestellt.'])
@@ -308,12 +310,18 @@ for (const value of ['', 'üß😀', { text: 'abc'.repeat(6000) }, Array.from({l
     assert.deepEqual([...both(reason)], [], reason);
   for (const reason of ['Da die technischen Kennungen übereinstimmen,', 'Aufgrund übereinstimmender technischer Kennungen und abweichender Profilbilder', 'Da weder die technischen Kennungen noch die Profilbilder übereinstimmen,',
     'Da die technischen Kennungen und die Profilbilder nicht übereinstimmen,']) assert(both(reason).length, reason);
-  // Own fields: same words in the same order, or the named property for "ja"/"nein".
-  const kept = (value, text, key = 'Auffälligkeit') => R.ownFieldKept(text, { key, value });
+  // An assessment without its two sides is reported; a named pair passes.
+  const accounts = 'Die Recherche führte vom Instagram-Profil „qa_a“ über übereinstimmende technische Kennungen und Profilbilder zum TikTok-Konto „qa_b“. ';
+  assert(tiktok.codes(accounts + 'Diese ist eindeutig zuzuordnen.').includes('EVALUATION_SCOPE'));
+  assert.deepEqual([...tiktok.codes(accounts + 'Diese Verknüpfung ist eindeutig gegeben.')], []);
+  // Own fields: same details in any order, or the named property for "ja"/"nein".
+  const kept = (value, text, key = 'Auffälligkeit') => !R.ownFieldIssue(text, { key, value });
   const mark = 'Kratzer hinten links, Aufkleber „Beispiel“';
-  assert(kept(mark, 'Auffällig sind ein Kratzer hinten links sowie ein Aufkleber mit der Aufschrift „Beispiel“.'));
+  for (const text of ['Auffällig sind ein Kratzer hinten links sowie ein Aufkleber mit der Aufschrift „Beispiel“.',
+    // Same details in another order or in two sentences are the same statement.
+    'Auffällig ist ein Aufkleber „Beispiel“, dazu ein Kratzer hinten links.', 'Auffällig ist ein Kratzer hinten links. Es gibt einen Aufkleber „Beispiel“.']) assert(kept(mark, text), text);
   for (const text of ['Auffällig sind ein Kratzer hinten rechts sowie ein Aufkleber mit der Aufschrift „Beispiel“.', 'Auffällig sind ein Kratzer hinten links und kein Aufkleber „Beispiel“.',
-    'Auffällig ist kein Kratzer hinten links, Aufkleber „Beispiel“ fehlt.', 'Auffällig ist ein Aufkleber „Beispiel“, dazu ein Kratzer hinten links.', 'Auffällig ist ein Kratzer hinten links. Es gibt einen Aufkleber „Beispiel“.',
+    'Auffällig ist kein Kratzer hinten links, Aufkleber „Beispiel“ fehlt.',
     'Auffällig sind ein Kratzer hinten links, zwei Dellen und ein Aufkleber „Beispiel“.', 'Auffällig ist ein Kratzer hinten links.']) assert(!kept(mark, text), text);
   assert(!kept('A-17', 'Die Gerätenummer lautet A 17.') && !kept('Halle 3', 'Der Standort ist die Halle Nummer 3.'));
   for (const [value, text, expected] of [['ja', 'Das Profil ist verifiziert und zeigt drei Beiträge.', true], ['ja', 'Das Profil ist nicht verifiziert.', false], ['ja', 'Das Profil ist möglicherweise verifiziert.', false],

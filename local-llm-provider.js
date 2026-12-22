@@ -204,7 +204,7 @@
           /lokalen Teil|E-Mail-Präfix/iu.test(sourceText) ? "Der lokale Teil einer E-Mail-Adresse ist der Teil vor dem @-Zeichen. Formuliere das verständlich; mögliche Benutzernamen bleiben mögliche Benutzernamen." : "",
           recovery ? "Trenne Kontowiederherstellung von separat gefundenen öffentlichen Profilen: Ein Existenzhinweis liefert weder Anzeigename noch Profilkennung oder Inhaberschaft. Bewahre, was tatsächlich geprüft und was ausdrücklich nicht veranlasst wurde." : "",
           "Ein Benutzername ist keine Person: Schreibe nicht Benutzer, wenn Benutzername gemeint ist. Ein Anzeigename belegt nicht, wem ein Profil gehört; vermeide dann Überschriften wie Profil von [Name].",
-          contractFacts?.verbindungen.some(item => item.rechercheweg) ? "Hat eine Verbindung einen rechercheweg, sagt ein Satz ausdrücklich, dass die Suche oder Recherche von diesem Ausgangspunkt zu diesem Fund führte: erst der Ausgangspunkt, dann das verbindende Merkmal, dann der Fund, beide mit vollständiger Bezeichnung. Form: Die Suche nach … führte über … zu …. Ein hergestellter Zusammenhang oder eine Zuordnung ersetzt diesen Satz nicht. Die Bewertung folgt danach in unveränderter Stufe und schreibt beide Seiten aus, auch in einer kurzen Fassung: „Diese ist zuzuordnen“ ließe offen, was wem zugeordnet wird." : "",
+          contractFacts?.verbindungen.some(item => item.rechercheweg) ? "Hat eine Verbindung einen rechercheweg, sagt ein Satz ausdrücklich, dass die Suche oder Recherche von diesem Ausgangspunkt zu diesem Fund führte: erst der Ausgangspunkt, dann das verbindende Merkmal, dann der Fund, beide mit vollständiger Bezeichnung. Form: Die Suche nach … führte über … zu …. Ein hergestellter Zusammenhang oder eine Zuordnung ersetzt diesen Satz nicht. Die Bewertung folgt danach in unveränderter Stufe als eigener vollständiger Satz, der beide Seiten nennt; dieser Satz bleibt auch in einer kurzen Fassung ungekürzt." : "",
           contractFacts?.eigeneFelder ? "Übernimm die Werte aus eigeneFelder unverändert und ordne sie nur ihrem Feldnamen zu." : "",
           !input.attributionAllowed ? "IDENTITY_ATTRIBUTION_ALLOWED = false. Ohne explizit dokumentierte geeignete Personenrelation keine Identität, Inhaberschaft oder Personenzuordnung behaupten." : "",
           `Bearbeite ${target}. ${options.scope === "text" ? "Gib die Überschrift NICHT mit aus." : ""} ${single ? "Gib ausschließlich den überarbeiteten ausgewählten Inhalt als normalen Text" : 'Gib ausschließlich ein JSON-Objekt mit den Schlüsseln "heading" und "text"'} zwischen <berichtstext> und </berichtstext> aus. Keine Erläuterungen, kein Markdown, kein Denkprozess.`,
@@ -309,12 +309,14 @@
     ];
     return [...new Set(patterns.flatMap((pattern) => text.match(pattern) || []).map((item) => item.replace(/[.,;:]$/, "")))];
   }
+  // "20 EUR" and "20 €" state the same amount as "20 Euro".
+  const sameUnit = value => value.toLocaleLowerCase("de-DE").replace(/(\d)\s*(?:euro\b|eur\b|€)/gu, "$1 euro");
   function isAllowedToken(token, allowed) {
-    const normalized = token.toLocaleLowerCase("de-DE");
+    const normalized = sameUnit(token);
     // A username/platform substring must never authorize an invented email,
     // URL or longer identifier. Match whole extracted values, not substrings.
-    return [...allowed].some(value => value === normalized
-      || concreteTokens(value).some(known => known.toLocaleLowerCase("de-DE") === normalized));
+    return [...allowed].some(value => sameUnit(value) === normalized
+      || concreteTokens(value).some(known => sameUnit(known) === normalized));
   }
   function salientValues(input) {
     const preferredKeys = /(?:user|name|mail|url|link|domain|phone|ruf|id|date|datum|address|anschrift|location|ort|organisation|organization)/iu;
@@ -324,7 +326,7 @@
   }
   function sourceAnchors(sourceText) {
     const ignored = new Set(["diese", "dieser", "dieses", "einem", "einer", "einen", "wurde", "werden", "sowie", "nicht", "auch", "noch", "über", "unter", "durch"]);
-    return clean(sourceText).match(/[\p{L}\p{N}_@.-]{6,}/gu)?.map((value) => value.toLocaleLowerCase("de-DE")).filter((value) => !ignored.has(value)) || [];
+    return clean(sourceText).match(/[\p{L}\p{N}_@.-]{6,}/gu)?.map((value) => value.toLocaleLowerCase("de-DE").replace(/[.-]+$/u, "")).filter((value) => value.length > 5 && !ignored.has(value)) || [];
   }
   function missingSourceSentences(sourceText, output) {
     const ignored = new Set(["diese", "dieser", "dieses", "einem", "einer", "einen", "wurde", "werden", "sowie", "nicht", "auch", "noch", "über", "unter", "durch", "dass", "deren", "dabei"]);
@@ -437,7 +439,7 @@
     ["eindeutig", /\beindeutig\w*|\bzweifelsfrei\w*|\bzweifelsohne\b|\bzweifellos\b|\bunzweifelhaft\w*|\bnachweislich\w*|\bnachgewiesen\w*|\bbewiesen\w*|\bunbestreitbar\w*/iu],
     ["hohe Wahrscheinlichkeit", /\bhohe[nr]?\s+Wahrscheinlichkeit\b|\bhöchstwahrscheinlich\w*|\bsehr\s+wahrscheinlich\w*/iu],
     // "augenscheinlich" and "offenbar" express the same hedge.
-    ["wahrscheinlich", /\b(?:wahrscheinlich(?!keit)|vermutlich|mutmaßlich|offensichtlich|augenscheinlich)\w*|\boffenbar\b/iu],
+    ["wahrscheinlich", /(?<!\bsehr\s)\b(?:wahrscheinlich(?!keit)|vermutlich|mutmaßlich|offensichtlich|augenscheinlich)\w*|\boffenbar\b/iu],
     ["dieselbe Person", /\b(?:dieselbe|derselben|die\s+gleiche|der\s+gleichen|ein\s+und\s+dieselbe)\s+(?:Person|Inhaber\w*)\b/iu],
   ];
     // A negated assessment ("keine eindeutige Zuordnung", "… ist nicht
@@ -445,11 +447,74 @@
   const asserted = (text, pattern) => text.split(/[.!?;:,]\s+|\s+(?:aber|jedoch|doch|während)\s+/iu)
     .some(clause => pattern.test(clause) && !/\b(?:nicht|kein\w*|ohne|weder)\b/iu.test(clause));
 
-  const comparableQuote = value => clean(value).toLocaleLowerCase("de-DE").replace(/\s+/gu, " ");
+  const sentenceList = value => root.ReportText?.splitSentences?.(value) || String(value).split(/(?<=[.!?])\s+/u);
+  const isReversed = value => Boolean(root.ReportText?.isReversed?.(value));
+  // Own fields are judged by the section contract, which names the field. Their
+  // values are not reported a second time as missing quotations.
+  const ownValues = plan => (plan?.targetObjects?.[0]?.ownFields || []).map(field => clean(field.value));
 
-  // Own fields are judged by the section contract, which knows their names.
-  const keptOwnValues = (plan, text) => (plan?.targetObjects?.[0]?.ownFields || [])
-    .filter(field => root.ReportText.ownFieldKept(text, field)).map(field => clean(field.value));
+  // Names, identifiers and matches a rewording brought in although neither the
+  // paragraph nor the instruction contains them. Ordinary nouns stay free.
+  const matchGroups = [["rufnummer", "telefonnummer", "handynummer", "mobilnummer"], ["profilbild", "profilfoto", "avatar", "bild", "foto"], ["benutzername", "nutzername"],
+    ["kennung", "id"], ["e-mail-adresse", "mailadresse", "e-mail", "mail", "adresse"], ["anzeigename", "name"]];
+  function inventedDetails(source, output, withMatches) {
+    const known = clean(source).toLocaleLowerCase("de-DE"), lower = value => value.toLocaleLowerCase("de-DE");
+    const words = known.match(/[\p{L}\p{N}]+/gu) || [], unknown = word => !words.some(item => item.startsWith(lower(word).slice(0, 5)) || (item.length > 3 && lower(word).startsWith(item)));
+    const prose = output.replace(/„[^“]*“/gu, "„“"), names = [], identifiers = [], matches = [], quotes = [];
+    for (const [token] of prose.matchAll(/(?<![\p{L}\p{N}@._-])[\p{L}\p{N}-]{2,}(?:[._@][\p{Ll}\p{N}][\p{L}\p{N}-]+)+/gu)) if (!known.includes(lower(token)) && !/^[\d.]+$/u.test(token)) identifiers.push(token);
+    // A plain figure (house number, count) must occur in the source as well.
+    const figures = value => (value.match(/\d+/gu) || []).map(number => number.replace(/^0+(?=\d)/u, "")), knownFigures = figures(known), run = known.replace(/\D/gu, "");
+    const counted = ["null", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf"];
+    const loose = [...concreteTokens(prose), ...identifiers].reduce((text, token) => text.replaceAll(token, " "), prose);
+    for (const number of figures(loose)) if (!knownFigures.includes(number) && !(number.length > 2 && run.includes(number)) && !words.some(word => counted[number] && word.startsWith(counted[number]))) identifiers.push(number);
+    const months = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+    for (const [index, month] of months.entries()) if (new RegExp(`(?<!\\p{L})${month}(?!\\p{L})`, "u").test(prose) && !words.includes(lower(month))
+      && !new RegExp(`(?:\\d\\.|-)0?${index + 1}[.-]`, "u").test(known)) identifiers.push(month);
+    const common = /^(?:Angabe|Hinweis|Information|Daten|Erkenntnis|Fund|Treffer|Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)/u;
+    for (const run of prose.matchAll(/(?<![\p{L}-])\p{Lu}\p{Ll}+(?:\s+\p{Lu}\p{Ll}+(?:-\p{Lu}\p{Ll}+)?)+(?![\p{L}-])/gu)) {
+      const parts = run[0].split(/\s+/u);
+      // The first word of a sentence is always capitalized.
+      if (/(?:^|[.!?:]\s*)$/u.test(prose.slice(0, run.index))) parts.shift();
+      const fresh = parts.filter(part => unknown(part) && !common.test(part));
+      const introduced = parts.some((part, index) => /^(?:Person|Unternehmen|Firma|Herrn?|Frau|Familie|Inhaber|Nutzer|Verein)/u.test(part) && fresh.includes(parts[index + 1]));
+      // "Erika Beispiel" became "Erika Musterfrau".
+      const exact = word => words.some(item => { const size = Math.max(3, Math.min(item.length, word.length) - 1); return item.slice(0, size) === lower(word).slice(0, size) && Math.abs(item.length - word.length) < 3; });
+      const exchanged = parts.some((part, index) => parts[index + 1] && exact(part) && !exact(parts[index + 1]) && !common.test(parts[index + 1]) && new RegExp(`(?<!\\p{L})${part}\\s+\\p{Lu}\\p{Ll}`, "u").test(clean(source)));
+      if (exchanged && fresh.length < 2) { names.push(parts.join(" ")); continue; }
+      if (fresh.length > 1 || introduced) names.push(fresh.filter(part => !/^(?:Unternehmen|Firma|Herrn?|Frau|Familie|Verein)$/u.test(part)).join(" "));
+    }
+    if (withMatches) {
+      const item = "(?:\\p{Ll}+\\s+){0,2}\\p{Lu}[\\p{L}-]+", list = `${item}(?:\\s*(?:,|und|sowie|als auch|mit)\\s+${item})*`;
+      for (const [, items] of prose.matchAll(new RegExp(`(?:(?:übereinstimm|identisch|verknüpft)\\p{Ll}*|[Vv]erknüpfung\\s+(?:von|der)|[Üü]bereinstimmung\\s+(?:von|der))\\s+(${list})`, "gu"))) {
+        for (const [noun] of items.matchAll(/\p{Lu}[\p{L}-]+/gu)) {
+          const group = matchGroups.find(names => names.some(name => lower(noun).startsWith(name)));
+          if (group ? group.some(name => known.includes(name)) : !unknown(noun)) continue;
+          if (!group && /^(?:Angabe|Merkmal|Daten|Information|Profil|Kont|Account|Treffer|Wert|Inhalt|Bezug|Bezüge|Zusammenhang|Verbindung|Eintrag|Einträge)/u.test(noun)) continue;
+          matches.push(noun);
+        }
+      }
+    }
+    // A quotation may reorder, join or abbreviate what one source sentence says.
+    const spelled = value => lower(value).replace(/\beur\b|€/gu, "euro").match(/[\p{L}\p{N}@_-]+\.?/gu) || [];
+    const sentences = sentenceList(clean(source)).map(spelled);
+    const sameWord = (word, item) => {
+      const bare = item.replace(/\.$/u, "");
+      if (word === item || word.replace(/\.$/u, "") === bare) return true;
+      if (word.endsWith(".")) return bare.startsWith(word.slice(0, -1));
+      return !/\d/u.test(word) && word.length > 3 && bare.length > 3 && Math.abs(word.length - bare.length) < 3 && word.slice(0, -2) === bare.slice(0, Math.max(2, word.length - 2));
+    };
+    for (const [, value] of output.matchAll(/„((?:[^„“”"\n]|„[^“]*“){2,100})[“”"]/gu)) {
+      const wanted = spelled(value);
+      if (known.replace(/\s+/gu, " ").includes(lower(value).replace(/\s+/gu, " ")) || !wanted.length) continue;
+      if (!sentences.some(sentence => wanted.every(word => sentence.some(item => sameWord(word, item))))) quotes.push(value);
+    }
+    const unique = values => [...new Set(values)].map(value => `„${value}“`).join(", ");
+    return [
+      names.length ? `Bitte die Zuordnung prüfen: ${unique(names)} steht nicht im Ausgangstext.` : "",
+      identifiers.length || quotes.length ? `Bitte die Angabe prüfen: ${unique([...identifiers, ...quotes])} steht nicht im Ausgangstext.` : "",
+      matches.length ? `Bitte die Übereinstimmung prüfen: ${unique(matches)} ist im Ausgangstext nicht genannt.` : "",
+    ].filter(Boolean);
+  }
 
   function claimReview(source, output, summary, keptValues = []) {
     const errors = [], warnings = [];
@@ -459,18 +524,20 @@
       const had = pattern.test(source), has = pattern.test(output);
       const descriptive = ["Porträt","Fotografie","Werkstatt"].includes(label);
       if (had && !has && !(summary && descriptive)) errors.push(`Die vorhandene Aussage zu ${label} fehlt. Inhaltserhaltend umformulieren.`);
-      if (!had && has && !descriptive) errors.push(`Eine nicht im Ausgangstext dokumentierte Methode/Quelle wurde ergänzt: ${label}.`);
+      if (!had && has && !descriptive) errors.push(`Bitte die genannte Methode oder Quelle prüfen, sie steht nicht im Ausgangstext: ${label}.`);
     }
     if (!summary) {
       const quoted = [...source.matchAll(/[„“"]([^„“"\n]{2,100})[“”"]/gu)].map(m=>m[1]);
       const places = [...source.matchAll(/\b(?:in|aus|sowie)\s+([A-ZÄÖÜ][a-zäöüß]{3,}(?:hafen|stadt|dorf|berg)?)(?=[.,;\s])/gu)].map(m=>m[1]);
       const missing = [...new Set([...quoted,...places])].filter(value=>!output.toLocaleLowerCase('de-DE').includes(value.toLocaleLowerCase('de-DE')) && !keptValues.includes(value));
-      if (missing.length) errors.push(`Vorhandene zitierte Angaben oder Ortsmerkmale fehlen: ${missing.join(', ')}.`);
+      if (missing.length) errors.push(`Diese Angaben aus dem Ausgangstext fehlen im Vorschlag: ${missing.join(', ')}.`);
     } else warnings.push("Zusammenfassung: Beschreibungsdetails dürfen entfallen. Bitte die verbleibenden Aussagen und Einschränkungen vergleichen.");
     const sentences = value => value.split(/(?<=[!?;])\s*|(?<=\.)\s+(?=[A-ZÄÖÜ])/u);
     const negative = /\b(?:nicht|kein\w*|ohne|offen|unklar|ungeklärt|unbekannt|unterblieb\w*|unbelegt|unbestätigt|fehl\w*)\b/iu;
     const restricted = [
-      ["offene Zuordnung", /Zuordnung|zugeordnet|gehört|Inhaberschaft|Identität|Identifizierung|Verknüpfung/iu],
+      ["offene Zuordnung", /Zuordnung|zugeordnet|gehört|Inhaberschaft|Identität|Identifizierung|Verknüpfung/iu,
+        // Other words for the same open question count in the proposal only.
+        /Zuordnung|zuordnen|zugeordnet|gehört|Inhaberschaft|Identität|Identifizierung|Verknüpfung|\bwer\b[^.!?]*\b(?:nutzt|verwendet|steht)\b/iu],
       ["nicht veranlasste Nachricht", /Nachricht|angefordert|versandt|versendet|ausgelöst/iu],
       ["nicht mitgeteilte Profilkennung", /Profilkennung|Profil-ID/iu],
       ["nicht nachgewiesene Nutzung/Eigentümerschaft", /Nutzung|Eigentum|Eigentümer|Besitz/iu],
@@ -478,8 +545,8 @@
       ["fehlende Ortsmetadaten", /GPS|Koordinaten/iu],
       ["fehlende unabhängige Prüfung", /\bunabhängig\w*.{0,35}(?:überprüft|überprüfung|prüfung|bestätigt|bestätigung)/iu],
     ];
-    for (const [label,concept] of restricted) {
-      if (sentences(source).some(s=>concept.test(s)&&negative.test(s)) && !sentences(output).some(s=>concept.test(s)&&negative.test(s))) errors.push(`Die Einschränkung „${label}“ ist nicht mehr erkennbar.`);
+    for (const [label,concept,reworded = concept] of restricted) {
+      if (sentences(source).some(s=>concept.test(s)&&negative.test(s)) && !sentences(output).some(s=>reworded.test(s)&&negative.test(s))) errors.push(`Die Einschränkung „${label}“ ist nicht mehr erkennbar.`);
     }
     if (/\bnicht\s+unabhängig\s+bestätigt\b|\bkeine?\s+unabhängig\w*\s+Bestätigung\b/iu.test(source)
       && !/\bnicht\s+unabhängig\s+bestätigt\b|\bkeine?\s+unabhängig\w*\s+Bestätigung\b|\bunabhängig\w*\s+Bestätigung\s+liegt\s+nicht\s+vor\b/iu.test(output)) errors.push("Die fehlende unabhängige Bestätigung darf beim Kürzen nicht entfallen.");
@@ -572,8 +639,8 @@
       errors.push(...graphReview.errors);
       warnings.push(...(graphReview.conflicts || []).map(item => item.message));
       const required = concreteTokens(sourceText);
-      if (!compress && required.some(token => !output.toLocaleLowerCase("de-DE").includes(token.toLocaleLowerCase("de-DE")))) errors.push("Der Vorschlag lässt konkrete Angaben des Recherchewegs weg.");
-      const claims = claimReview(sourceText, output, compress, keptOwnValues(options.reportPlan, output));
+      if (!compress && required.some(token => !sameUnit(output).includes(sameUnit(token)))) errors.push("Der Vorschlag lässt konkrete Angaben des Recherchewegs weg.");
+      const claims = claimReview(sourceText, output, compress, ownValues(options.reportPlan));
       errors.push(...claims.errors); warnings.push(...claims.warnings);
     }
     if (!output) errors.push("Das Modell hat keinen Berichtstext erzeugt.");
@@ -593,6 +660,12 @@
     // The exact structural clause may also open a longer model sentence.
     const identityOutput = graphReview?.ok === true ? root.ReportText.graphStructuralAttributions(options.reportPlan)
       .reduce((value,clause)=>value.replaceAll(clause,'').replaceAll(clause.replace(/[.!?]$/u,''),''),output) : output;
+    // "eine Person lässt sich noch nicht zuordnen" attributes nothing. Only an
+    // open question the paragraph already contained may be told this way.
+    const openPerson = /Person|Inhaber|Identität|zuordn|zugeordnet/iu;
+    const stillOpen = options.task === "editSection" && sentenceList(sourceText).some(line => openPerson.test(line) && isReversed(line));
+    const withoutOpen = value => stillOpen ? sentenceList(value).map(line => line.split(/(?=\s+(?:und|aber|wobei|während)\s)|(?<=[,;])\s*/u)
+      .filter(part => !(openPerson.test(part) && isReversed(part))).join(" ")).join(" ") : value;
     const accountHolderAllowed = graphReview?.ok === true && graphRelations.some(edge=>edge.accountHolderAllowed === true
       && edge.targetId === options.reportPlan.id && ['probable', 'definite'].includes(edge.evaluation)) && accountHolderClaimsOnly(identityOutput);
     // The legacy heuristic treats the noun "Person" plus a grade as identity.
@@ -601,16 +674,16 @@
       ? root.ReportText.splitSentences(identityOutput).map(line => graphReview.linkAssessments.includes(line)
         ? line.replaceAll('der Person „', '„') : line).join(' ')
       : identityOutput;
-    if (!identityAllowed && !accountHolderAllowed && identityAttributionClaim(identityCheck)) errors.push("Ohne ausdrücklich bewertete geeignete Verbindung darf keine Identitäts- oder Personenzuordnung formuliert werden.");
+    if (!identityAllowed && !accountHolderAllowed && identityAttributionClaim(withoutOpen(identityCheck))) errors.push("Bitte die Zuordnung zu einer Person prüfen: Der Vorgang enthält dafür keine Bewertung.");
     if (!options.reportPlan && !reviewInput.attributionAllowed && root.ReportText?.nameIdentityClaims) {
       // Outside the graph contract: a name as owner/user may only stay if the
       // released source text already said so; the model never adds one.
       const names = Object.values(reviewInput.values || {}).filter(value => typeof value === "string");
       const claims = value => root.ReportText.nameIdentityClaims(value, names).length;
-      if (claims(output) > claims([sourceText, noteText].filter(Boolean).join("\n"))) errors.push("Ein Name oder Anzeigename wird als Inhaber oder Nutzer dargestellt. Ein Anzeigename belegt keine Personenidentität.");
+      if (claims(output) > claims([sourceText, noteText].filter(Boolean).join("\n"))) errors.push("Bitte den genannten Namen prüfen: Ein Anzeigename belegt nicht, wem das Konto gehört.");
     }
-    if (!options.reportPlan && reviewInput.status !== "definite" && strongerThanProbable.test(attributionText)) errors.push("Der Text überschreitet den hinterlegten Zuordnungsgrad.");
-    if (!options.reportPlan && ["existenceOnly", "unresolved"].includes(reviewInput.status) && identityAttributionClaim(output)) errors.push("Der Text formuliert eine nicht hinterlegte positive Zuordnung.");
+    if (!options.reportPlan && reviewInput.status !== "definite" && strongerThanProbable.test(attributionText)) errors.push("Die Bewertung könnte stärker sein als im Vorgang dokumentiert.");
+    if (!options.reportPlan && ["existenceOnly", "unresolved"].includes(reviewInput.status) && identityAttributionClaim(output)) errors.push("Bitte die Zuordnung prüfen: Sie ist im Vorgang so nicht dokumentiert.");
     const allowed = collectAllowedStrings(options.task === "editSection" ? [sourceText] : [reviewInput, sourceText, noteText]);
     const allowedText = [...allowed].join("\n");
     const unsupportedAllegations = [...output.matchAll(/\b(?:Täter(?:in)?|Betrüger(?:in)?|betrügerisch\w*|Betrug|gestohlen|kriminell\w*)\b/giu)].filter(m=>!allowedText.includes(m[0].toLocaleLowerCase('de-DE')));
@@ -618,10 +691,10 @@
     const ownershipAllowed = options.reportPlan ? identityAllowed || accountHolderAllowed : reviewInput.status === "definite";
     const ownershipClaims = value => value.split(/(?<=[.!?])\s+/u).filter(s=>/(?:Profil|Konto|Konten|Adresse|IP).{0,80}\bgehör(?:t|en)\b|\b(?:Inhaber|Eigentümer)\s+ist\b/iu.test(s) && !/nicht|kein|offen|unklar|unbekannt|ungeklärt|wahrscheinlich|mutmaßlich|ob\b/iu.test(s)).length;
     // A redaction keeps the analyst's accepted wording; it must not add a claim.
-    if (!ownershipAllowed && ownershipClaims(identityOutput) > (options.task === "editSection" ? ownershipClaims(sourceText) : 0)) errors.push("Der Vorschlag behauptet eine nicht gesicherte Inhaberschaft.");
-    if (/existiert nicht|nicht vorhanden|kein Konto/iu.test(output) && !/nicht|kein|ohne/iu.test(allowedText)) errors.push("Der Vorschlag verneint eine dokumentierte Feststellung ohne Grundlage.");
+    if (!ownershipAllowed && ownershipClaims(identityOutput) > (options.task === "editSection" ? ownershipClaims(sourceText) : 0)) errors.push("Bitte prüfen, wem das Konto zugeschrieben wird. Das ist nicht gesichert.");
+    if (/existiert nicht|nicht vorhanden|kein Konto/iu.test(output) && !/nicht|kein|ohne/iu.test(allowedText)) errors.push("Bitte die Verneinung prüfen: Im Ausgangstext steht sie nicht.");
     const unknown = concreteTokens(output).filter((token) => !isAllowedToken(token, allowed));
-    if (unknown.length) errors.push(`Der Text enthält nicht freigegebene konkrete Werte: ${unknown.join(", ")}`);
+    if (unknown.length) errors.push(`Bitte die Angabe prüfen, sie steht nicht im Ausgangstext: ${unknown.join(", ")}`);
     if (sourceText && options.preserveAttribution !== false) errors.push(...reportedStatementReview(sourceText, output));
     if (options.task === "note") errors.push(...profileSourceReview(sourceText, output));
     if (options.task === "noteMerge") {
@@ -648,9 +721,9 @@
     if (unsupportedTerms.length) errors.push(`Der Text ersetzt hinterlegte Begriffe durch nicht freigegebene Fachbegriffe: ${unsupportedTerms.join(", ")}`);
     const repeatedDespiteInstruction = requestedSingleUseTerms(sourceText, instruction).filter((term) => (output.toLocaleLowerCase("de-DE").match(new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gu")) || []).length > 1);
     if (repeatedDespiteInstruction.length) errors.push(`Der Text wiederholt trotz Änderungsauftrag folgende Begriffe: ${repeatedDespiteInstruction.join(", ")}`);
-    const anchors = meaningfulAnchors(reviewInput, sourceText);
-    if (anchors.length && !anchors.some((value) => output.toLocaleLowerCase("de-DE").includes(value))) {
-      errors.push("Der Text nennt keine der hinterlegten konkreten Kernangaben.");
+    const anchors = meaningfulAnchors(reviewInput, sourceText), amounts = concreteTokens(sourceText);
+    if (anchors.length && !(amounts.length && amounts.every(token => sameUnit(output).includes(sameUnit(token)))) && !anchors.some((value) => output.toLocaleLowerCase("de-DE").includes(value))) {
+      errors.push("Bitte prüfen, ob die wichtigsten Angaben aus dem Ausgangstext noch enthalten sind.");
     }
     const sentences = output.split(/(?<=[.!?])\s+/u).filter(Boolean);
     const desired = input.style === "short" ? [1, 2] : input.style === "detailed" ? [2, 6] : [2, 4];
@@ -809,14 +882,14 @@ function reviewSectionOutput(raw, fact, options = {}) {
     const headingReview = reviewOutput(heading, { ...fact, style: "short" }, { task:"editSection", sourceText: `${options.heading || ""}\n${options.sourceText || ""}`, preserveAttribution: false });
     if (options.scope !== "heading") errors.push(...bodyReview.errors);
     if (options.scope !== "text") errors.push(...headingReview.errors);
-    const missing = concreteTokens(clean(options.sourceText)).filter((token) => !text.toLocaleLowerCase("de-DE").includes(token.toLocaleLowerCase("de-DE")));
-    if (missing.length && options.scope !== "heading" && !requestsCompression(options.instruction)) errors.push(`Der Text lässt vorhandene konkrete Angaben weg: ${missing.join(", ")}`);
+    const missing = concreteTokens(clean(options.sourceText)).filter((token) => !sameUnit(text).includes(sameUnit(token)));
+    if (missing.length && options.scope !== "heading" && !requestsCompression(options.instruction)) errors.push(`Diese Angaben aus dem Ausgangstext fehlen im Vorschlag: ${missing.join(", ")}`);
     const missingValues = salientValues(safeFact(fact)).filter(value => clean(options.sourceText).toLocaleLowerCase("de-DE").includes(value) && !text.toLocaleLowerCase("de-DE").includes(value));
-    if (missingValues.length && options.scope !== "heading" && !requestsCompression(options.instruction)) errors.push(`Der Text lässt vorhandene Namen oder Kennungen weg: ${missingValues.join(", ")}`);
+    if (missingValues.length && options.scope !== "heading" && !requestsCompression(options.instruction)) errors.push(`Diese Namen oder Kennungen fehlen im Vorschlag: ${missingValues.join(", ")}`);
     if (options.scope !== "heading") {
       const original = clean(options.sourceText);
       const claims = claimReview(original, text, requestsSummary(options.instruction) || requestsCompression(options.instruction),
-        keptOwnValues(options.reportPlan, text));
+        ownValues(options.reportPlan));
       errors.push(...claims.errors);bodyReview.warnings.push(...claims.warnings);
       // An edit neither raises the certainty nor adds an assessment the
       // paragraph did not contain; the proposal stays visible for a second look.
@@ -826,10 +899,7 @@ function reviewSectionOutput(raw, fact, options = {}) {
       // "sich eindeutig zuordnen ließ" must not become "zugeordnet werden konnte".
       const dropped = assessments.filter(([, pattern]) => asserted(original, pattern) && !pattern.test(text)).map(([label]) => label);
       if (dropped.length) errors.push(`Die Bewertung aus dem Ausgangstext fehlt im Vorschlag: ${dropped.join(", ")}.`);
-      // A quoted name or identifier is evidence: an edit cannot bring in its own.
-      const allowedQuotes = comparableQuote([original, options.heading, options.instruction].join(" "));
-      const invented = [...new Set([...text.matchAll(/„([^„“”"\n]{2,100})[“”"]/gu)].map(match => match[1]))].filter(value => !allowedQuotes.includes(comparableQuote(value)));
-      if (invented.length) errors.push(`Der Vorschlag nennt eine Angabe, die im Ausgangstext nicht steht: ${invented.join(", ")}.`);
+      errors.push(...inventedDetails([original, options.heading, options.instruction].join("\n"), text, Boolean(options.reportPlan)));
       const originalWords = wordCount(original);
       const revisedWords = wordCount(text);
       const expand = /ausführlicher|erweitere|länger|ausbauen/iu.test(options.instruction || "");
@@ -877,7 +947,7 @@ function reviewSectionOutput(raw, fact, options = {}) {
     const opening = requestedOpening(options.instruction);
     const selectedText = options.scope === "heading" ? heading : text;
     if (opening && !selectedText.startsWith(opening)) errors.push(`Der gewünschte Anfang fehlt: ${opening}`);
-    if (options.scope !== "text" && fact.status !== "definite" && /(?:Profil|Konto)\s+(?:von|gehört)/iu.test(heading)) errors.push("Die Überschrift behauptet eine nicht gesicherte Inhaberschaft. Bitte den Anzeigenamen als solchen bezeichnen.");
+    if (options.scope !== "text" && fact.status !== "definite" && /(?:Profil|Konto)\s+(?:von|gehört)/iu.test(heading)) errors.push("Bitte die Überschrift prüfen: Sie klingt, als gehöre das Konto der genannten Person.");
     return { ok: errors.length === 0, heading, text, errors: [...new Set(errors)], warnings: bodyReview.warnings, notes, headingUnchanged: Boolean(section.headingMissing && options.scope !== "text" && options.scope !== "heading") };
   }
 
