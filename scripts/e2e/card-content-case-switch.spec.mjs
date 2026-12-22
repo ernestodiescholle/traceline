@@ -14,7 +14,8 @@ const contentStates = page => page.evaluate(() => window.eval(`(() => {
 })()`));
 
 async function openCaseFromDashboard(page, caseNumber) {
-  await page.locator('#casesButton').click();
+  // The dashboard itself or an open case: whichever button is shown there.
+  await page.locator('#casesButton, #backToCasesButton').filter({ visible: true }).click();
   await page.locator('.case-card', { hasText: caseNumber }).getByRole('button', { name: 'Bearbeiten' }).click();
   await expect(page.locator('#caseWorkarea')).toBeVisible();
 }

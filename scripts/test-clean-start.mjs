@@ -25,4 +25,8 @@ for (const url of cache) {
   assert.doesNotMatch(url, /demo|muster|logo\.jpeg|qa\.png/i);
   await stat(new URL(url, root));
 }
+// Offline, the page finds only the exact addresses it asks for, version included.
+const requested = [...(await read('index.html')).matchAll(/(?:src|href)="(?:\.\/)?([^"?]+\?v=\d+)"/g)].map(match => `./${match[1]}`);
+assert.ok(requested.length);
+assert.deepEqual(requested.filter(url => !cache.includes(url)), [], 'Offline-Speicher und index.html laden verschiedene Versionen');
 console.log('Public build asset allowlist and offline cache verified.');

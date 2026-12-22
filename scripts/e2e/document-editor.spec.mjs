@@ -563,6 +563,8 @@ test('live report layout, entity details, context, inclusion, order and editing 
   const actions = page.locator('#documentActions'), side = page.locator('#liveReportTools');
   const offer = page.locator('[data-live-id=syn-offer]');
   const order = () => page.locator('[data-live-id]').evaluateAll(nodes => nodes.map(n => n.dataset.liveId));
+  // The report is built after the switch; read its order once it is there.
+  await expect(offer).toBeVisible();
   const original = await order();
   await offer.locator('h3').click();
   await openTools(offer);

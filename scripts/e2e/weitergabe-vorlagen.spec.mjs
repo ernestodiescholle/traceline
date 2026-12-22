@@ -308,7 +308,7 @@ async function editDesktopCase(page, edit) {
   await page.locator('[data-open-case]').first().click();
   await expect(page.locator('#graphViewport')).toBeVisible();
   await page.evaluate(edit);
-  await page.locator('#casesButton').click();
+  await page.locator('#backToCasesButton').click();
   await expect(page.locator('#caseDashboard')).toBeVisible();
 }
 

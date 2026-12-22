@@ -238,11 +238,27 @@ function renderAccessTimeControl(module) {
 }
 
 const MAX_CUSTOM_FIELDS = 20;
+// Field names already used in this case: the same entity type first, then the
+// most frequent ones. Names this entity already has are left out.
+function usedCustomFieldNames(module) {
+  const key = name => name.toLocaleLowerCase("de-DE"), names = new Map();
+  const own = new Set((module.values.customFields || []).map(field => key(String(field?.key || "").trim())));
+  for (const item of project.modules) for (const field of Array.isArray(item.values.customFields) ? item.values.customFields : []) {
+    const name = String(field?.key || "").trim();
+    if (!name || name.length > 60 || own.has(key(name))) continue;
+    const entry = names.get(key(name)) || { name, same: 0, count: 0 };
+    entry.count++; if (item.type === module.type) entry.same++;
+    names.set(key(name), entry);
+  }
+  return [...names.values()].sort((a, b) => b.same - a.same || b.count - a.count || a.name.localeCompare(b.name, "de")).slice(0, 6).map(entry => entry.name);
+}
+
 function renderCustomFieldsEditor(module) {
   // Every OSINT entity may carry own fields; working papers have their own editors.
   if (module.type !== "custom" && (["freeText", "docCard", "todoCard"].includes(module.type) || isDocumentationCase())) return "";
   const fields = Array.isArray(module.values.customFields) ? module.values.customFields : [];
   const reported = field => module.type === "custom" ? field.report !== false : field.report === true;
+  const names = fields.length < MAX_CUSTOM_FIELDS ? usedCustomFieldNames(module) : [];
   return `<div class="custom-fields-editor">
     <div class="custom-fields-heading"><strong>Eigene Datenfelder</strong><button class="button secondary small" id="addCustomFieldButton" type="button" ${fields.length >= MAX_CUSTOM_FIELDS ? 'disabled' : ''}>＋ Feld hinzufügen</button></div>
     <p class="hint">${fields.length} / ${MAX_CUSTOM_FIELDS} Felder${fields.length >= MAX_CUSTOM_FIELDS ? ' · Grenze erreicht. Vorhandene Felder bleiben bearbeitbar.' : ''}</p>
@@ -252,6 +268,7 @@ function renderCustomFieldsEditor(module) {
       <label class="custom-field-report"><input data-custom-field-report="${index}" type="checkbox" ${reported(field) ? "checked" : ""} />Im Bericht ausgeben</label>
       <button class="icon-button danger" data-remove-custom-field="${index}" type="button" title="Eigenes Feld entfernen" aria-label="Eigenes Feld entfernen">×</button>
     </div>`).join("") : '<p class="hint">Zum Beispiel „Gerätenummer“, „Forum“, „Status“ oder andere fallspezifische Angaben.</p>'}
+    ${names.length ? `<div class="custom-field-names"><span>Schon verwendet:</span>${names.map(name => `<button class="button secondary small" type="button" data-add-custom-field-name="${escapeHtml(name)}">＋ ${escapeHtml(name)}</button>`).join("")}</div>` : ""}
   </div>`;
 }
 
@@ -368,6 +385,8 @@ function refreshModuleAfterInput(module) {
     const changed = [...pendingInspectorModules].filter(([item, owner]) => owner === project && project.modules.includes(item));
     pendingInspectorModules.clear();
     if (!changed.length) return;
+    const selected = changed.find(([item]) => item.id === selectedModuleId);
+    if (selected) updateInspectorHeading(selected[0]);
     if (workView !== 'canvas') { renderModules(); return; }
     for (const [item] of changed) {
       if (item.values.canvasNote) { refreshCanvasNote(item); continue; }
@@ -517,10 +536,21 @@ function bindInspectorWebLinks() {
   }
 }
 
+// Names the opened research entity instead of a generic caption.
+function updateInspectorHeading(module) {
+  const heading = document.querySelector("#inspectorHeading");
+  if (!heading) return;
+  const name = module && !isDocumentationCase() && !["freeText", "todoCard"].includes(module.type) ? String(moduleTitle(module) || "").trim() : "";
+  heading.textContent = name && name !== moduleDisplayLabel(module) ? name : isDocumentationCase() ? "Kärtchen bearbeiten" : "Baustein bearbeiten";
+  heading.title = name;
+}
+
+let moreFieldsOpen = false;
 function renderInspector() {
   syncReportGraph({ notify: true });
   const module = project.modules.find((item) => item.id === selectedModuleId);
   if (!module) {
+    updateInspectorHeading(null);
     elements.inspector.innerHTML = `<div class="inspector-empty"><div class="empty-icon">✎</div><p>Wähle einen Recherchebaustein aus, um seine Angaben und den Berichtstext zu bearbeiten.</p></div>`;
     return;
   }
@@ -546,21 +576,9 @@ function renderInspector() {
   const reportEntry = project.report.graph?.sections[module.id];
   const openChange = inReport && Boolean((reportEntry?.proposal && !paragraphReviewed(module, reportEntry)) || reportParagraphNeedsReview(module));
   const formatted = project.report.formats && reportStyles(module.narrative || "", project.report.formats["module:" + module.id]).some(Boolean);
-  elements.inspector.innerHTML = `
-    <div class="inspector-title"><h3>${escapeHtml(moduleDisplayLabel(module))}</h3><div class="inspector-title-actions"><button class="button danger small ${armedModuleDeleteId === module.id ? "delete-armed" : ""}" id="deleteModuleButton">${armedModuleDeleteId === module.id ? "Wirklich entfernen?" : "Entfernen"}</button></div></div>
-    <div class="inspector-tabs" role="tablist" aria-label="Bausteindetails">
-      ${[
-        ["data", "Daten"], ["relation", "Verknüpfung"], ["report", "Bericht"], ["evidence", "Belege"], ["appearance", "Canvas"],
-      ].filter(([key]) => (!(isCanvasNote || isTodo) || key !== 'evidence') && (showRelation || key !== 'relation') && (showReport || key !== 'report')).map(([key, label]) => `<button type="button" role="tab" data-inspector-tab="${key}" aria-selected="${inspectorTab === key}" class="${inspectorTab === key ? "active" : ""}">${label}</button>`).join("")}
-    </div>
-    <div class="inspector-tab-panel form-stack" data-inspector-panel="data" ${inspectorTab === "data" ? "" : "hidden"}>
-        ${module.type === 'person' && !isDocumentationPerson ? personPinsControls(module) : ''}
-        ${module.values.needsClassification ? `<div class="quick-classify-box">
-          <strong>Was zeigt die Datei?</strong>
-          <span>Entität auswählen – Vorschau und Dateiangaben bleiben erhalten.</span>
-          <div><select id="quickEntityTypeSelect">${entityTypeSelectOptions(module)}</select><button class="button primary small" id="quickEntityConfirmButton" type="button">Übernehmen</button></div>
-        </div>` : ""}
-        <div class="field entity-type-field" ${isCanvasNote || isDocCard || isTodo || isDocumentationPerson ? 'hidden' : ''}>
+  // Research entities start with their data; type and pinned finds follow below.
+  const isEntity = hasOsintReport() && !["freeText", "docCard", "todoCard"].includes(module.type);
+  const entitySettings = `<div class="field entity-type-field" ${isCanvasNote || isDocCard || isTodo || isDocumentationPerson ? 'hidden' : ''}>
           <label for="entityTypeSelect">Entität / Bausteintyp</label>
           <select id="entityTypeSelect">${entityTypeSelectOptions(module)}</select>
           <span class="hint">Eine abgelegte Datei kann als Profil, Bild, Beleg oder Dokument eingeordnet werden.</span>
@@ -570,24 +588,54 @@ function renderInspector() {
           <label for="includeInReportDataCheckbox">Im Bericht ausgeben
             <small>Deaktivieren, wenn diese Entität nur den Rechercheweg im Canvas visualisiert.</small>
           </label>
-        </div>
+        </div>`;
+  const renderField = field => (isDocCard && field.key === "cardNote" ? renderDocNoteEditor(module) : fieldTemplate(field, field.key === "customColor" ? (module.values.canvasColor || module.values.customColor) : module.values[field.key], "module", module.id))
+          + (isDocCard && field.key === "cardNote" ? renderNoteStarters(module) : "")
+          + (isDocCard && ["stepKind", "arrowWording"].includes(field.key) ? renderDocCustomEntry(module, field.key) : "");
+  const dataFields = moduleDataFields(module).filter((field) => field.key !== "accessed" && !(module.type === 'contentEntry' && field.key === 'url') && !(isCanvasNote && ['url', 'text'].includes(field.key)));
+  // The first fields identify the entity. Further empty ones are folded away,
+  // unless nothing has been entered yet or only one would be hidden. Values a
+  // preset filled in ("WhatsApp") are not an entry of the user.
+  const presetValues = entityPresets[modulePresetKey(module)]?.values || {};
+  const hasValue = field => Boolean(String(module.values[field.key] || "").trim());
+  const ownEntry = field => field.type !== "color" && hasValue(field) && module.values[field.key] !== presetValues[field.key];
+  const leading = dataFields.filter(field => !(hasValue(field) && !ownEntry(field))).slice(0, 3);
+  const emptyFields = isEntity && dataFields.some(ownEntry)
+    ? dataFields.filter(field => !leading.includes(field) && !["select", "color"].includes(field.type) && !hasValue(field)) : [];
+  const moreFields = emptyFields.length > 1 ? emptyFields : [];
+  const mainFields = dataFields.filter(field => !moreFields.includes(field));
+  updateInspectorHeading(module);
+  elements.inspector.innerHTML = `
+    <div class="inspector-title"><h3>${escapeHtml(moduleDisplayLabel(module))}</h3><div class="inspector-title-actions"><button class="button danger small ${armedModuleDeleteId === module.id ? "delete-armed" : ""}" id="deleteModuleButton">${armedModuleDeleteId === module.id ? "Wirklich entfernen?" : "Entfernen"}</button></div></div>
+    <div class="inspector-tabs" role="tablist" aria-label="Bausteindetails">
+      ${[
+        ["data", "Daten"], ["relation", "Verknüpfung"], ["report", "Bericht"], ["evidence", "Belege"], ["appearance", "Canvas"],
+      ].filter(([key]) => (!(isCanvasNote || isTodo) || key !== 'evidence') && (showRelation || key !== 'relation') && (showReport || key !== 'report')).map(([key, label]) => `<button type="button" role="tab" data-inspector-tab="${key}" aria-selected="${inspectorTab === key}" class="${inspectorTab === key ? "active" : ""}">${label}</button>`).join("")}
+    </div>
+    <div class="inspector-tab-panel form-stack" data-inspector-panel="data" ${inspectorTab === "data" ? "" : "hidden"}>
+        ${module.values.needsClassification ? `<div class="quick-classify-box">
+          <strong>Was zeigt die Datei?</strong>
+          <span>Entität auswählen – Vorschau und Dateiangaben bleiben erhalten.</span>
+          <div><select id="quickEntityTypeSelect">${entityTypeSelectOptions(module)}</select><button class="button primary small" id="quickEntityConfirmButton" type="button">Übernehmen</button></div>
+        </div>` : ""}
+        ${isEntity ? '' : entitySettings}
         ${isDocCard && isDocumentationCase() ? `<div class="checkbox-field">
           <input id="docCardReportCheckbox" type="checkbox" ${module.values.reportExcluded !== true ? "checked" : ""} />
           <label for="docCardReportCheckbox">Im Bericht ausgeben
             <small>Abgeschaltet bleibt das Kärtchen nur im Canvas. Pfeile über das Kärtchen hinweg führen im Bericht direkt zum nächsten Kärtchen.</small>
           </label>
         </div>` : ""}
-        ${moduleDataFields(module).filter((field) => field.key !== "accessed" && !(module.type === 'contentEntry' && field.key === 'url') && !(isCanvasNote && ['url', 'text'].includes(field.key))).map((field) => (isDocCard && field.key === "cardNote" ? renderDocNoteEditor(module) : fieldTemplate(field, field.key === "customColor" ? (module.values.canvasColor || module.values.customColor) : module.values[field.key], "module", module.id))
-          + (isDocCard && field.key === "cardNote" ? renderNoteStarters(module) : "")
-          + (isDocCard && ["stepKind", "arrowWording"].includes(field.key) ? renderDocCustomEntry(module, field.key) : "")).join("")}
+        ${mainFields.map(renderField).join("")}
         ${isCanvasNote ? '<p class="hint">Die Notiz direkt im Canvas schreiben und formatieren. Kartenfarbe und Größe unter „Canvas“ ändern.</p>' : ''}
         ${isTodo ? '<p class="hint">Titel und Aufgaben direkt auf der Checkliste im Canvas bearbeiten.</p>' : ''}
         ${isDocCard ? renderDocBlocksEditor(module) : ""}
         ${renderContentLinks(module)}
+        ${isEntity ? renderCustomFieldsEditor(module) : ''}
+        ${moreFields.length ? `<details class="inspector-disclosure more-fields" ${moreFieldsOpen ? "open" : ""}><summary>Weitere Angaben<span>${moreFields.length} leer</span></summary><div class="form-stack">${moreFields.map(renderField).join("")}</div></details>` : ""}
         ${isDocCard && cardAssets(module).length ? `<details class="card-file-details" ${cardFileDetailsOpen ? "open" : ""}><summary>Datei: ${escapeHtml(cardAssets(module).map(asset => asset.name || "Datei").join(", "))}<span>${escapeHtml(cardContentState(cardAssets(module)[0]).label)}</span></summary>${renderCardSuggestions(module)}${renderCardContentSection(module)}</details>` : ''}
         ${isCanvasNote || isDocCard || isTodo ? '' : renderResearchObjectRole(module)}
         ${isCanvasNote || isDocCard || isTodo ? '' : renderResearchNotesControls(module, "notes")}
-        ${renderCustomFieldsEditor(module)}
+        ${isEntity ? entitySettings + (module.type === 'person' ? personPinsControls(module) : '') : renderCustomFieldsEditor(module)}
     </div>
     <div class="inspector-tab-panel form-stack" data-inspector-panel="relation" ${inspectorTab === "relation" ? "" : "hidden"}>
         ${renderExtraConnectionControls(module)}
@@ -846,6 +894,7 @@ function renderInspector() {
     scheduleSave();
   });
 
+  elements.inspector.querySelector(".more-fields")?.addEventListener("toggle", event => { moreFieldsOpen = event.currentTarget.open; });
   elements.inspector.querySelector(".card-file-details")?.addEventListener("toggle", event => { cardFileDetailsOpen = event.currentTarget.open; });
   elements.inspector.querySelector("[data-card-content-reread]")?.addEventListener("click", () => readCardContents(module, project, { force: true }));
   elements.inspector.querySelector("[data-card-suggest-date]")?.addEventListener("click", event => { module.values.cardDate = event.currentTarget.dataset.cardSuggestDate; renderInspector(); refreshModuleAfterInput(module); scheduleSave(); });
@@ -907,13 +956,17 @@ function renderInspector() {
     });
   });
 
-  elements.inspector.querySelector("#addCustomFieldButton")?.addEventListener("click", () => {
+  const addCustomField = (key = "") => {
     if (!Array.isArray(module.values.customFields)) module.values.customFields = [];
     if (module.values.customFields.length >= MAX_CUSTOM_FIELDS) return;
-    module.values.customFields.push({ id: createId(), key: "", value: "", ...(module.type === "custom" ? {} : { report: true }) });
+    module.values.customFields.push({ id: createId(), key, value: "", ...(module.type === "custom" ? {} : { report: true }) });
+    const index = module.values.customFields.length - 1;
     renderInspector();
+    elements.inspector.querySelector(key ? `[data-custom-field-value="${index}"]` : `[data-custom-field-key="${index}"]`)?.focus();
     scheduleSave();
-  });
+  };
+  elements.inspector.querySelector("#addCustomFieldButton")?.addEventListener("click", () => addCustomField());
+  elements.inspector.querySelectorAll("[data-add-custom-field-name]").forEach(button => button.addEventListener("click", () => addCustomField(button.dataset.addCustomFieldName)));
   elements.inspector.querySelectorAll("[data-custom-field-key], [data-custom-field-value]").forEach((control) => {
     control.addEventListener("input", () => {
       const index = Number(control.dataset.customFieldKey ?? control.dataset.customFieldValue);

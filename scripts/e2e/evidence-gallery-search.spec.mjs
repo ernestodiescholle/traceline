@@ -206,7 +206,7 @@ test('Trefferansicht zeigt Fundstelle, Karte, Verbindungen und Vorgang, bevor ge
   await expect(page.locator('[data-graph-node="qa-inserat"]')).toHaveClass(/selected/);
 
   // "Nur Vorgang öffnen" opens the case without selecting the card.
-  await page.locator('#casesButton').click();
+  await page.locator('#backToCasesButton').click();
   await search.fill('kontakt4711');
   await hits.locator('.case-search-hit', { hasText: 'QA-SUCHE-1' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Nur Vorgang öffnen' }).click();
@@ -319,7 +319,7 @@ test('Sprünge aus Galerie und Startseite blenden das Ziel bei aktivem Canvas-Fi
   await expect(table).toBeInViewport();
 
   await canvasSearch.fill('qa-sicher-kein-knoten');
-  await page.locator('#casesButton').click();
+  await page.locator('#backToCasesButton').click();
   await page.locator('#caseSearchInput').fill('kontakt4711');
   await page.locator('.case-search-hit', { hasText: 'kontakt4711' }).first().press('Enter');
   // The jump is the focused default action of the preview.

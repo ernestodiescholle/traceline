@@ -108,3 +108,62 @@ test('own fields move along when an entity changes its type or is duplicated', a
   expect(await text(page, 'c')).toContain('QA-55');
   expect(await text(page, 'c')).not.toContain('hoch');
 });
+
+test('details name the entity, start with its data and fold further empty fields', async ({ page }) => {
+  await open(page, [card('p', 'person', { name: 'QA Person' }), card('v', 'vehicle', {})]);
+  await details(page, 'p');
+  const panel = page.locator('[data-inspector-panel="data"]');
+  await expect(page.locator('#inspectorHeading')).toHaveText('QA Person');
+  await panel.locator('[data-field="name"]').fill('QA Neu');
+  await expect(page.locator('#inspectorHeading')).toHaveText('QA Neu');
+  const order = await panel.evaluate(node => ['[data-field="name"]', '.custom-fields-editor', '.more-fields', '#entityTypeSelect', '.person-pins-controls'].map(selector => node.querySelector(selector).getBoundingClientRect().top));
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  // Every field is still there: shown or folded, never lost.
+  expect(await panel.locator('[data-field]').evaluateAll(nodes => nodes.map(node => node.dataset.field).filter(key => key !== 'accessed').sort()))
+    .toEqual(await run(page, `moduleDataFields(project.modules[0]).map(f=>f.key).filter(k=>k!=='accessed').sort()`));
+  const folded = panel.locator('.more-fields [data-field]').last();
+  await expect(folded).toBeHidden();
+  await panel.locator('.more-fields summary').click();
+  await folded.fill('Wert');
+  const key = await folded.getAttribute('data-field');
+  expect(await run(page, `project.modules[0].values['${key}']`)).toBe('Wert');
+  await page.locator('#addCustomFieldButton').click();
+  await expect(panel.locator(`.more-fields [data-field="${key}"]`)).toHaveCount(0);
+  await expect(panel.locator(`[data-field="${key}"]`)).toHaveValue('Wert');
+  await expect(panel.locator('.more-fields')).toHaveAttribute('open', '');
+  // A preset fills in the platform only; its number stays in reach.
+  await run(page, `addEntitySelection('preset:whatsapp')`);
+  await expect(panel.locator('[data-field="number"]')).toBeVisible();
+  await expect(panel.locator('.more-fields')).toHaveCount(0);
+  // A completely empty entity shows all fields.
+  await details(page, 'v');
+  await expect(page.locator('#inspectorHeading')).toHaveText('Baustein bearbeiten');
+  await expect(panel.locator('.more-fields')).toHaveCount(0);
+});
+
+test('names already used in the case are offered once and keep other data untouched', async ({ page }) => {
+  await open(page, [
+    card('a', 'person', { name: 'A', customFields: [{ id: '1', key: 'Gerätenummer', value: 'A-17', report: true }] }),
+    card('b', 'domain', { domain: 'b.example', customFields: [{ id: '2', key: 'Hoster', value: 'QA', report: true }, { id: '3', key: 'gerätenummer', value: '2', report: true }] }),
+    card('c', 'person', { name: 'C' }),
+  ]);
+  const before = await run(page, `JSON.stringify(project.modules.slice(0,2))`);
+  await details(page, 'c');
+  const names = page.locator('[data-add-custom-field-name]');
+  await expect(names).toHaveText(['＋ Gerätenummer', '＋ Hoster']);
+  await names.first().click();
+  await expect(page.locator('[data-custom-field-key="0"]')).toHaveValue('Gerätenummer');
+  await expect(page.locator('[data-custom-field-value="0"]')).toBeFocused();
+  await expect(names).toHaveText(['＋ Hoster']);
+  await page.keyboard.type('C-3');
+  expect(await text(page, 'c')).toContain('Als Gerätenummer ist „C-3“ angegeben.');
+  expect(await run(page, `JSON.stringify(project.modules.slice(0,2))`)).toBe(before);
+});
+
+test('an open case has one way back to the case list', async ({ page }) => {
+  await open(page, [card('p', 'person', { name: 'QA Person' })]);
+  await expect(page.locator('#casesButton')).toBeHidden();
+  await page.locator('#backToCasesButton').click();
+  await expect(page.locator('#caseDashboard')).toBeVisible();
+  await expect(page.locator('#casesButton')).toBeVisible();
+});

@@ -251,7 +251,7 @@ test('Eigene Begriffe bleiben im Canvas, im JSON-Backup und beim Laden über 100
   await acceptAll(page);
   const txt = await saveFile(page, page.locator('[data-investigation-export]'));
   expect(txt.toString()).not.toMatch(/eigen:|QA Eigene Art|QA Pfeil/);
-  await page.locator('#casesButton').click();
+  await page.locator('#backToCasesButton').click();
   await page.locator('#manageMenu summary').click();
   const backup = await saveFile(page, page.locator('#dashboardBackupButton'));
   // Same origin as the running suite (port set by the Playwright configuration).

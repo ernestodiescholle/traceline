@@ -60,7 +60,7 @@ test('new case asks for the mode, remembers it and shows it on card, header and 
   await expect(page.locator('[data-work-view="report"]')).toBeVisible();
   await expect(page.locator('body')).not.toHaveClass(/case-mode-documentation/);
 
-  await page.locator('#casesButton').click();
+  await page.locator('#backToCasesButton').click();
   await expect(page.locator('.case-card')).toHaveCount(2);
   expect((await page.locator('.case-card .case-mode-chip').allInnerTexts()).sort()).toEqual(['Dokumentation', 'OSINT']);
   await page.locator('#caseModeFilter').selectOption('documentationReport');
@@ -429,7 +429,7 @@ test('JSON backup restores OSINT and documentation with or without report text',
     investigation: JSON.stringify(c.investigation) })).sort((x, y) => x.number.localeCompare(y.number))`));
   expect(before.map(item => item.mode).sort()).toEqual(['documentationReport', 'documentationReport', 'osint']);
 
-  await page.locator('#casesButton').click();
+  await page.locator('#backToCasesButton').click();
   const download = page.waitForEvent('download');
   await page.locator('#manageMenu summary').click();
   await page.locator('#dashboardBackupButton').click();
@@ -889,7 +889,7 @@ test('the dashboard mode picker has stable dimensions across focus and selection
 test('the dashboard hides case-specific copy and documentation actions after leaving a case', async ({ page }) => {
   await documentationCase(page);
   await expect(page.locator('#printButton')).toBeHidden();
-  await page.locator('#casesButton').click();
+  await page.locator('#backToCasesButton').click();
   await expect(page.locator('#caseDashboard')).toBeVisible();
   await expect(page.locator('#printButton')).toBeHidden();
   await page.locator('.topbar-more summary').click();
@@ -900,7 +900,7 @@ test('the dashboard hides case-specific copy and documentation actions after lea
   await expect(page.locator('#printButton')).toBeHidden();
   await page.evaluate(() => setWorkView('report'));
   await expect(page.locator('#printButton')).toBeHidden();
-  await page.locator('#casesButton').click();
+  await page.locator('#backToCasesButton').click();
   await expect(page.locator('#caseDashboard')).toBeVisible();
   await expect(page.locator('#printButton')).toBeHidden();
   await page.locator('.topbar-more summary').click();

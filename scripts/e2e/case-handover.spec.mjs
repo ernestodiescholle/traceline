@@ -135,7 +135,7 @@ test('a neutral v227 handover imports and retains its ancestry on re-export', as
     const dialog = await receive(b.page, file);
     await dialog.getByRole('button', { name:'Übernehmen', exact:true }).click();
     await expectMigratedDocumentation(b.page);
-    await b.page.locator('#casesButton').click();
+    await b.page.locator('#backToCasesButton').click();
     const exported = await handOver(b.page, legacySeed.case.caseNumber, info.outputPath('current.json'));
     expect(exported.case.mode).toBe('documentationReport');
     expect(exported.case.case.department).toBe('QA Nord');
@@ -156,7 +156,7 @@ test('an actual v227 card-only JSON handover returns from v228 without a paralle
   let dialog = await receive(b.page, file('v227.json'));
   await dialog.getByRole('button', { name:'Übernehmen', exact:true }).click();
   await expectMigratedDocumentation(b.page);
-  await b.page.locator('#casesButton').click();
+  await b.page.locator('#backToCasesButton').click();
 
   const [canonical, legacy] = await b.page.evaluate(async item => Promise.all([
     caseHandoverHash({ ...item, mode:'documentationReport' }), caseHandoverHash(item),

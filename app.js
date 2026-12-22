@@ -4720,8 +4720,6 @@ function hasOsintReport(item = project) {
 function applyCaseMode() {
   document.body.classList.toggle("case-mode-documentation", isDocumentationCase());
   elements.canvasQuickAddButton.title = isDocumentationCase() ? "Kärtchen, Notiz, Checkliste, Person oder Datei hinzufügen" : "Entität, Notiz, Checkliste oder Datei hinzufügen";
-  const inspectorHeading = document.querySelector("#inspectorHeading");
-  if (inspectorHeading) inspectorHeading.textContent = isDocumentationCase() ? "Kärtchen bearbeiten" : "Baustein bearbeiten";
   const overviewName = isDocumentationCase() ? "Vorgangsübersicht" : "Rechercheübersicht";
   document.querySelector('#canvasOverviewSelect option[value="research"]').textContent = overviewName;
   document.querySelector("#presentationModeButton").textContent = `◎ ${overviewName}`;

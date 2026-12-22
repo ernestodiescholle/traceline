@@ -85,7 +85,7 @@ test('eine begonnene Löschbestätigung gilt nicht in einem anderen Vorgang', as
   await page.evaluate(() => openModuleDetails('a', 'data'));
   await remove.click();
   await expect(remove).toHaveText(/Wirklich löschen/u);
-  await page.locator('#casesButton').click();
+  await page.locator('#backToCasesButton').click();
   await openCase(page, cases[1].id);
   await page.evaluate(() => openModuleDetails('a', 'data'));
   await expect(remove).toHaveText('Löschen');

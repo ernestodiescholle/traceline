@@ -4,7 +4,9 @@
 
 - „Bericht“ öffnet direkt das Dokument mit Gliederung, Entitätsdetails, Formulierungsbausteinen und Exportprüfung.
 - Die Gliederung ist von Anfang an farbig: Ohne Kapitel hat jeder Abschnitt seine eigene Farbe, ein Kapitel teilt seine Farbe mit allem, was dazugehört. Unterkapitel und Einträge sind eingerückt und mit Linien verbunden.
-- Jede OSINT-Entität kann bis zu 20 eigene Felder mit frei gewähltem Namen erhalten. Sie erscheinen auf der Karte, in der Suche und im Bericht; die lokale KI übernimmt sie, und ein fehlender oder geänderter Wert im Vorschlag wird gemeldet. Pro Feld lässt sich „Im Bericht ausgeben“ abschalten. Bestehende Vorgänge bleiben unverändert.
+- Jede OSINT-Entität kann bis zu 20 eigene Felder mit frei gewähltem Namen erhalten. Sie erscheinen auf der Karte, in der Suche und im Bericht; die lokale KI übernimmt sie, und ein fehlender oder geänderter Wert im Vorschlag wird gemeldet. Pro Feld lässt sich „Im Bericht ausgeben“ abschalten. Bestehende Vorgänge bleiben unverändert. Schon verwendete Feldnamen des Vorgangs werden zum Anklicken angeboten.
+- Hinweis zur Weitergabe: Versionen vor 0.26 behalten eigene Felder, zeigen sie aber außer bei „Weitere Angabe“ nur in der Suche. Bei „Weitere Angabe“ geht dort die Einstellung „Im Bericht ausgeben“ verloren. Vorgänge mit internen eigenen Feldern deshalb nur an Version 0.26 oder neuer weitergeben.
+- Die Entitätsdetails nennen im Titel die geöffnete Entität und beginnen mit ihren Angaben und eigenen Feldern. Weitere leere Felder sind eingeklappt; Bausteintyp und angeheftete Funde stehen darunter. Im geöffneten Vorgang führt „← Vorgänge“ zur Übersicht, der doppelte Knopf in der Kopfzeile entfällt.
 - „Änderungen“ bündelt Recherche- und KI-Vorschläge. Für die KI-Redaktion lassen sich einzelne Abschnitte auswählen.
 - In den Entitätsdetails lassen sich unter „Bericht“ Formulierungsbausteine an der Schreibstelle einfügen. „Verknüpfung“ ist in drei Fragen gegliedert, seltene Optionen sind eingeklappt.
 - Bei neuen OSINT-Vorgängen ist die Confidence-Anzeige zunächst ausgeschaltet.
