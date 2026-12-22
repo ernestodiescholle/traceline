@@ -3015,6 +3015,7 @@ body.case-mode-documentation [data-canvas-start] { display: none !important; }
 .document-shell:has(#documentPhrases:not([hidden]), #documentOutline:not([hidden])) .preview-scroll .preview-review:has(ul:not([hidden])) {
   position:sticky;
   top:0;
+  z-index:5;
   max-height:32vh;
   overflow:auto;
 }
@@ -3022,3 +3023,40 @@ body.case-mode-documentation [data-canvas-start] { display: none !important; }
 .document-suggestion mark { color:inherit; background:var(--warning-soft); border-radius:3px; }
 .document-suggestion [role=status] mark { background:var(--success-soft); border-bottom:1px solid var(--success); }
 .document-suggestion footer { margin-top:14px; }
+
+/* Live OSINT report. All controls stay outside the printable snapshot. */
+#liveReportButton[hidden],#documentPhrases:has(#liveReportTools)>:not(#liveReportTools) { display:none; }
+#liveReportTools { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; overflow-wrap:anywhere; }
+#liveReportTools>header { flex-wrap:nowrap; gap:12px; }
+#liveReportTools .module-card { padding:0; border:0; box-shadow:none; display:block; }
+#liveReportTools .report-output-options { display:grid; position:static; width:100%; min-width:0; gap:12px; box-shadow:none; margin-bottom:16px; }
+#liveReportTools input[type=checkbox],#liveReportTools input[type=radio] { width:auto; }
+#liveReportTools .report-context { width:100%; min-height:440px; height:55vh; margin-bottom:14px; }
+#liveReportTools #toggleReportContext { display:none; }
+#liveReportTools :is(.report-redaction-controls,.report-graph-proposal,.report-document-section) { margin:0; padding:12px; min-width:0; }
+#liveReportTools textarea { width:100%; min-height:8em; }
+#liveReportTools .report-redaction-controls .field { margin-block:12px; }
+#documentOutline select { flex:none; width:100%; min-height:34px; }
+.live-nav-row { display:flex; gap:3px; align-items:center; }
+#documentOutline .live-nav-row button:first-child { flex:1; min-width:0; cursor:grab; }
+.live-nav-row button+button { padding:4px 7px; opacity:.65; }
+.live-nav-row[data-drop=before] { box-shadow:0 -3px #4475aa; }
+.live-nav-row[data-drop=after] { box-shadow:0 3px #4475aa; }
+#previewContent .live-section-action { float:right; margin:0 0 0 8px; padding:2px 6px; min-height:20px; }
+#previewContent h2[data-empty-title]:empty::before { content:attr(data-empty-title); color:#697c90; }
+#liveReportTools .inspector-url-row input { flex:1; min-width:0; }
+.view-switch #liveReportButton:not([hidden])+button { min-width:36px; }
+.live-block-actions { position:absolute; left:calc(100% + 6px); top:0; display:grid; gap:4px; }
+.live-block-actions button { padding:3px; min-width:29px; }
+.live-block-actions,.live-section-action { opacity:0; pointer-events:none; }
+.module-report:is(:hover,:focus-within,.document-current)>.live-block-actions,
+.report-section:is(:hover,:focus-within) .live-section-action { opacity:1; pointer-events:auto; }
+#previewContent .module-report:is(:hover,:focus-within,.document-current) { z-index:1; }
+#previewContent .module-report:hover { z-index:2; }
+#previewContent button.live-review { color:#814800; background:#fff4d8; border-color:#e4c185; margin-bottom:7px; }
+.live-format:not([hidden]) { position:fixed; display:flex; flex-wrap:wrap; gap:4px; padding:5px; background:var(--surface); z-index:7; border-radius:10px; box-shadow:0 3px 20px #102e5040; }
+.live-format .button { width:29px; height:29px; min-height:0; padding:0; }
+.live-format button:nth-child(2) { font-style:italic; }
+.live-format button:nth-child(3) { text-decoration:underline; }
+.live-format button:nth-child(4) { text-decoration:line-through; }
+@media(max-width:1750px) { #documentActions:not([hidden]) { flex:1; } .preview-toolbar:has(#documentActions:not([hidden])) #documentHint { display:none; } }

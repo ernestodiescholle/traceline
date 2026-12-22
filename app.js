@@ -2828,7 +2828,8 @@ function bindReportGraphPanels(container) {
 }
 
 function reportGraphPanelNodes() {
-  return [elements.inspector, elements.reportCanvas].flatMap(container => [...container.querySelectorAll("[data-graph-proposal]")]);
+  const roots = [elements.inspector, elements.reportCanvas, document.getElementById("liveReportTools")];
+  return [...new Set(roots.filter(Boolean).flatMap(container => [...container.querySelectorAll("[data-graph-proposal]")]))];
 }
 
 function refreshReportGraphPanels(panels = reportGraphPanelNodes()) {
@@ -4688,6 +4689,10 @@ function applyCaseMode() {
   document.querySelector("#presentationModeButton").textContent = `◎ ${overviewName}`;
   const peopleOption = document.querySelector('#canvasOverviewSelect option[value="people"]');
   if (peopleOption) { peopleOption.hidden = isDocumentationCase(); peopleOption.disabled = isDocumentationCase(); }
+  document.getElementById("liveReportButton").hidden = !hasOsintReport();
+  const reportTab = document.querySelector('.view-switch [data-work-view="report"]');
+  reportTab.textContent = hasOsintReport() ? "☷" : "Bericht";
+  reportTab.setAttribute("aria-label", hasOsintReport() ? "Berichtsübersicht" : "Bericht");
   const switchCanvas = document.querySelector('.view-switch [data-work-view="canvas"]');
   if (switchCanvas) switchCanvas.textContent = isDocumentationCase() ? "Canvas" : "Recherche-Canvas";
 }
@@ -5055,7 +5060,7 @@ elements.fullscreenMiniMapButton.addEventListener("click", toggleCanvasMiniMap);
 elements.fullscreenReportButton.addEventListener("click", () => {
   if (!hasOsintReport()) return;
   exitCanvasFullscreen();
-  setWorkView("report");
+  openLiveReport();
 });
 elements.openCaseFolderButton.addEventListener("click", async () => {
   if (!isDesktopApp) return;
@@ -5087,6 +5092,11 @@ document.querySelector('#canvasOverviewSelect').addEventListener('change', event
 elements.canvasTextSmallerButton.addEventListener("click", () => stepCanvasTextScale(-1));
 elements.canvasTextSizeButton.addEventListener("click", () => setCanvasTextScale(1));
 elements.canvasTextLargerButton.addEventListener("click", () => stepCanvasTextScale(1));
+function openLiveReport() {
+  setWorkView("report");
+  return loadReportPreview(null, true);
+}
+document.getElementById("liveReportButton").addEventListener("click", openLiveReport);
 document.querySelectorAll("[data-work-view]").forEach((button) => button.addEventListener("click", () => setWorkView(button.dataset.workView)));
 elements.modulePalette.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || !event.target.matches("#entityTypePicker")) return;

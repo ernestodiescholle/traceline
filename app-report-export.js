@@ -24,9 +24,11 @@ function buildReportReview() {
 }
 
 const REPORT_REVIEW_COLLAPSED_KEY = "traceline.review-collapsed.";
-function reportReviewDisclosure(id, title, summary, listItems) {
-  let collapsed = false;
-  try { collapsed = localStorage.getItem(REPORT_REVIEW_COLLAPSED_KEY + id) === "true"; } catch { /* Optional display preference. */ }
+function reportReviewDisclosure(id, title, summary, listItems, collapsed = false) {
+  try {
+    const preference = localStorage.getItem(REPORT_REVIEW_COLLAPSED_KEY + id);
+    if (preference !== null) collapsed = preference === "true";
+  } catch { /* Optional display preference. */ }
   return `<div class="report-review-heading"><strong>${title}</strong><div class="report-review-actions"><span>${summary}</span>
     <button type="button" class="button secondary small" data-review-toggle="${id}" aria-controls="review-${id}" aria-expanded="${!collapsed}">${collapsed ? "Einblenden" : "Ausblenden"}</button></div></div>
     <ul id="review-${id}" ${collapsed ? "hidden" : ""}>${listItems}</ul>`;
@@ -69,7 +71,7 @@ function reviewListItems(checks) {
   }).join("");
 }
 
-function renderPreviewReview() {
+function renderPreviewReview(direct = false) {
   const checks = buildReportReview();
   const errors = checks.filter(item => item.level === "error").length;
   const hints = checks.filter(item => item.level === "warning" || item.level === "info").length;
@@ -77,7 +79,7 @@ function renderPreviewReview() {
   const hintSummary = hints ? storageCount(hints, errors ? "weiterer Hinweis" : "Hinweis", errors ? "weitere Hinweise" : "Hinweise") : "";
   elements.previewReview.innerHTML = reportReviewDisclosure("osint", "Exportprüfung",
     [errorSummary, hintSummary].filter(Boolean).join(" · ") || "Keine offenen Warnungen",
-    reviewListItems(checks));
+    reviewListItems(checks), direct);
   if (!errors && !hints) return;
   const list = elements.previewReview.querySelector("#review-osint");
   const filters = document.createElement("div");
@@ -161,19 +163,25 @@ function collectReportData() {
   const information = String(c.providedInfo || "").split(/\r?\n/).map((line) => line.trim().replace(/^[-•*]\s*/, "")).filter(Boolean);
   const includeEvidenceAppendix = project.report.includeEvidenceAppendix !== false;
   const includeConfidenceScores = project.report.includeConfidenceScores !== false;
+  // Keep the offsets of leading whitespace only when the text carries styles.
+  function sectionText(key) {
+    const text = project.report[key].text;
+    return project.report.formats?.[key] && text.trim() ? text : text.trim();
+  }
   const evidence = modules.flatMap((module) => [
     ...module.images.map((file) => ({ module, file, label: file.caption || file.name, image: true })),
     ...(module.attachments || []).map((file) => ({ module, file, label: file.caption ? `${file.caption} (${file.name})` : file.name, image: false })),
   ]);
   return {
     caseData: c,
+    formats: project.report.formats,
     assignment,
     information,
     modules,
     reportParagraphs,
     evidence,
-    reportIntro: project.report.intro.text.trim(),
-    reportConclusion: project.report.conclusion.text.trim(),
+    reportIntro: sectionText('intro'),
+    reportConclusion: sectionText('conclusion'),
     includeEvidenceAppendix,
     includeConfidenceScores,
   };
@@ -200,10 +208,85 @@ function renderPrintReport(reportData = collectReportData(), logo = caseProfileL
     </section>
     <section class="report-section"><h2>Informationsgrundlage</h2>${renderInformationList(c.providedInfo)}</section>
     <section class="report-section"><h2>Auftrag</h2>${paragraphs(assignment)}</section>
-    <section class="report-section"><h2>Rechercheergebnisse</h2>${reportParagraphs.length ? `<p class="report-intro">${escapeHtml(reportIntro || "Die folgenden Abschnitte geben den Rechercheverlauf und die daraus gewonnenen Erkenntnisse wieder.").replaceAll("\n", "<br />")}</p>${reportParagraphs.map((paragraph) => renderPrintParagraph(paragraph, includeConfidenceScores)).join("")}` : "<p>–</p>"}</section>
+    <section class="report-section"><h2>Rechercheergebnisse</h2>${(reportParagraphs.length || reportIntro) ? `<p class="report-intro">${escapeHtml(reportIntro || "Die folgenden Abschnitte geben den Rechercheverlauf und die daraus gewonnenen Erkenntnisse wieder.").replaceAll("\n", "<br />")}</p>${reportParagraphs.map((paragraph) => renderPrintParagraph(paragraph, includeConfidenceScores)).join("")}` : "<p>–</p>"}</section>
     ${reportConclusion ? `<section class="report-section report-conclusion"><h2>Abschluss</h2>${paragraphs(reportConclusion)}</section>` : ""}
     <div class="signature-block"><div class="signature-line">${escapeHtml(valueOrPlaceholder(c.author, "Bearbeitung"))}</div></div>
     ${includeEvidenceAppendix ? renderEvidenceAppendix(printableModules) : ""}`;
+  if (reportData.formats) formatPrintReport(target, reportData);
+}
+
+// Plain text is authoritative. A change outside the editor must never move a
+// highlight to a different fact. Only numeric ranges for matching text render.
+const reportMarkers = ['', '#ffef90', '#bdf2bd', '#bfe7ff', '#ffd2e6', '#ffd4a8'];
+function reportStyles(text, format) {
+  const styles = new Uint8Array(text.length);
+  if (!Array.isArray(format?.runs) || format.hash !== ReportWorkspace.inputFingerprint(text)) return styles;
+  let previous = 0;
+  for (const run of format.runs) {
+    if (!Array.isArray(run)) continue;
+    const [from, to, code] = run;
+    if (![from,to,code].every(Number.isInteger) || from < previous || to <= from || to > text.length ||
+        code < 1 || code >= reportMarkers.length * 16) continue;
+    styles.fill(code, from, to);
+    previous = to;
+  }
+  return styles;
+}
+
+function drawReportText(node, text, styles) {
+  const fragment = document.createDocumentFragment(), runs = [];
+  node.style.whiteSpace = 'pre-wrap';
+  for (let i = 0, end; i < text.length; i = end) {
+    const code = styles[i];
+    end = i + 1;
+    while (end < text.length && styles[end] === code) end++;
+    const value = text.slice(i,end);
+    if (!code) { fragment.append(value); continue; }
+    const span = document.createElement('span');
+    span.textContent = value;
+    span.dataset.reportMark = code;
+    if (code & 1) span.style.fontWeight = 'bold';
+    if (code & 2) span.style.fontStyle = 'italic';
+    span.style.textDecorationLine = [code & 4 ? 'underline' : '', code & 8 ? 'line-through' : ''].join(' ').trim();
+    span.style.backgroundColor = reportMarkers[code >> 4];
+    fragment.append(span);
+    runs.push([i,end,code]);
+  }
+  node.replaceChildren(fragment);
+  return runs;
+}
+
+function formatPrintReport(root, data) {
+  function apply(parent, key, text) {
+    if (!parent || !data.formats[key]) return;
+    const styles = reportStyles(text, data.formats[key]);
+    if (!styles.some(Boolean)) return;
+    const [first, ...others] = parent.querySelectorAll(':scope > p:not(.source-line)');
+    if (!first) return;
+    others.forEach(p => p.remove());
+    drawReportText(first, text, styles);
+  }
+  const sections = root.querySelectorAll(':scope > .report-section');
+  apply(sections[3], 'intro', data.reportIntro || sections[3].querySelector('.report-intro')?.innerText || '');
+  apply(root.querySelector('.report-conclusion'), 'conclusion', data.reportConclusion);
+  const keys = ['standardAssignment','assignmentSupplement'];
+  if (keys.some(key => data.formats[key])) {
+    const lines = keys.map(key => String(data.caseData[key] || '')).filter(text => text.trim());
+    if (lines.map(text => text.trim()).join('\n\n') === data.assignment && lines.length) {
+      sections[2].querySelectorAll('p').forEach(p => p.remove());
+      for (const key of keys) {
+        const text = String(data.caseData[key] || '');
+        if (!text.trim()) continue;
+        const p = document.createElement('p');
+        drawReportText(p, text, reportStyles(text, data.formats[key]));
+        sections[2].append(p);
+      }
+    }
+  }
+  root.querySelectorAll('article.module-report').forEach((article,i) => {
+    const row = data.reportParagraphs[i];
+    apply(article, 'module:' + row.id, row.text);
+  });
 }
 
 function reportDocumentTitle(c) {
@@ -700,7 +783,7 @@ function printProject() {
   return loadReportPreview();
 }
 
-async function loadReportPreview(focusId) {
+async function loadReportPreview(focusId, direct = false) {
   const token = ++previewLoadToken, owner = project;
   try {
   const { reportData, logo } = await captureReportExportSnapshot();
@@ -713,14 +796,14 @@ async function loadReportPreview(focusId) {
   renderInspector();
   renderCanvas();
   elements.printReport.innerHTML = paper.innerHTML;
-  renderPreviewReview();
+  renderPreviewReview(direct);
   elements.previewContent.innerHTML = elements.printReport.innerHTML;
   elements.previewOverlay.hidden = false;
   clearExportResult();
   document.body.style.overflow = "hidden";
   // A deferred focus could steal Enter from a review link already focused by the user.
   elements.previewCasesButton.focus({ preventScroll: true });
-  DocumentEditor.open(reportData, logo, focusId);
+  DocumentEditor.open(reportData, logo, focusId, direct);
   } catch (error) {
     showToast(`Berichtsvorschau nicht verfügbar: ${errorText(error)}`);
   }

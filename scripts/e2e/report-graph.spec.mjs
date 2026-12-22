@@ -689,3 +689,24 @@ test('Berichtsgliederung springt zum Absatz und lässt den Bericht unverändert'
   await expect(nav).toBeHidden();
   expect(await page.evaluate(() => JSON.stringify(collectReportData()))).toBe(before);
 });
+
+test('live report shows a changed source separately until explicit acceptance',async ({page}) => {
+  await seed(page);
+  await page.evaluate(() => {
+    syncReportGraph();
+    project.modules.find(m => m.id === 'domain').values.domain = 'changed.example.test';
+    syncReportGraph();
+  });
+  await page.locator('#liveReportButton').click();
+  const block = page.locator('[data-live-id=domain]');
+  const text = block.locator('[data-edit-label="Absatz bearbeiten"]');
+  await block.getByText('Änderung prüfen').click();
+  const side = page.locator('#liveReportTools');
+  await expect(side.locator('.graph-proposal-text')).toContainText('changed.example.test');
+  await expect(text).toHaveText('Bisheriger freigegebener Text domain.');
+  const exported = () => page.evaluate(() => collectReportData().reportParagraphs.find(p => p.id==='domain').text);
+  expect(await exported()).toBe('Bisheriger freigegebener Text domain.');
+  await side.locator('[data-graph-accept]').click();
+  await expect(text).toContainText('changed.example.test');
+  expect(await exported()).toContain('changed.example.test');
+});

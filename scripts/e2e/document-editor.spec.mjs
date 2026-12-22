@@ -470,3 +470,133 @@ test('two adjacent chapter headings share a PDF page and a subheading stays with
   expect(pages.find(text=>text.includes('Alpha'))).toContain('AlphaBravoCharlieStarttext');
   expect(pages.join('')).toContain('Endtext');
 });
+
+test('live report keeps formatting, lists and the manual closing through reload and PDF',async ({page}) => {
+  await openSyntheticOsint(page);
+  await page.locator('#liveReportButton').click();
+  const field = page.locator('[data-live-id=syn-offer] [data-edit-label="Absatz bearbeiten"]');
+  const bar = page.locator('.live-format');
+  const select = async () => field.evaluate(el => {
+    el.focus();
+    getSelection().selectAllChildren(el);
+  });
+  await field.fill('Testabsatz');
+  await select();
+  for (const title of ['Fett','Kursiv','Unterstreichen','Durchstreichen','Textmarker Gelb'])
+    await bar.getByTitle(title,{exact:true}).click();
+  await expect(field.locator('[data-report-mark="31"]')).toHaveText('Testabsatz');
+  await field.press('Control+z');
+  await expect(field.locator('[data-report-mark="15"]')).toHaveText('Testabsatz');
+  await field.press('Control+Shift+z');
+  await select();
+  await bar.getByTitle('Nummerierte Liste').click();
+  await field.press('Enter');
+  await page.keyboard.type('Ergebnis');
+  await expect(field).toHaveText('1. Testabsatz 2. Ergebnis');
+  await page.locator('[data-edit-label="Abschluss"]').fill('Testabschluss');
+  await page.locator('#closePreviewButton').click();
+  expect(await page.evaluate(() => window.eval('saveDraft()'))).toBe(true);
+  await page.reload();
+  await page.locator('[data-open-case]').first().click();
+  await page.locator('#liveReportButton').click();
+  await expect(field.locator('[data-report-mark="31"]')).toHaveText('Testabsatz');
+  await expect(page.locator('[data-edit-label="Abschluss"]')).toHaveText('Testabschluss');
+  const waiting = page.waitForEvent('download');
+  await page.locator('#systemPrintButton').click();
+  const bytes = await readFile(await (await waiting).path());
+  const text = await page.evaluate(async data => {
+    const pdfjs = await window.loadPdfJs();
+    const loading = pdfjs.getDocument({data:Uint8Array.from(data)});
+    const doc = await loading.promise;
+    let result = '', yellow = false;
+    try {
+      for (let i=1;i<=doc.numPages;i++) {
+        const sheet = await doc.getPage(i);
+        const line = (await sheet.getTextContent()).items.map(item => item.str).join('');
+        result += line;
+        if (!line.includes('Testabsatz')) continue;
+        const viewport = sheet.getViewport({scale:1});
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const canvasContext = canvas.getContext('2d');
+        await sheet.render({canvasContext,viewport}).promise;
+        const pixels = canvasContext.getImageData(0,0,canvas.width,canvas.height).data;
+        let count = 0;
+        for (let n=0;n<pixels.length;n+=4) {
+          if (pixels[n]>251 && Math.abs(pixels[n+1]-239)<4 && Math.abs(pixels[n+2]-144)<4) count++;
+        }
+        yellow = count > 100;
+      }
+      return {content:result.replace(/\s/g,''),yellow};
+    } finally { await loading.destroy(); }
+  },[...bytes]);
+  expect(text.content).toContain('1.Testabsatz2.Ergebnis');
+  expect(text.yellow).toBe(true);
+  expect(text.content).toContain('Testabschluss');
+  expect(text.content).not.toMatch(/Vorschlagansehen|Änderungprüfen|MitKIbearbeiten/);
+});
+
+test('live report layout, entity details, context, inclusion, order and editing remain linked',async ({page}) => {
+  await openSyntheticOsint(page);
+  await page.locator('#liveReportButton').click();
+  const actions = page.locator('#documentActions'), side = page.locator('#liveReportTools');
+  const offer = page.locator('[data-live-id=syn-offer]');
+  const order = () => page.locator('[data-live-id]').evaluateAll(nodes => nodes.map(n => n.dataset.liveId));
+  const original = await order();
+  await offer.locator('h3').click();
+  await offer.getByTitle('Details öffnen').click();
+  await expect(side.locator('#inspector')).toBeVisible();
+  await side.getByText('Canvas-Ausschnitt',{exact:true}).first().click();
+  await expect(side.locator('#reportContext .is-current')).toBeVisible();
+  await side.getByText('Berichtstext',{exact:true}).first().click();
+  await expect(side.locator('[data-graph-proposal]')).toBeVisible();
+  await actions.getByText('KI-Redaktion').click();
+  await expect(side.locator('[data-redaction-scope=all] textarea')).toBeVisible();
+  await actions.getByText('Exporteinstellungen').click();
+  await side.locator('[data-layout-key=numberEntities]').check();
+  await expect(offer.locator('.document-number')).toBeVisible();
+  await side.getByLabel('Seitenleiste schließen').click();
+  await actions.getByText('Gliederung').click();
+  const nav = page.locator('#documentOutline');
+  const entry = nav.locator('.live-nav-row').filter({has:page.locator('[data-target=syn-offer]')});
+  await entry.locator('[data-target]').click();
+  await offer.getByLabel('Nach oben').click();
+  expect((await order()).indexOf('syn-offer')).toBe(original.indexOf('syn-offer')-1);
+  await nav.getByText('Reihenfolge zurücksetzen').click();
+  expect(await order()).toEqual(original);
+  await nav.locator('select').selectOption('all');
+  await entry.getByTitle('Aus Bericht entfernen').click();
+  await expect(offer).toHaveCount(0);
+  await nav.locator('.live-nav-row').filter({hasText:'Verkaufsanzeige'}).first().getByTitle('In Bericht aufnehmen').click();
+  expect(await order()).toEqual(original);
+  await page.locator('#closePreviewButton').click();
+  await expect(page.locator('#canvasWorkbench')).toBeVisible();
+  await expect(page.locator('.inspector-panel #inspector')).toBeAttached();
+});
+
+test('live order follows dragging and skips motion when requested',async ({page}) => {
+  await openSyntheticOsint(page);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.locator('#liveReportButton').click();
+  await page.locator('#documentActions [aria-controls=documentOutline]').click();
+  const nav = page.locator('#documentOutline .live-nav-row');
+  const blocks = page.locator('#previewContent [data-live-id]');
+  const source = await blocks.nth(1).getAttribute('data-live-id');
+  await page.evaluate(() => {
+    window.qaMovement = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function(frames, options) {
+      if (this.dataset.liveId) window.qaMovement.push(this.dataset.liveId);
+      return animate.call(this,frames,options);
+    };
+  });
+  await nav.nth(1).dragTo(nav.first(), {targetPosition:{x:18,y:3}});
+  await expect(blocks.first()).toHaveAttribute('data-live-id',source);
+  expect(await page.evaluate(() => window.qaMovement)).toContain(source);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.evaluate(() => { window.qaMovement = []; });
+  await page.locator('#documentOutline').getByText('Reihenfolge zurücksetzen').click();
+  await expect(blocks.nth(1)).toHaveAttribute('data-live-id',source);
+  expect(await page.evaluate(() => window.qaMovement)).toEqual([]);
+});

@@ -52,7 +52,12 @@
     const paper = document.createElement('article');
     paper.className = 'preview-paper';
     paper.innerHTML = source.innerHTML;
-    paper.querySelectorAll('.document-block-tools').forEach(tool => tool.remove());
+    paper.querySelectorAll('.document-block-tools,.live-block-actions,.live-review,.live-section-action').forEach(tool => tool.remove());
+    paper.querySelectorAll('.live-draft-shell').forEach(block => {
+      if (!block.querySelector('[data-format-key]')?.textContent.trim()) block.remove();
+    });
+    const closing = paper.querySelector('.report-conclusion');
+    if (closing && !closing.querySelector('p')?.textContent.trim()) closing.remove();
     paper.querySelectorAll('.document-insert-marker').forEach(marker => marker.remove());
     paper.querySelectorAll('.document-current').forEach(node => node.classList.remove('document-current'));
     paper.querySelectorAll('.pdf-section-lead').forEach(lead => lead.replaceWith(...lead.childNodes));
@@ -107,7 +112,8 @@
           } else {
             const ascent = Number.isFinite(m.fontBoundingBoxAscent)
               ? m.fontBoundingBoxAscent : box.h * .81;
-            current = { kind: 'text', ...box, value, size, bold, color: rgb(style.color) || [0, 0, 0], baseline: box.y + ascent, startOffset: offset - char.length, endOffset: offset };
+            current = { kind: 'text', ...box, value, size, bold,
+              italic: style.fontStyle === 'italic', decoration: style.textDecorationLine || '', color: rgb(style.color) || [0, 0, 0], baseline: box.y + ascent, startOffset: offset - char.length, endOffset: offset };
             items.push(current); runs.push(current); protect(box);
           }
         }
@@ -128,7 +134,9 @@
         const box = rect(element.getBoundingClientRect());
         if (element !== paper) {
           const color = rgb(style.backgroundColor);
-          if (color) items.push({ kind: 'fill', ...box, color });
+          if (color && element.hasAttribute('data-report-mark')) {
+            for (const line of element.getClientRects()) items.push({ kind:'fill', ...rect(line), color });
+          } else if (color) items.push({ kind: 'fill', ...box, color });
           for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
             const thickness = number(style['border' + side + 'Width']);
             const color = rgb(style['border' + side + 'Color']);
@@ -249,7 +257,20 @@
         if (item.kind === 'text') {
           pdf.setFont('Report', item.bold ? 'bold' : 'normal'); pdf.setFontSize(item.size * .75); pdf.setTextColor(...item.color);
           const measuredWidth = pdf.getTextWidth(item.value);
-          pdf.text(item.value, x, (item.baseline + offset) * MM_PER_PX, { horizontalScale: measuredWidth ? item.w * MM_PER_PX / measuredWidth : 1 });
+          const baseline = (item.baseline + offset) * MM_PER_PX;
+          if (item.italic) {
+            // Shear the embedded face about the measured baseline (PDF points).
+            const origin = (pdf.internal.pageSize.getHeight() - baseline) * pdf.internal.scaleFactor;
+            pdf.saveGraphicsState();
+            pdf.setCurrentTransformationMatrix(new pdf.Matrix(1,0,.2,1,-.2 * origin,0));
+          }
+          pdf.text(item.value, x, baseline, { horizontalScale: measuredWidth ? item.w * MM_PER_PX / measuredWidth : 1 });
+          if (item.italic) pdf.restoreGraphicsState();
+          if (item.decoration.includes('underline') || item.decoration.includes('line-through')) {
+            pdf.setFillColor(...item.color);
+            if (item.decoration.includes('underline')) pdf.rect(x,baseline + .4,item.w * MM_PER_PX,.2,'F');
+            if (item.decoration.includes('line-through')) pdf.rect(x,baseline - .3 * item.size * MM_PER_PX,item.w * MM_PER_PX,.2,'F');
+          }
         } else if (item.kind === 'fill') {
           pdf.setFillColor(...item.color); pdf.rect(x, y, item.w * MM_PER_PX, item.h * MM_PER_PX, 'F');
         } else {

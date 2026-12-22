@@ -532,3 +532,39 @@ test('a new assessment needs a second look; repeated reorders stay restorable', 
   expect(texts[1]).toBe('Auf TikTok wurde qa_beta gefunden. Die Zuordnung bleibt offen.');
   expect(texts[2]).toBe('Das TikTok-Profil qa_gamma wurde dokumentiert. Die Zuordnung bleibt offen.');
 });
+
+test('live report runs a scoped edit and the global review with an isolated model',async ({page}) => {
+  await page.addInitScript(fixture => {
+    localStorage.setItem('osint-berichtsbaukasten.text-generation.v1','localLlm');
+    window.qaCalls = 0;
+    window.__TAURI__ = {core:{invoke:async command => {
+      if (command === 'desktop_storage_generation') return '';
+      if (command === 'local_llm_status') return JSON.stringify({runtimeAvailable:true,model:{fileName:'qa.gguf'},status:'ready'});
+      if (command === 'load_case_projects') return [JSON.stringify(fixture)];
+      if (command === 'local_llm_generate') {
+        window.qaCalls++;
+        return 'Das TikTok-Profil qa_user wurde gefunden. Die Zuordnung bleibt offen.';
+      }
+      return null;
+    }}};
+  },fixture);
+  await page.goto('/');
+  await page.locator('[data-open-case]').click();
+  await page.locator('#liveReportButton').click();
+  const block = page.locator('[data-live-id=qa-profile]');
+  await block.locator('h3').click();
+  await block.getByTitle('Mit KI bearbeiten').click();
+  const side = page.locator('#liveReportTools');
+  await side.locator('[data-redaction-target]').selectOption('text');
+  await side.locator('[data-redaction-instruction]').fill('Beginne mit Das TikTok-Profil.');
+  await side.locator('[data-start-redaction]').click();
+  const accept = side.locator('[data-accept-redaction]');
+  await expect(accept).toBeVisible();
+  await expect(block).toContainText('Auf TikTok wurde');
+  await accept.click();
+  await expect(block).toContainText('Das TikTok-Profil qa_user');
+  await page.locator('#documentActions').getByText('KI-Redaktion').click();
+  await side.locator('[data-redaction-scope=all] [data-start-redaction]').click();
+  await expect.poll(() => page.evaluate(() => window.qaCalls)).toBeGreaterThan(1);
+  await expect(block).toContainText('Das TikTok-Profil qa_user');
+});

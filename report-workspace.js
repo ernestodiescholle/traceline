@@ -11,6 +11,28 @@
     };
   }
 
+  // Accept only the numeric ranges we emit. No imported HTML or CSS enters
+  // a report. Text length and fingerprint are checked again at display time.
+  function normalizeFormats(formats) {
+    if (!formats || typeof formats !== "object" || Array.isArray(formats)) return {};
+    const saved = {};
+    for (const [key, value] of Object.entries(formats)) {
+      if (!key.startsWith("module:") && !["intro","conclusion","standardAssignment","assignmentSupplement"].includes(key)) continue;
+      if (typeof value?.hash !== "string" || !/^[a-f0-9]{64}$/.test(value.hash) || !Array.isArray(value.runs)) continue;
+      const runs = [];
+      let previous = 0;
+      for (const run of value.runs) {
+        if (!Array.isArray(run) || run.length !== 3 || !run.every(Number.isSafeInteger)) continue;
+        const [from,to,code] = run;
+        if (from < previous || to <= from || code < 1 || code >= 96) continue;
+        runs.push([from,to,code]);
+        previous = to;
+      }
+      if (runs.length) saved[key] = { hash:value.hash, runs };
+    }
+    return Object.keys(saved).length ? { formats:saved } : {};
+  }
+
   function normalizeDocument(candidate = {}, idFactory = () => "transition") {
     const includeEvidenceAppendix = typeof candidate?.includeEvidenceAppendix === "boolean"
       ? candidate.includeEvidenceAppendix
@@ -18,6 +40,7 @@
     const includeConfidenceScores = candidate?.includeConfidenceScores !== false;
     return {
       ...Object.fromEntries(["numberChapters", "numberSubs", "numberEntities", "chapterPages"].filter(key => candidate?.[key] === true).map(key => [key, true])),
+      ...normalizeFormats(candidate?.formats),
       intro: normalizeBlock(candidate?.intro),
       conclusion: normalizeBlock(candidate?.conclusion),
       includeEvidenceAppendix,

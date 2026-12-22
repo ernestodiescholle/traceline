@@ -48,7 +48,10 @@ function editReportParagraph(module) {
 function openReportParagraph(button) {
   const module = project.modules.find(item => item.id === (button.dataset.openReportParagraph || button.dataset.openReportDetails));
   if (button.dataset.reportCase !== project.id || !hasOsintReport() || !module || isDocumentationWorkCard(module)) return;
-  if (!elements.previewOverlay.hidden) closePreview({ restoreFocus: false });
+  if (!elements.previewOverlay.hidden) {
+    if (DocumentEditor.openReview(module,button.hasAttribute("data-open-report-details"))) return;
+    closePreview({ restoreFocus: false });
+  }
   if (button.hasAttribute("data-open-report-details")) return openModuleDetails(module.id, "data");
   if (reportListFilter === "excluded") reportListFilter = "included";
   setWorkView("report", false);
@@ -413,13 +416,13 @@ function renderReportRedactionControls(module = null) {
   </details>`;
 }
 
-async function startReportRedaction(scope) {
+async function startReportRedaction(scope, sourceControls) {
   if (reportRedactionSession?.active) return;
   if (localLlmGenerationActive) { showToast("Bitte den laufenden Modellauftrag abwarten."); return; }
   const reason = reportLlmUnavailableReason();
   if (reason) { showToast(reason); return; }
   if (reportRedactionSession?.proposals.length && !await confirmAction("Die noch nicht übernommenen Vorschläge werden verworfen. Neue Redaktion starten?")) return;
-  const controls = [...elements.reportCanvas.querySelectorAll("[data-redaction-scope]")].find((element) => element.dataset.redactionScope === scope);
+  const controls = sourceControls || [...elements.reportCanvas.querySelectorAll("[data-redaction-scope]")].find((element) => element.dataset.redactionScope === scope);
   const instruction = controls.querySelector("[data-redaction-instruction]").value.trim();
   if (!instruction) { showToast("Bitte beschreibe die gewünschte Änderung."); return; }
   if (instruction.length > 2000) { showToast("Bitte den Änderungsauftrag auf höchstens 2.000 Zeichen kürzen. Es wurde nichts abgeschnitten."); return; }
@@ -432,7 +435,7 @@ async function startReportRedaction(scope) {
   renderModules();
   const timer = window.setInterval(() => {
     if (project.id !== session.projectId || textGenerationSettings.provider !== "localLlm") session.cancelRequested = true;
-    elements.reportCanvas.querySelectorAll("[data-redaction-elapsed]").forEach((element) => { element.textContent = `${Math.floor((performance.now() - session.startedAt) / 1000)} Sekunden`; });
+    document.querySelectorAll("[data-redaction-elapsed]").forEach((element) => { element.textContent = `${Math.floor((performance.now() - session.startedAt) / 1000)} Sekunden`; });
   }, 1000);
   try {
     await refreshLocalLlmStatus();
@@ -442,7 +445,7 @@ async function startReportRedaction(scope) {
       onProgress: ({ completed, job }) => {
         session.completed = completed;
         session.progressLabel = job.label;
-        elements.reportCanvas.querySelectorAll("[data-redaction-progress]").forEach((element) => { element.textContent = `${completed} / ${jobs.length} Abschnitte geprüft · ${job.label}`; });
+        document.querySelectorAll("[data-redaction-progress]").forEach((element) => { element.textContent = `${completed} / ${jobs.length} Abschnitte geprüft · ${job.label}`; });
       },
     });
     session.proposals = result.proposals;
@@ -571,8 +574,8 @@ function acceptReportRedaction(selection) {
   showToast(`${proposalCountText(selected.length)} übernommen. Rückgängig ist über ⌘/Strg+Z möglich.`);
 }
 
-function bindReportRedactionActions() {
-  elements.reportCanvas.querySelectorAll("[data-redaction-scope]").forEach((controls) => {
+function bindReportRedactionActions(container = elements.reportCanvas) {
+  container.querySelectorAll("[data-redaction-scope]").forEach((controls) => {
     const remember = () => {
       reportRedactionDrafts.set(`${project.id}::${controls.dataset.redactionScope}`, { instruction: controls.querySelector("[data-redaction-instruction]").value, target: controls.querySelector("[data-redaction-target]")?.value || "both" });
       const session = reportRedactionSession;
@@ -594,24 +597,24 @@ function bindReportRedactionActions() {
     };
     controls.querySelector("[data-redaction-instruction]").addEventListener("input", remember);
     controls.querySelector("[data-redaction-target]")?.addEventListener("change", remember);
-    controls.querySelector("[data-start-redaction]").addEventListener("click", () => startReportRedaction(controls.dataset.redactionScope));
+    controls.querySelector("[data-start-redaction]").addEventListener("click", () => startReportRedaction(controls.dataset.redactionScope, controls));
   });
-  elements.reportCanvas.querySelectorAll("[data-redaction-settings]").forEach((button) => button.addEventListener("click", openSettings));
-  elements.reportCanvas.querySelectorAll("[data-stop-redaction]").forEach((button) => button.addEventListener("click", () => {
+  container.querySelectorAll("[data-redaction-settings]").forEach((button) => button.addEventListener("click", openSettings));
+  container.querySelectorAll("[data-stop-redaction]").forEach((button) => button.addEventListener("click", () => {
     if (!reportRedactionSession) return;
     reportRedactionSession.cancelRequested = true;
     button.disabled = true;
     button.textContent = "Wird abgebrochen …";
     desktopInvoke?.("local_llm_cancel").catch(() => showToast("Abbruch konnte nicht bestätigt werden; der Auftrag bleibt verworfen."));
   }));
-  elements.reportCanvas.querySelectorAll("[data-accept-redaction]").forEach((button) => button.addEventListener("click", () => acceptReportRedaction(button.dataset.acceptRedaction)));
-  elements.reportCanvas.querySelectorAll("[data-discard-redaction-proposal]").forEach(button => button.addEventListener("click", () => {
+  container.querySelectorAll("[data-accept-redaction]").forEach((button) => button.addEventListener("click", () => acceptReportRedaction(button.dataset.acceptRedaction)));
+  container.querySelectorAll("[data-discard-redaction-proposal]").forEach(button => button.addEventListener("click", () => {
     reportRedactionSession.proposals.splice(Number(button.dataset.discardRedactionProposal), 1);
     reportRedactionSession.armedProposal = null;
     renderModules();
   }));
-  elements.reportCanvas.querySelectorAll("[data-discard-redaction]").forEach((button) => button.addEventListener("click", () => { reportRedactionSession = null; renderModules(); }));
-  elements.reportCanvas.querySelectorAll("[data-restore-redaction-order]").forEach((button) => button.addEventListener("click", restoreRedactionOrder));
+  container.querySelectorAll("[data-discard-redaction]").forEach((button) => button.addEventListener("click", () => { reportRedactionSession = null; renderModules(); }));
+  container.querySelectorAll("[data-restore-redaction-order]").forEach((button) => button.addEventListener("click", restoreRedactionOrder));
 }
 
 function openReportHeaderEditor(onSaved) {
