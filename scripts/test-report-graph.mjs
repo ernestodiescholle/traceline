@@ -245,6 +245,10 @@ for (const value of ['', 'üß😀', { text: 'abc'.repeat(6000) }, Array.from({l
   const instruction = 'Flüssiger formulieren', ask = { sourceText: own.text, instruction, reportPlan: own.plan };
   const prompt = L.buildMessages({}, { task: 'rewrite', ...ask });
   assert(prompt.userPrompt.includes('{"feld":"Gerätenummer","wert":"A-17"}') && !JSON.stringify(prompt).includes('intern-hoch'));
+  const edit = sourceText => L.buildMessages({}, { task: 'editSection', scope: 'text', sourceText, instruction, reportPlan: own.plan }).userPrompt;
+  assert(edit(own.text).includes('"eigeneFelder":[{"feld":"Gerätenummer","wert":"A-17"}]') && !edit(own.text).includes('intern-hoch'));
+  // A value missing from the approved paragraph is not handed over as a duty.
+  assert(!edit('Zur Person liegen Angaben vor.').includes('eigeneFelder'));
   // The model may rephrase the field, but neither drop nor alter its value.
   const review = output => L.reviewOutput(output, {}, { task: 'editSection', scope: 'text', ...ask });
   assert.equal(review(own.text.replace('Als Gerätenummer ist „A-17“ angegeben.', 'Die Gerätenummer lautet „A-17“.')).ok, true);

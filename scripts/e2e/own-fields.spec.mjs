@@ -51,8 +51,8 @@ test('a switched-off field stays internal and survives a restart', async ({ page
   expect(report).toContain('Als Gerätenummer ist „A-17“ angegeben.');
   expect(report).not.toContain('intern-hoch');
   expect(await run(page, `JSON.stringify(LocalLlmProvider.safeFact(reportFactFromModule(project.modules[0])))`)).not.toContain('intern-hoch');
-  const prompt = await run(page, `JSON.stringify(LocalLlmProvider.buildMessages(reportFactFromModule(project.modules[0]),{task:'editSection',scope:'text',sourceText:'Text.',instruction:'Kürzer',reportPlan:syncReportGraph().plans.get('p')}))`);
-  expect(prompt).toContain('Gerätenummer');
+  const prompt = await run(page, `JSON.stringify(LocalLlmProvider.buildMessages(reportFactFromModule(project.modules[0]),{task:'editSection',scope:'text',sourceText:ReportText.graphRuleDraft(syncReportGraph().plans.get('p')),instruction:'Flüssiger',reportPlan:syncReportGraph().plans.get('p')}).userPrompt)`);
+  expect(JSON.parse(prompt)).toContain('"eigeneFelder":[{"feld":"Gerätenummer","wert":"A-17"}]');
   expect(prompt).not.toContain('intern-hoch');
   const exported = internal => page.evaluate(async internal => JSON.stringify(await buildCanvasHtmlView({ includeInternal: internal }), (key, value) => value instanceof Node ? new XMLSerializer().serializeToString(value) : value), internal);
   expect(await exported(false)).toContain('A-17');
