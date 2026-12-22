@@ -93,67 +93,145 @@ pub(super) fn recover(base: &Path) -> Result<(), String> {
         return Ok(());
     }
     let journal: Journal = serde_json::from_value(backup::read_json(&path)?).map_err(err)?;
-    // Up to 0.25.1 the ids were sorted as text ("case-10" before "case-2").
-    // The set decides, so a store left with such a journal opens again.
-    let found: HashSet<_> = journal.ids.iter().cloned().collect();
-    if !journal.batch.starts_with("import-")
-        || !valid_id(&journal.batch)
-        || journal.ids.len() > 500
-        || found.len() != journal.ids.len()
-        || (0..journal.ids.len()).any(|index| !found.contains(&case_id(&journal.batch, index)))
-    {
+    let batch = journal.batch.as_str();
+    if !batch.starts_with("import-") || !valid_id(batch) || !complete(batch, &journal.ids) {
         return Err("Ungültiges Journal des ZIP-Imports.".into());
     }
-    let stage = transaction(base, &journal.batch);
+    let stage = transaction(base, batch);
     let root = base.join("Vorgaenge");
-    let commit = cases(&root, &journal.batch);
+    let commit = cases(&root, batch);
     reject_links(&stage)?;
     reject_links(&commit)?;
     if commit.try_exists().map_err(err)? {
+        // Committed. A case may be gone: a store that 0.25.1 refused to reopen
+        // stayed usable until it was closed, so nothing is concluded from that.
         if backup::read_json(&commit)? != json!(journal.ids) {
             return Err("Ungültiger Abschluss des ZIP-Imports.".into());
         }
     } else {
-        let profiles = base.join("profiles.json");
-        let previous = stage.join("previous-profiles.json");
-        let next = stage.join("next-profiles.json");
-        for target in [&profiles, &previous, &next] {
-            reject_links(target)?;
-        }
-        if previous.try_exists().map_err(err)?
-            || (!journal.had_profiles && !next.try_exists().map_err(err)?)
-        {
-            if profiles.try_exists().map_err(err)? {
-                let aborted = stage.join("aborted-profiles.json");
-                reject_links(&aborted)?;
-                fs::rename(&profiles, &aborted).map_err(err)?;
-            }
-            if journal.had_profiles {
-                fs::rename(&previous, &profiles).map_err(err)?;
-            }
-        }
-        for id in journal.ids {
-            let published = root.join(&id);
-            reject_links(&published)?;
-            if published.try_exists().map_err(err)? {
-                if backup::read_json(&published.join("import.json"))? != journal.batch {
-                    return Err("Der ZIP-Import kann einem Vorgangsordner nicht eindeutig zugeordnet werden.".into());
-                }
-                let staged = stage.join("incoming/Vorgaenge").join(&id);
-                reject_links(&staged)?;
-                fs::rename(published, staged).map_err(err)?;
-            }
-        }
-        backup::sync_dir(&root)?;
-        backup::sync_dir(&stage.join("incoming/Vorgaenge"))?;
-        backup::sync_dir(&stage.join("incoming/Vorgaenge"))?;
-        backup::sync_dir(&stage)?;
+        undo_or_finish(base, &stage, &root, &commit, &journal)?;
     }
     backup::sync_dir(base)?;
     fs::remove_file(path).map_err(err)?;
     backup::sync_dir(base)?;
     let _ = fs::remove_dir_all(stage);
     Ok(())
+}
+
+/// Exactly the ids 0..n of this import. Up to 0.25.1 they were sorted as text
+/// ("case-10" before "case-2"), so the set decides and not the order.
+fn complete(batch: &str, ids: &[String]) -> bool {
+    let found: HashSet<_> = ids.iter().cloned().collect();
+    ids.len() <= 500
+        && found.len() == ids.len()
+        && (0..ids.len()).all(|index| found.contains(&case_id(batch, index)))
+}
+
+/// Every case this import is known to have, not only those the journal names:
+/// the prepared commit list and the folders on disk are independent of it.
+fn known_cases(
+    stage: &Path,
+    root: &Path,
+    journal: &Journal,
+    prepared: Option<&[String]>,
+) -> Result<Vec<String>, String> {
+    let mut ids: HashSet<String> = journal.ids.iter().cloned().collect();
+    ids.extend(prepared.unwrap_or_default().iter().cloned());
+    let prefix = format!("{}-case-", journal.batch);
+    for directory in [root.to_path_buf(), stage.join("incoming/Vorgaenge")] {
+        if !directory.try_exists().map_err(err)? {
+            continue;
+        }
+        for entry in fs::read_dir(directory).map_err(err)? {
+            let name = entry.map_err(err)?.file_name();
+            ids.extend(
+                name.to_str()
+                    .filter(|name| name.starts_with(&prefix))
+                    .map(str::to_owned),
+            );
+        }
+    }
+    let ids: Vec<_> = ids.into_iter().collect();
+    if !complete(&journal.batch, &ids) {
+        return Err(UNCLEAR.into());
+    }
+    Ok(ids)
+}
+
+const UNCLEAR: &str = "Ein unterbrochener ZIP-Import lässt sich nicht eindeutig zuordnen. Es wurde nichts verändert oder gelöscht.";
+
+/// No commit marker: return to the previous state. All evidence is read and
+/// compared before the first rename; a contradiction leaves everything as is.
+fn undo_or_finish(
+    base: &Path,
+    stage: &Path,
+    root: &Path,
+    commit: &Path,
+    journal: &Journal,
+) -> Result<(), String> {
+    let profiles = base.join("profiles.json");
+    let previous = stage.join("previous-profiles.json");
+    let next = stage.join("next-profiles.json");
+    let aborted = stage.join("aborted-profiles.json");
+    let prepared_path = stage.join("commit.json");
+    for target in [&profiles, &previous, &next, &aborted, &prepared_path] {
+        reject_links(target)?;
+    }
+    let prepared: Option<Vec<String>> = if prepared_path.try_exists().map_err(err)? {
+        Some(serde_json::from_value(backup::read_json(&prepared_path)?).map_err(err)?)
+    } else {
+        None
+    };
+    let incoming = stage.join("incoming/Vorgaenge");
+    let ids = known_cases(stage, root, journal, prepared.as_deref())?;
+    let mut published = Vec::new();
+    for id in &ids {
+        let (live, staged) = (root.join(id), incoming.join(id));
+        reject_links(&live)?;
+        reject_links(&staged)?;
+        if live.try_exists().map_err(err)? {
+            if staged.try_exists().map_err(err)?
+                || backup::read_json(&live.join("import.json"))? != journal.batch
+            {
+                return Err(UNCLEAR.into());
+            }
+            published.push((live, staged));
+        }
+    }
+    let active = profiles.try_exists().map_err(err)?;
+    let kept = previous.try_exists().map_err(err)?;
+    let waiting = next.try_exists().map_err(err)?;
+    let undone = aborted.try_exists().map_err(err)?;
+    // A kept copy proves that a catalog existed, whatever the journal says.
+    if kept {
+        backup::read_json(&previous)?;
+    } else if journal.had_profiles && !waiting && !undone {
+        // The new catalog is active and the old one is gone. It contains every
+        // former profile, so a completely published import can be finished.
+        let finished = active
+            && published.len() == ids.len()
+            && prepared.is_some_and(|list| list.len() == ids.len());
+        if !finished {
+            return Err(UNCLEAR.into());
+        }
+        fs::rename(&prepared_path, commit).map_err(err)?;
+        return backup::sync_dir(commit.parent().ok_or("Importordner fehlt")?);
+    }
+    // With "undone" and no kept copy, an earlier attempt already put it back.
+    if kept || (!journal.had_profiles && !waiting && !undone) {
+        if active {
+            fs::rename(&profiles, &aborted).map_err(err)?;
+        }
+        if kept {
+            fs::rename(&previous, &profiles).map_err(err)?;
+        }
+    }
+    for (live, staged) in published {
+        fs::rename(live, staged).map_err(err)?;
+    }
+    backup::sync_dir(root)?;
+    backup::sync_dir(&incoming)?;
+    backup::sync_dir(stage)
 }
 
 pub(super) fn case_id(batch: &str, index: usize) -> String {
@@ -585,6 +663,191 @@ mod tests {
             write(&current.0.join(JOURNAL), &journal).unwrap();
             assert!(recover(&current.0).is_err());
         }
+    }
+
+    /// An import stopped right before its commit marker: every case and the new
+    /// catalog are in place, the previous catalog waits in the staging folder.
+    fn stopped_before_commit(current: &Store, count: usize) -> (Journal, PathBuf, Value) {
+        let (_, before) = fixture(current, "Bestehend");
+        let batch = "import-synthetic";
+        let stage = transaction(&current.0, batch);
+        fs::create_dir_all(stage.join("incoming/Vorgaenge")).unwrap();
+        fs::create_dir_all(cases(&current.root(), batch).parent().unwrap()).unwrap();
+        let ids: Vec<_> = (0..count).map(|index| case_id(batch, index)).collect();
+        for id in &ids {
+            fs::create_dir(current.root().join(id)).unwrap();
+            write(&current.root().join(id).join("import.json"), &batch).unwrap();
+        }
+        let profiles = current.0.join("profiles.json");
+        fs::rename(&profiles, stage.join("previous-profiles.json")).unwrap();
+        let mut next = before.clone();
+        next["workspaces"] = json!([{"id":batch,"name":"QA","color":"#546787","kind":"backup"}]);
+        write(&profiles, &next).unwrap();
+        write(&stage.join("commit.json"), &ids).unwrap();
+        let journal = Journal {
+            batch: batch.into(),
+            ids,
+            had_profiles: true,
+        };
+        write(&current.0.join(JOURNAL), &journal).unwrap();
+        (journal, stage, before)
+    }
+
+    fn published(store: &Store) -> usize {
+        fs::read_dir(store.root())
+            .unwrap()
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                name.to_string_lossy().starts_with("import-synthetic-case-")
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_wrong_profile_flag_never_costs_the_previous_catalog() {
+        // Before and after the catalog has already been moved back.
+        for restored in [false, true] {
+            let current = Store::new();
+            let (mut journal, stage, before) = stopped_before_commit(&current, 12);
+            let profiles = current.0.join("profiles.json");
+            if restored {
+                fs::rename(&profiles, stage.join("aborted-profiles.json")).unwrap();
+                fs::rename(stage.join("previous-profiles.json"), &profiles).unwrap();
+            }
+            journal.had_profiles = false;
+            write(&current.0.join(JOURNAL), &journal).unwrap();
+            for _ in 0..2 {
+                recover(&current.0).unwrap();
+                assert_eq!(backup::read_json(&profiles).unwrap(), before);
+                assert_eq!(published(&current), 0);
+                assert!(current.root().join("same-case/Belege/qa.txt").is_file());
+            }
+        }
+    }
+
+    #[test]
+    fn cases_missing_from_the_journal_are_rolled_back_as_well() {
+        for kept in [11, 0] {
+            let current = Store::new();
+            let (mut journal, _, before) = stopped_before_commit(&current, 12);
+            journal.ids.truncate(kept);
+            write(&current.0.join(JOURNAL), &journal).unwrap();
+            recover(&current.0).unwrap();
+            assert_eq!(published(&current), 0);
+            assert_eq!(
+                backup::read_json(&current.0.join("profiles.json")).unwrap(),
+                before
+            );
+        }
+    }
+
+    /// Everything below the store, so that "nothing changed" can be compared.
+    fn snapshot(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                found.push((path.clone(), Vec::new()));
+                found.extend(snapshot(&path));
+            } else {
+                let content = fs::read(&path).unwrap();
+                found.push((path, content));
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn contradictory_evidence_stops_before_anything_is_moved() {
+        type Damage = fn(&Store, &Path);
+        let damages: [Damage; 5] = [
+            |store, _| {
+                let marker = store.root().join("import-synthetic-case-5/import.json");
+                write(&marker, &"import-other").unwrap();
+            },
+            |_, stage| {
+                fs::create_dir(stage.join("incoming/Vorgaenge/import-synthetic-case-5")).unwrap();
+            },
+            |store, _| fs::create_dir(store.root().join("import-synthetic-case-40")).unwrap(),
+            |_, stage| write(&stage.join("commit.json"), &["same-case"]).unwrap(),
+            |_, stage| fs::write(stage.join("previous-profiles.json"), "{").unwrap(),
+        ];
+        for (index, damage) in damages.into_iter().enumerate() {
+            let current = Store::new();
+            let (_, stage, _) = stopped_before_commit(&current, 12);
+            damage(&current, &stage);
+            let before = snapshot(&current.0);
+            for _ in 0..2 {
+                assert!(recover(&current.0).is_err(), "{index}");
+                assert_eq!(snapshot(&current.0), before, "{index}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_interrupted_rollback_can_be_continued_at_every_step() {
+        // Steps: new catalog aside, old catalog back, then one case at a time.
+        for sorted in [false, true] {
+            for step in 0..=14 {
+                let current = Store::new();
+                let (mut journal, stage, before) = stopped_before_commit(&current, 12);
+                if sorted {
+                    journal.ids.sort();
+                    write(&current.0.join(JOURNAL), &journal).unwrap();
+                    write(&stage.join("commit.json"), &journal.ids).unwrap();
+                }
+                let profiles = current.0.join("profiles.json");
+                if step >= 1 {
+                    fs::rename(&profiles, stage.join("aborted-profiles.json")).unwrap();
+                }
+                if step >= 2 {
+                    fs::rename(stage.join("previous-profiles.json"), &profiles).unwrap();
+                }
+                for id in journal.ids.iter().take(step.max(2) - 2) {
+                    let staged = stage.join("incoming/Vorgaenge").join(id);
+                    fs::rename(current.root().join(id), staged).unwrap();
+                }
+                for _ in 0..2 {
+                    recover(&current.0).unwrap();
+                    assert_eq!(backup::read_json(&profiles).unwrap(), before, "{step}");
+                    assert_eq!(published(&current), 0, "{step}");
+                    assert!(current.root().join("same-case/Belege/qa.txt").is_file());
+                    assert!(!current.0.join(JOURNAL).exists() && !stage.exists());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_previous_catalog_completes_the_import_or_changes_nothing() {
+        let current = Store::new();
+        let (journal, stage, _) = stopped_before_commit(&current, 12);
+        let profiles = current.0.join("profiles.json");
+        let active = backup::read_json(&profiles).unwrap();
+        fs::remove_file(stage.join("previous-profiles.json")).unwrap();
+        for _ in 0..2 {
+            recover(&current.0).unwrap();
+            assert_eq!(backup::read_json(&profiles).unwrap(), active);
+            assert_eq!(published(&current), 12);
+            let marker = cases(&current.root(), &journal.batch);
+            assert_eq!(backup::read_json(&marker).unwrap(), json!(journal.ids));
+        }
+
+        // Not every case has arrived: neither state can be proven.
+        let current = Store::new();
+        let (journal, stage, _) = stopped_before_commit(&current, 12);
+        fs::remove_file(stage.join("previous-profiles.json")).unwrap();
+        let missing = &journal.ids[4];
+        fs::rename(
+            current.root().join(missing),
+            stage.join("incoming/Vorgaenge").join(missing),
+        )
+        .unwrap();
+        assert!(recover(&current.0).is_err());
+        assert_eq!(published(&current), 11);
+        assert!(stage.join("incoming/Vorgaenge").join(missing).is_dir());
+        assert!(current.0.join(JOURNAL).exists() && current.0.join("profiles.json").exists());
     }
 
     #[test]
