@@ -5093,7 +5093,6 @@ elements.canvasTextSmallerButton.addEventListener("click", () => stepCanvasTextS
 elements.canvasTextSizeButton.addEventListener("click", () => setCanvasTextScale(1));
 elements.canvasTextLargerButton.addEventListener("click", () => stepCanvasTextScale(1));
 function openLiveReport() {
-  setWorkView("report");
   return loadReportPreview(null, true);
 }
 document.getElementById("liveReportButton").addEventListener("click", openLiveReport);
@@ -5334,6 +5333,7 @@ window.addEventListener("keydown", async (event) => {
   if (document.querySelector('dialog[open]')) return;
   const overlay = appOverlayStack().find(([element]) => !element.hidden);
   if (overlay) {
+    if (event.key === "Escape" && overlay[0] === elements.previewOverlay && eventTargetsTextEditor(event)) { event.preventDefault(); event.target.blur(); return; }
     if (event.key === "Escape") { event.preventDefault(); overlay[1](); }
     else if (!eventTargetsTextEditor(event) && (["Delete", "Backspace"].includes(event.key)
       || ((event.ctrlKey || event.metaKey) && ["z", "y"].includes(event.key.toLowerCase())))) event.preventDefault();

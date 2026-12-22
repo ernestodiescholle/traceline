@@ -403,7 +403,7 @@ test('the case header stays compact in canvas and report, including after reload
     expect(compact.height).toBeLessThanOrEqual(46);
     await bounds('.canvas-workbench');
     await nav.screenshot({ path: info.outputPath(`Vorgangsleiste-${theme}.png`) });
-    await nav.getByRole('tab', { name: 'Bericht' }).click();
+    await nav.getByRole('tab', { name: 'Berichtsübersicht', exact:true }).click();
     await bounds('.report-layout');
     expect((await nav.boundingBox()).height).toBe(compact.height);
     await nav.getByRole('tab', { name: 'Recherche-Canvas' }).click();
@@ -418,7 +418,7 @@ test('the case header stays compact in canvas and report, including after reload
   await expect(panel.getByText('Schritt 1', { exact: true })).toHaveCount(0);
   await bounds('.case-panel');
   await panel.getByRole('button', { name: 'Falldaten schließen', exact: true }).click();
-  await nav.getByRole('tab', { name: 'Bericht' }).click();
+  await nav.getByRole('tab', { name: 'Berichtsübersicht', exact:true }).click();
   await bounds('.report-layout');
 });
 

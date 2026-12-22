@@ -786,6 +786,17 @@ function printProject() {
 async function loadReportPreview(focusId, direct = false) {
   const token = ++previewLoadToken, owner = project;
   try {
+  if (direct) {
+    elements.previewOverlay.hidden = false;
+    elements.previewContent.textContent = 'Bericht wird geladen …';
+    elements.previewReview.hidden = true;
+    elements.reportCanvas.replaceChildren();
+    byLoading();
+  }
+  function byLoading() {
+    document.getElementById('previewTitle').textContent = 'Bericht';
+    document.getElementById('documentHint').textContent = '';
+  }
   const { reportData, logo } = await captureReportExportSnapshot();
   const paper = document.createElement('article');
   renderPrintReport(reportData, logo, paper);
@@ -805,6 +816,7 @@ async function loadReportPreview(focusId, direct = false) {
   elements.previewCasesButton.focus({ preventScroll: true });
   DocumentEditor.open(reportData, logo, focusId, direct);
   } catch (error) {
+    if (direct && token === previewLoadToken) closePreview();
     showToast(`Berichtsvorschau nicht verfügbar: ${errorText(error)}`);
   }
 }

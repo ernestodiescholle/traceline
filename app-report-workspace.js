@@ -1511,6 +1511,7 @@ function renderModules() {
     return;
   }
   if (workView === "report" && caseMode() === "documentationReport") { renderInvestigationReport(); return; }
+  if (DocumentEditor.direct()) return;
   const scrollTop = elements.reportCanvas.scrollTop;
   const focusedField = document.activeElement;
   const focusedCard = focusedField.closest(".module-card");

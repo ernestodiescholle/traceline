@@ -22,7 +22,7 @@ const DocumentEditor = (() => {
     if (typing) scheduleNoteSave();
     else scheduleSave();
     clearTimeout(session.timer);
-    session.timer = setTimeout(() => { if (active()) renderPreviewReview(session.direct); }, 350);
+    session.timer = setTimeout(() => { if (active()) session.updateCheck ? session.updateCheck() : renderPreviewReview(); }, 350);
   }
 
   function offsets(field, range) {
@@ -1089,7 +1089,7 @@ const DocumentEditor = (() => {
     close();
     if (isDocumentationCase()) return;
     const previousView = workView;
-    if (workView !== 'report') setWorkView('report');
+    if (workView !== 'report') setWorkView('report',!direct);
     session = { owner: project, blocks: new Map(), logo, direct, previousView, filter:'included' };
     byId('closePreviewButton').textContent = direct ? 'Zum Canvas' : 'Zurück zur Bearbeitung';
     const tools = byId('documentActions');
@@ -1108,6 +1108,38 @@ const DocumentEditor = (() => {
     }
     tools.replaceChildren(panelButton('Gliederung', 'documentOutline', nav => { nav.hidden = !nav.hidden; session.size(undefined,false,!nav.hidden); }));
     mountWritingTools();
+    if (direct) {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'live-check';
+      const review = elements.previewReview;
+      const back = button('Zurück zum Dokument', () => dialog.close());
+      const show = button('Exportprüfung', () => {
+        renderPreviewReview(false);
+        const toggle = review.querySelector('[data-review-toggle]');
+        if (toggle?.ariaExpanded === 'false') toggle.click();
+        dialog.showModal();
+      });
+      const update = () => {
+        const checks = buildReportReview();
+        const errors = checks.filter(c => c.level === 'error').length;
+        show.textContent = 'Exportprüfung · ' + (errors ? errors+' Fehler' : checks.filter(c => c.level !== 'ok').length+' Hinweise');
+      };
+      const marker = document.createComment('Prüfung');
+      review.before(marker);
+      review.hidden = false;
+      dialog.append(review,back);
+      dialog.onclick = event => {
+        if (event.target.closest('[data-open-report-details],[data-open-report-paragraph]')) {
+          dialog.close();
+          show.textContent = 'Zurück zur Exportprüfung';
+        }
+      };
+      elements.previewOverlay.append(dialog);
+      session.updateCheck = update;
+      session.cleanupCheck = () => { dialog.close(); marker.replaceWith(review); dialog.remove(); };
+      tools.append(show);
+      update();
+    }
     tools.append(panelButton('Formulierungsbausteine', 'documentPhrases', session.toggle));
     tools.append(button('＋ Einfügen', () => insert(session.id)), button('Kopfzeile & Logo', () => {
       const current = session;
@@ -1144,6 +1176,7 @@ const DocumentEditor = (() => {
   function close() {
     if (!session) return;
     const { owner, timer, id, direct, previousView } = session;
+    session.cleanupCheck?.();
     session.observer.disconnect();
     closeSide();
     byId('closePreviewButton').textContent = 'Zurück zur Bearbeitung';
@@ -1165,5 +1198,5 @@ const DocumentEditor = (() => {
     }
   }
 
-  return { open, close, openReview, selectedId: () => active() ? session.id : null };
+  return { open, close, direct: () => active() && session.direct, openReview, selectedId: () => active() ? session.id : null };
 })();
