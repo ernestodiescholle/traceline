@@ -93,14 +93,14 @@ pub(super) fn recover(base: &Path) -> Result<(), String> {
         return Ok(());
     }
     let journal: Journal = serde_json::from_value(backup::read_json(&path)?).map_err(err)?;
+    // Up to 0.25.1 the ids were sorted as text ("case-10" before "case-2").
+    // The set decides, so a store left with such a journal opens again.
+    let found: HashSet<_> = journal.ids.iter().cloned().collect();
     if !journal.batch.starts_with("import-")
         || !valid_id(&journal.batch)
         || journal.ids.len() > 500
-        || journal
-            .ids
-            .iter()
-            .enumerate()
-            .any(|(index, id)| *id != case_id(&journal.batch, index))
+        || found.len() != journal.ids.len()
+        || (0..journal.ids.len()).any(|index| !found.contains(&case_id(&journal.batch, index)))
     {
         return Err("Ungültiges Journal des ZIP-Imports.".into());
     }
@@ -336,9 +336,8 @@ pub(super) fn import(
                 .ok_or("Importierter Arbeitsbereich fehlt")?;
             *added = workspace.clone();
         }
-        let mut ids: Vec<_> = case_map.into_values().map(|case| case.id).collect();
-        ids.sort();
-        let count = ids.len();
+        let count = case_map.len();
+        let ids = (0..count).map(|index| case_id(batch, index)).collect();
         Ok((ids, json!({"workspace":workspace,"cases":count})))
     })
 }
@@ -524,6 +523,68 @@ mod tests {
             catalog["workspaces"]
         );
         assert!(!current.0.join(JOURNAL).exists());
+    }
+
+    #[test]
+    fn backup_with_more_than_ten_cases_opens_and_the_next_start_works() {
+        let source = Store::new();
+        let (_, profiles) = fixture(&source, "Sicherung");
+        let types = ["person".into()];
+        for index in 0..11 {
+            let id = format!("weiterer-{index}");
+            let directory = source.root().join(&id);
+            fs::create_dir_all(&directory).unwrap();
+            let mut project =
+                backup::read_json(&source.root().join("same-case/project.json")).unwrap();
+            project["id"] = json!(id);
+            project["modules"] = json!([]);
+            write(&directory.join("project.json"), &project).unwrap();
+        }
+        let out = Store::new();
+        let archive = out.0.join("backup.zip");
+        backup::create(&source.0, &archive, &profiles.to_string(), &types).unwrap();
+        let current = Store::new();
+        let (_, before) = fixture(&current, "Bestehend");
+        let review = backup::preview(&current.0, &archive).unwrap();
+        let result = import(
+            &current.0,
+            &archive,
+            &types,
+            review["fingerprint"].as_str().unwrap(),
+            "QA",
+        )
+        .unwrap();
+        assert_eq!(result["cases"], 12);
+        assert!(!current.0.join(JOURNAL).exists());
+        let batch = result["workspace"]["id"].as_str().unwrap();
+        let ids: Vec<_> = (0..12).map(|index| case_id(batch, index)).collect();
+        assert!(ids.iter().all(|id| current.root().join(id).is_dir()));
+
+        // Versions up to 0.25.1 left this journal behind, sorted as text, and
+        // then refused every further start. Such a store has to open again.
+        let mut sorted = ids.clone();
+        sorted.sort();
+        assert_ne!(sorted, ids);
+        write(&cases(&current.root(), batch), &sorted).unwrap();
+        let mut journal = Journal {
+            batch: batch.into(),
+            ids: sorted,
+            had_profiles: true,
+        };
+        write(&current.0.join(JOURNAL), &journal).unwrap();
+        recover(&current.0).unwrap();
+        assert!(!current.0.join(JOURNAL).exists());
+        assert!(ids.iter().all(|id| current.root().join(id).is_dir()));
+        assert!(current.root().join("same-case/project.json").is_file());
+        let profiles = backup::read_json(&current.0.join("profiles.json")).unwrap();
+        assert_ne!(profiles, before);
+
+        // A foreign or repeated id is still refused.
+        for wrong in [ids[0].clone(), "same-case".into()] {
+            journal.ids[1] = wrong;
+            write(&current.0.join(JOURNAL), &journal).unwrap();
+            assert!(recover(&current.0).is_err());
+        }
     }
 
     #[test]
