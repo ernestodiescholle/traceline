@@ -1,3 +1,4 @@
+import {sectionTool,outline,moveSection} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -385,7 +386,7 @@ test('the case header stays compact in canvas and report, including after reload
   const nav = page.getByRole('navigation', { name: 'Vorgangsnavigation' });
   const bounds = async selector => {
     const box = await page.locator(selector).boundingBox();
-    const header = await nav.boundingBox();
+    const header = await (selector==='.document-shell'?page.locator('.preview-toolbar'):nav).boundingBox();
     const { height, width } = page.viewportSize();
     expect(box.y - header.y - header.height).toBeGreaterThanOrEqual(0);
     expect(box.y - header.y - header.height).toBeLessThanOrEqual(18);
@@ -403,10 +404,10 @@ test('the case header stays compact in canvas and report, including after reload
     expect(compact.height).toBeLessThanOrEqual(46);
     await bounds('.canvas-workbench');
     await nav.screenshot({ path: info.outputPath(`Vorgangsleiste-${theme}.png`) });
-    await nav.getByRole('tab', { name: 'Berichtsübersicht', exact:true }).click();
-    await bounds('.report-layout');
+    await nav.getByRole('tab', { name: 'Bericht', exact:true }).click();
+    await bounds('.document-shell');
     expect((await nav.boundingBox()).height).toBe(compact.height);
-    await nav.getByRole('tab', { name: 'Recherche-Canvas' }).click();
+    await page.locator('#closePreviewButton').click();
   }
 
   // In a narrow window the actions wrap and the panels still start below them.
@@ -418,8 +419,8 @@ test('the case header stays compact in canvas and report, including after reload
   await expect(panel.getByText('Schritt 1', { exact: true })).toHaveCount(0);
   await bounds('.case-panel');
   await panel.getByRole('button', { name: 'Falldaten schließen', exact: true }).click();
-  await nav.getByRole('tab', { name: 'Berichtsübersicht', exact:true }).click();
-  await bounds('.report-layout');
+  await nav.getByRole('tab', { name: 'Bericht', exact:true }).click();
+  await bounds('.document-shell');
 });
 
 test('OSINT always shows its report and preserves older data and per-card inclusion', async ({ page }) => {
@@ -447,9 +448,9 @@ test('OSINT always shows its report and preserves older data and per-card inclus
   await page.keyboard.press('Escape');
 
   await page.locator('[data-work-view="report"]').click();
-  await expect(page.locator('.report-canvas')).toBeVisible();
-  await page.locator('[data-report-filter="all"]').click();
-  await expect(page.locator('.report-canvas [data-toggle-report-module]')).toHaveCount(3);
+  await expect(page.locator('#previewContent')).toBeVisible();
+  await (await outline(page)).locator('select').selectOption('all');
+  await expect(page.locator('#documentOutline .live-nav-row button[title="In Bericht aufnehmen"],#documentOutline .live-nav-row button[title="Aus Bericht entfernen"]')).toHaveCount(3);
   expect(await reportData()).toBe(before);
   expect(await page.evaluate(() => window.eval('normalizeProject(JSON.parse(JSON.stringify(project))).reportEnabled'))).toBe(false);
   expect(await page.evaluate(() => window.eval(`normalizeProject({id:'other',version:6,case:{},modules:[]}).reportEnabled`))).toBe(true);

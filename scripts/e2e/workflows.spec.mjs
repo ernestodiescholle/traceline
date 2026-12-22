@@ -111,13 +111,13 @@ test('Internal DOCX retains entity images while appendix and confidence display 
   await expect(page.locator('.case-card')).toHaveCount(1, { timeout: 15_000 });
   await page.locator('[data-open-case]').click();
   await page.locator('[data-work-view="report"]').click();
-  await page.locator('.report-export-options summary').click();
+  await page.locator('#documentActions').getByText('Exporteinstellungen').click();
   const option = page.locator('[data-report-evidence-appendix]');
   const confidenceOption = page.locator('[data-report-confidence-scores]');
 
   for (const enabled of [false, true]) {
     await option.setChecked(enabled);
-    await page.locator('#printButton').click();
+    await expect(page.locator('#previewContent')).toBeVisible();
     const download = page.waitForEvent('download');
     await page.evaluate(() => window.eval('exportDocxReport()'));
     const result = await download;
@@ -131,11 +131,13 @@ test('Internal DOCX retains entity images while appendix and confidence display 
       expect(inspected.xml).not.toContain('Anlagen- und Belegverzeichnis');
     }
     await page.locator('#closePreviewButton').click();
+    await page.locator('#liveReportButton').click();
+    await page.locator('#documentActions').getByText('Exporteinstellungen').click();
   }
 
   await option.setChecked(true);
   await confidenceOption.setChecked(false);
-  await page.locator('#printButton').click();
+  await expect(page.locator('#previewContent')).toBeVisible();
   const download = page.waitForEvent('download');
   await page.evaluate(() => window.eval('exportDocxReport()'));
   const result = await download;

@@ -6,11 +6,17 @@ import JSZip from 'jszip';
 import { test, expect } from './workspace-test-fixture.mjs';
 import { openSyntheticOsint } from './synthetic-osint-fixture.mjs';
 
+async function sectionAction(block,name) {
+  await block.locator('[data-edit-label="Absatz bearbeiten"]').click();
+  await block.locator('.section-handle').click();
+  await block.getByText('Mehr ▾').click();
+  await block.getByRole('button',{name,exact:true}).click();
+}
+
 async function openEditor(page, transform = () => {}) {
   await openSyntheticOsint(page, data => { data.case.authority = 'QA Unit'; transform(data); });
-  await page.locator('[data-work-view="report"]').click();
-  await page.locator('[data-module-id="syn-offer"] [data-focus-report-context]').click();
-  await page.locator('[data-open-report-preview]').click();
+  await page.locator('#liveReportButton').click();
+  await page.locator('[data-live-id=syn-offer] h3').click();
   await expect(page.locator('#previewContent .document-current')).toBeVisible();
 }
 
@@ -40,7 +46,8 @@ test('document edits share the case, survive reload and reach the internal DOCX 
   for (const text of ['QA Bericht','QA manuell','QA Zusatz','Eigener Text']) expect(xml).toContain(text);
   expect(await zip.file('word/header1.xml').async('string')).toContain('QA Studio');
   await page.locator('#closePreviewButton').click();
-  await expect(page.locator('#reportCanvas [data-module-id="syn-offer"]')).toContainText('QA manuell');
+  await page.locator('#liveReportButton').click();
+  await expect(page.locator('[data-live-id=syn-offer]')).toContainText('QA manuell');
   expect(await page.evaluate(() => window.eval('saveDraft()'))).toBe(true);
   await page.reload();
   await page.locator('[data-open-case]').first().click();
@@ -82,7 +89,7 @@ test('chapter order, context details, header dialog and edited vector PDF', asyn
   const order = () => page.evaluate(() => window.eval('collectReportData().reportParagraphs.map(p => p.id)'));
   const chapterId = await page.evaluate(() => window.eval('DocumentEditor.selectedId()'));
   const before = (await order()).indexOf(chapterId);
-  await paper.locator('.document-current').getByText('↑',{exact:true}).click();
+  await sectionAction(paper.locator('.document-current'),'Nach oben');
   expect((await order()).indexOf(chapterId)).toBe(before - 1);
   await expect(paper.locator('.document-current + article')).toBeAttached();
   await paper.locator('.document-current [data-edit-label="Absatz bearbeiten"]').fill('Freier Testtext');
@@ -103,7 +110,8 @@ test('chapter order, context details, header dialog and edited vector PDF', asyn
   expect(text).not.toContain('AusBerichtnehmen');
   await page.locator('#closePreviewButton').click();
   await expect(tools.getByText('Canvas-Ausschnitt')).toHaveCount(0);
-  await page.locator('[data-module-id="syn-offer"] [data-focus-report-context]').click();
+  await page.locator('#liveReportButton').click();
+  await sectionAction(page.locator('[data-live-id=syn-offer]'),'Canvas-Ausschnitt');
   await page.locator('#reportContext .is-current').first().press('Enter');
   await expect(page.locator('.overview-entity-dialog')).toBeVisible();
   await dialog.locator('[data-popup-navigate]').click();
@@ -117,10 +125,13 @@ test('inserting shows the place, adds no canvas link and leaves the Canvas untou
   const current = paper.locator('.document-current');
   await expect(current).toHaveCSS('background-color', 'rgb(242, 247, 253)');
   // A collapsed export check stays above the report instead of covering it while scrolling.
+  await page.locator('#documentActions').getByText('Exportprüfung').click();
   const review = page.locator('#previewReview');
-  await expect(review).toHaveCSS('position', 'sticky');
+  await expect(review.locator('.report-review-heading')).toHaveCSS('position', 'sticky');
   await review.getByText('Ausblenden').click();
+  await expect(review.locator('ul')).toBeHidden();
   await expect(review).toHaveCSS('position', 'static');
+  await page.getByText('Zurück zum Dokument',{exact:true}).click();
   const anchorId = await page.evaluate(() => window.eval('DocumentEditor.selectedId()'));
   await page.locator('#documentActions').getByText('Einfügen').click();
   const dialog = page.locator('dialog[open]');
@@ -209,17 +220,17 @@ test('chapter headings need no text and an emptied paragraph stays until it is r
   await paper.locator('.document-current [data-edit-label="Absatz bearbeiten"]').fill('');
   expect(await page.evaluate(id => window.eval(`project.modules.find(m => m.id === ${JSON.stringify(id)}).narrative`), blockId)).toBe('');
   await page.locator('#closePreviewButton').click();
-  await expect(page.locator('.report-workspace-toolbar [role=status]')).toHaveText('Recherchegrundlage geändert – Berichtstexte prüfen');
-  await page.locator('[data-open-report-preview]').click();
-  const empty = paper.locator('.document-current');
+  await page.locator('#liveReportButton').click();
+  const empty = paper.locator('[data-live-id="'+blockId+'"]');
+  expect(await page.evaluate(()=>validateForPrint())).toContain('Der Berichtstext ist noch nicht vollständig ausgearbeitet.');
   await expect(empty.locator('[data-edit-label="Absatz bearbeiten"]')).toHaveText('');
   page.once('dialog', prompt => prompt.accept());
-  await empty.getByRole('button', {name:'Absatz entfernen'}).click();
+  await sectionAction(empty,'Absatz entfernen');
   const present = () => page.evaluate(id => window.eval(`project.modules.some(m => m.id === ${JSON.stringify(id)})`), blockId);
   await expect.poll(present).toBe(false);
   await expect(paper).toContainText('Kapitel ohne Text');
   await page.locator('#closePreviewButton').click();
-  await expect(page.locator('.report-workspace-toolbar [role=status]')).toHaveText('Berichtstexte aktuell');
+  expect(await page.evaluate(()=>validateForPrint())).not.toContain('Der Berichtstext ist noch nicht vollständig ausgearbeitet.');
   await page.evaluate(() => window.eval('undoProject()'));
   await expect.poll(present).toBe(true);
 });
@@ -392,10 +403,14 @@ test('visible siblings share unique numbers with all eight outline settings', as
 test('the paper fits with phrases and expanded review on laptop displays',async({page})=>{
   await openEditor(page);
   await page.locator('#documentActions [aria-controls=documentPhrases]').click();
+  await page.locator('#documentActions').getByText('Exportprüfung').click();
   const toggle=page.locator('#previewReview').getByText('Einblenden',{exact:true});
   if(await toggle.isVisible()) await toggle.click();
   await expect(page.locator('#previewReview ul')).toBeVisible();
-  for(const width of [1280,1440,1920]){
+  await page.getByText('Zurück zum Dokument',{exact:true}).click();
+  for(const width of [1280,1440,1920,2560]){
+    await page.setViewportSize({width,height:900});
+    expect(await page.locator('#previewContent').evaluate(el=>el.clientWidth)).toBeGreaterThanOrEqual(600);
     await page.setViewportSize({width,height:900});
     await page.locator('#phraseDivider').press('ArrowLeft');
     await expect.poll(()=>page.locator('.document-shell .preview-scroll').evaluate(el=>el.scrollWidth-el.clientWidth),{timeout:1700}).toBeLessThanOrEqual(1);
@@ -600,4 +615,48 @@ test('live order follows dragging and skips motion when requested',async ({page}
   await page.locator('#documentOutline').getByText('Reihenfolge zurücksetzen').click();
   await expect(blocks.nth(1)).toHaveAttribute('data-live-id',source);
   expect(await page.evaluate(() => window.qaMovement)).toEqual([]);
+});
+
+test('live matrix covers draft conflicts, section actions, settings, outline and document fields',async({page})=>{
+  await openEditor(page);
+  const offer = page.locator('[data-live-id=syn-offer]');
+  const side = page.locator('#liveReportTools');
+  const field = offer.locator('[data-edit-label="Absatz bearbeiten"]');
+  const original = await field.innerText();
+  await sectionAction(offer,'Entwurf bearbeiten');
+  await side.locator('[data-report-narrative]').fill('Entwurf');
+  await expect(field).toHaveText(original);
+  await field.fill('Laufende Änderung');
+  await side.getByText('Text übernehmen').click();
+  await expect(field).toHaveText('Laufende Änderung');
+  await side.getByText('Abbrechen').click();
+  await sectionAction(offer,'Entwurf bearbeiten');
+  await side.locator('[data-report-narrative]').fill('Freigabe');
+  await side.getByText('Text übernehmen').click();
+  await expect(field).toHaveText('Freigabe');
+  const tools=page.locator('#documentActions');
+  await tools.getByText('Exporteinstellungen').click();
+  for (const key of ['numberChapters','numberSubs','numberEntities','chapterPages'])
+    await expect(side.locator('[data-layout-key='+key+']')).toBeVisible();
+  for(const name of ['confidence-scores','evidence-appendix']) {
+    const box = side.locator('[data-report-'+name+']');
+    await box.uncheck();
+    await box.check();
+  }
+  await side.getByLabel('Seitenleiste schließen').click();
+  for(const name of ['Einleitung','Abschluss']) {
+    const text=page.locator('[data-edit-label="'+name+'"]');
+    await text.fill('QA '+name);
+    await page.getByLabel(name+' erstellen',{exact:true}).click();
+    await expect(side.locator('[data-generate-report-block]')).toBeAttached();
+    await side.getByLabel('Seitenleiste schließen').click();
+    await expect(text).toHaveText('QA '+name);
+  }
+  await tools.getByText('KI-Redaktion').click();
+  await expect(side.locator('[data-redaction-settings]')).toBeVisible();
+  await expect(side.locator('[data-job]')).toHaveCount(await page.locator('[data-live-id]').count()+2);
+  await tools.getByText('Gliederung').click();
+  await expect(page.locator('#documentOutlineDivider')).toBeVisible();
+  await page.locator('#documentOutlineDivider').press('ArrowRight');
+  await expect(page.locator('#documentOutline')).toHaveCSS('width','256px');
 });

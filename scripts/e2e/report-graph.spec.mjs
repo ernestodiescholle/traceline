@@ -1,3 +1,4 @@
+import {sectionTool,outline,moveSection} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -51,12 +52,13 @@ test('legacy paragraphs survive an edit, rejection and explicit review across re
     const text = reportModuleText(domain);
     domain.values.domain = 'changed.example.test';
     syncReportGraph();
-    setWorkView('report');
+    openLiveReport();
     return text;
   });
   expect(original).toContain('example.test');
-  const card = page.locator('#reportCanvas [data-module-id="domain"]');
-  await expect(card.locator('.investigation-reading')).toHaveText(original);
+  const card = page.locator('#liveReportTools');
+  await sectionTool(page,'domain','Berichtstext prüfen');
+  await expect(page.locator('[data-live-id=domain] [data-format-key]')).toHaveText(original);
   await card.locator('[data-graph-reject]').click();
   const reviewed = card.locator('[data-paragraph-reviewed]');
   await reviewed.click();
@@ -64,14 +66,16 @@ test('legacy paragraphs survive an edit, rejection and explicit review across re
   expect(await page.evaluate(() => saveDraft())).toBe(true);
   await page.reload();
   await page.locator('[data-open-case="graph-qa"]').click();
-  await page.locator('[data-work-view="report"]').click();
-  await expect(card.locator('.investigation-reading')).toHaveText(original);
+  await page.locator('#liveReportButton').click();
+  await sectionTool(page,'domain','Berichtstext prüfen');
+  await expect(page.locator('[data-live-id=domain] [data-format-key]')).toHaveText(original);
   await expect(reviewed).toHaveCount(0);
   for (const logo of [false, true]) {
     await page.evaluate(enabled => {
       project.case.logo = enabled ? { source: 'assets/qa.png', type: 'image/png' } : null;
     }, logo);
-    await page.locator('#printButton').click();
+    if (await page.locator('#previewOverlay').isVisible()) await page.locator('#closePreviewButton').click();
+  await page.locator('#liveReportButton').click();
     await expect(page.locator('#previewContent')).toContainText(original);
     await expect(page.locator('#previewContent')).not.toContainText('changed.example.test');
     for (const [button, extension] of [['systemPrintButton', 'pdf'], ['wordExportButton', 'docx']]) {
@@ -81,9 +85,11 @@ test('legacy paragraphs survive an edit, rejection and explicit review across re
     }
     await page.keyboard.press('Escape');
   }
-  await card.locator('[data-edit-report-inline]').click();
+  await page.locator('#liveReportButton').click();
+  await sectionTool(page,'domain','Entwurf bearbeiten');
   await card.locator('[data-report-narrative]').fill('Die geänderte Domain wurde geprüft.');
   await card.locator('[data-report-inline-form] button[type=submit]').click();
+  await sectionTool(page,'domain','Berichtstext prüfen');
   await expect(reviewed).toBeVisible();
   await reviewed.click();
   await page.evaluate(() => {
@@ -97,14 +103,14 @@ test('one missing text warning links to both affected paragraphs', async ({page}
   await seed(page);
   await page.evaluate(() => {
     for (const module of project.modules.slice(0, 2)) module.narrative = '';
-    setWorkView('report');
+    openLiveReport();
   });
-  await page.locator('#printButton').click();
+  await page.locator('#documentActions').getByText('Exportprüfung').click();
   const warning = page.locator('#previewReview li').filter({ hasText: 'noch nicht vollständig ausgearbeitet' });
   await expect(warning).toHaveCount(1);
   await expect(warning.locator('[data-open-report-paragraph]')).toHaveCount(2);
   await warning.locator('[data-open-report-paragraph="domain"]').click();
-  await expect(page.locator('#reportCanvas [data-module-id="domain"] [data-report-narrative]')).toBeFocused();
+  await expect(page.locator('[data-live-id=domain] [data-format-key]')).toBeFocused();
 });
 
 test('a second path from a person grades the link without identifying the account holder', async ({page}) => {
@@ -326,7 +332,8 @@ for (const kind of ['primary', 'extra']) test(`${kind} connection notice opens t
   expect(await exportedText()).toBe(used);
 
   await reviewButton.click();
-  const card = page.locator('#reportCanvas [data-module-id="domain"]');
+  const card = page.locator('#liveReportTools');
+  await sectionTool(page,'domain','Entwurf bearbeiten');
   const editor = card.getByRole('textbox', { name: 'Text im Bericht' });
   await expect(editor).toBeFocused();
   await expect(editor).toHaveValue(used);
@@ -337,9 +344,9 @@ for (const kind of ['primary', 'extra']) test(`${kind} connection notice opens t
   await expect(editor).toBeFocused();
   await expect(editor).toHaveValue('Noch nicht übernommene Bearbeitung.');
   expect(await exportedText()).toBe(used);
-  await page.locator('[data-report-filter="excluded"]').click();
+  await (await outline(page)).locator('select').selectOption('excluded');
 
-  await page.locator('#printButton').click();
+  await page.locator('#documentActions').getByText('Exportprüfung').click();
   const preview = page.locator('#previewOverlay');
   await expect(preview.locator('#previewContent')).toContainText(used);
   const previewJump = preview.getByRole('button', { name: 'Absatz öffnen' });
@@ -347,7 +354,9 @@ for (const kind of ['primary', 'extra']) test(`${kind} connection notice opens t
   await expect(previewJump).toBeVisible();
   if (kind === 'primary') {
     const pending = page.waitForEvent('download');
+    await page.getByText('Zurück zum Dokument',{exact:true}).click();
     await preview.locator('#systemPrintButton').click();
+  await page.locator('#documentActions').getByText('Exportprüfung').click();
     expect((await pending).suggestedFilename()).toMatch(/\.pdf$/u);
     for (const theme of ['light', 'dark', 'system']) {
       await page.evaluate(value => applyTheme(value), theme);
@@ -356,7 +365,8 @@ for (const kind of ['primary', 'extra']) test(`${kind} connection notice opens t
     }
   }
   await previewJump.click();
-  await expect(preview).toBeHidden();
+  await expect(preview.locator('dialog.live-check')).toBeHidden();
+  await expect(preview).toBeVisible();
   await expect(editor).toHaveValue('Noch nicht übernommene Bearbeitung.');
   await expect(editor).toBeFocused();
   expect(await exportedText()).toBe(used);
@@ -366,15 +376,18 @@ for (const kind of ['primary', 'extra']) test(`${kind} connection notice opens t
     expect(await page.evaluate(() => saveDraft())).toBe(true);
     await page.reload();
     await page.locator('[data-open-case="graph-qa"]').click();
-    await page.locator('#printButton').click();
+  await page.locator('#liveReportButton').click();
+  await page.locator('#documentActions').getByText('Exportprüfung').click();
     await expect(previewJump).toHaveCount(1);
     await previewJump.press('Enter');
+  await sectionTool(page,'domain','Entwurf bearbeiten');
     await expect(editor).toHaveValue(used);
     await card.getByRole('button', { name: 'Abbrechen', exact: true }).click();
   }
+  await sectionTool(page,'domain','Berichtstext prüfen');
   await proposal.locator('[data-graph-accept]').click();
   expect(await exportedText()).not.toContain('qa@example.test');
-  await page.locator('#printButton').click();
+  await page.locator('#documentActions').getByText('Exportprüfung').click();
   await expect(preview).toBeVisible();
   await expect(previewJump).toHaveCount(0);
 });
@@ -549,8 +562,9 @@ test('the OSINT report shows the rejected graph rewrite as a separate manual dra
     syncReportGraph();
     return project.report.graph.sections.domain.proposal.text;
   });
-  await page.locator('[data-work-view="report"]').click();
-  const panel = page.locator('#reportCanvas [data-graph-proposal="domain"]');
+  await page.locator('#liveReportButton').click();
+  await sectionTool(page,'domain','Berichtstext prüfen');
+  const panel = page.locator('#liveReportTools [data-graph-proposal="domain"]');
   const manual = panel.locator('[data-graph-manual-accept]');
   const exported = () => page.evaluate(() => collectReportData().reportParagraphs.find(p => p.id === 'domain').text);
   const baseline = await exported();
@@ -594,27 +608,27 @@ test('Widerspruch im Zusatzsatz gibt einen Hinweis mit Sprung zum verwendeten Ab
     Object.assign(b.values, { username:'nord', derivedFromId:a.id, relationType:'derived', relationBasis:['username'],
       relationEvaluation:{version:1,sourceId:a.id,targetId:b.id,status:'definite'} });
     b.narrative = ReportText.graphRuleDraft(syncReportGraph().plans.get(b.id)) + ' Beide Profile verwenden denselben Benutzernamen.';
-    setWorkView('report');
+    openLiveReport();
   });
-  await page.locator('#printButton').click();
+  await page.locator('#documentActions').getByText('Exportprüfung').click();
   const issue = page.locator('#previewReview li.warning').filter({hasText:'denselben Benutzernamen'});
   await expect(issue).toHaveCount(1);
   await issue.locator('[data-open-report-paragraph="domain"]').click();
-  await expect(page.locator('#reportCanvas [data-module-id="domain"] [data-report-narrative]')).toBeFocused();
+  await expect(page.locator('[data-live-id=domain] [data-format-key]')).toBeFocused();
 });
 
 test('Drei gleiche Hinweise behalten alle Sprungziele', async ({page}) => {
   await seed(page);
   await page.evaluate(() => {
     for (const module of project.modules.slice(0, 3)) module.narrative = '';
-    setWorkView('report');
+    openLiveReport();
   });
-  await page.locator('#printButton').click();
+  await page.locator('#documentActions').getByText('Exportprüfung').click();
   const group = page.locator('#previewReview li').filter({hasText:'noch nicht vollständig ausgearbeitet'});
   await group.locator('summary').click();
   await expect(group.locator('[data-open-report-paragraph]')).toHaveCount(3);
   await group.locator('[data-open-report-paragraph="web"]').click();
-  await expect(page.locator('#reportCanvas [data-module-id="web"] [data-report-narrative]')).toBeFocused();
+  await expect(page.locator('[data-live-id=web] [data-format-key]')).toBeFocused();
 });
 
 test('OSINT distinguishes duplicate labels by type and keeps legacy text after a failed proposal', async ({page}) => {
@@ -663,28 +677,28 @@ test('Abweichende E-Mail-Adressen führen vom Exporthinweis zum unveränderten A
     Object.assign(b.values, { platform:'Mail B', email:'b@example.org', derivedFromId:a.id, relationType:'derived', relationBasis:['email'],
       relationEvaluation:{version:1,sourceId:a.id,targetId:b.id,status:'definite'} });
     b.narrative = ReportText.graphRuleDraft(syncReportGraph().plans.get(b.id)) + ' Beide Konten verwenden dieselbe E-Mail-Adresse.';
-    setWorkView('report');
+    openLiveReport();
     return b.narrative;
   });
   expect(original).toContain('Vergleichs der E-Mail-Adressen');
-  await page.locator('#printButton').click();
+  await page.locator('#documentActions').getByText('Exportprüfung').click();
   const issue = page.locator('#previewReview li.warning').filter({hasText:'dieselbe E-Mail-Adresse'});
   await expect(issue).toHaveCount(1);
   await issue.locator('[data-open-report-paragraph="domain"]').click();
-  await expect(page.locator('#reportCanvas [data-module-id="domain"] [data-report-narrative]')).toBeFocused();
+  await expect(page.locator('[data-live-id=domain] [data-format-key]')).toBeFocused();
   expect(await page.evaluate(() => reportModuleText(project.modules.find(item => item.id === 'domain')))).toBe(original);
 });
 
 test('Berichtsgliederung springt zum Absatz und lässt den Bericht unverändert', async ({page}) => {
   await page.setViewportSize({width:1600,height:950});
   await seed(page);
-  await page.evaluate(() => setWorkView('report'));
-  const nav = page.getByRole('navigation', {name:'Berichtsgliederung'});
+  await page.evaluate(() => openLiveReport());
+  const nav = await outline(page);
   const before = await page.evaluate(() => JSON.stringify(collectReportData()));
   const link = nav.locator('[data-section-target="domain"]');
   await link.click();
   await expect(link).toHaveAttribute('aria-current','location');
-  await expect(page.locator('#reportCanvas .report-context-selected')).toHaveAttribute('data-module-id','domain');
+  await expect(page.locator('#previewContent .document-current')).toHaveAttribute('data-live-id','domain');
   await page.setViewportSize({width:780,height:900});
   await expect(nav).toBeHidden();
   expect(await page.evaluate(() => JSON.stringify(collectReportData()))).toBe(before);
@@ -701,6 +715,7 @@ test('live report shows a changed source separately until explicit acceptance',a
   const block = page.locator('[data-live-id=domain]');
   const text = block.locator('[data-edit-label="Absatz bearbeiten"]');
   await block.getByText('Änderung prüfen').click();
+  await page.locator('#liveReportTools').getByText(/^Recherche ·/).first().click();
   const side = page.locator('#liveReportTools');
   await expect(side.locator('.graph-proposal-text')).toContainText('changed.example.test');
   await expect(text).toHaveText('Bisheriger freigegebener Text domain.');

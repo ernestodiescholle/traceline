@@ -34,7 +34,7 @@ function syncReportGraph() { return null; }
 function showToast(text) { notices.push(text); }
 var elements = { reportCanvas: { querySelector: () => null, querySelectorAll: () => [] } };
 `, context);
-vm.runInContext(app.slice(app.indexOf("function reportLlmUnavailableReason()"), app.indexOf("function renderReportWorkspaceToolbar()")), context);
+vm.runInContext(app.slice(app.indexOf("function reportLlmUnavailableReason()"), app.indexOf("function renderReportOutputOptions()")), context);
 const run = (code) => vm.runInContext(code, context);
 assert.equal(run("reportLlmUnavailableReason()"), "");
 assert.deepEqual(JSON.parse(run("JSON.stringify(createReportRedactionJobs('all').map(j => j.key))")), ["intro", "a", "c", "conclusion"]);

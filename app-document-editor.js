@@ -170,7 +170,7 @@ const DocumentEditor = (() => {
     const assignment = sections[2];
     assignment.querySelectorAll('p').forEach(p => p.remove());
     for (const [key, label] of [['standardAssignment', 'Auftrag'], ['assignmentSupplement', 'Ergänzung zum Auftrag']]) {
-      if (key === 'assignmentSupplement' && !project.case[key]) continue;
+      // An empty supplement is editable in the document and omitted on export.
       const line = document.createElement('p');
       assignment.append(line);
       caseField(line, key, label, true);
@@ -198,6 +198,8 @@ const DocumentEditor = (() => {
       generate.classList.add('live-section-action');
       generate.setAttribute('aria-label', label + ' erstellen');
       const heading = field.parentElement.querySelector('h2');
+      if (openReportChanges().some(item => item.id === key))
+        heading.before(button('Änderung prüfen',() => openSide('changes')));
       heading.before(generate);
       if (key === 'conclusion') {
         heading.dataset.emptyTitle = heading.textContent;
@@ -215,7 +217,11 @@ const DocumentEditor = (() => {
     if (!block) return;
     session.id = id;
     for (const [key, el] of session.blocks) el.classList.toggle('document-current', key === id);
-    for (const b of session.links.values()) b.classList.toggle('active', b.dataset.target === id);
+    for (const b of session.links.values()) {
+      b.classList.toggle('active', b.dataset.target === id);
+      if (b.dataset.target === id) b.setAttribute('aria-current','location');
+      else b.removeAttribute('aria-current');
+    }
     if (workView === 'report') selectReportContext(id);
     if (session.side?.id && session.side.id !== id) {
       const m = project.modules.find(item => item.id === id);
@@ -243,7 +249,14 @@ const DocumentEditor = (() => {
   function openReview(m, details) {
     if (!active() || !session.direct) return false;
     focusModule(m.id,true);
-    if (!isDocumentBlock(m)) openSide(details || !session.blocks.has(m.id) ? 'details' : 'graph',m);
+    if (!isDocumentBlock(m)) {
+      if (reportInlineDrafts.has(m) && !details) openSide('draft',m);
+      else if (details || !session.blocks.has(m.id)) openSide('details',m);
+      else {
+        openSide('graph',m);
+        session.blocks.get(m.id).querySelector('[data-format-key]')?.focus({preventScroll:true});
+      }
+    }
     else if (!session.blocks.has(m.id)) changeKind(m);
     return true;
   }
@@ -266,7 +279,7 @@ const DocumentEditor = (() => {
       const node = old.get(row.id);
       if (!node || node._owner !== project || node._renderKey !== renderKey(row)) continue;
       fresh[i].replaceWith(node);
-      node.querySelectorAll('.document-block-tools,.live-block-actions,.live-review').forEach(el => el.remove());
+      node.querySelectorAll('.document-block-tools,.live-block-actions,.live-review,.section-strip,.section-handle').forEach(el => el.remove());
     }
     paper().replaceChildren(...stage.childNodes);
     bindPaper(data);
@@ -449,6 +462,7 @@ const DocumentEditor = (() => {
         if (!inspector && collapsed !== elements.reportContextBody.hidden) toggleReportContext();
       };
       if (inspector) {
+        body.insertAdjacentHTML('afterbegin',sectionBadges(m));
         selectedModuleId = m.id;
         inspectorTab = 'data';
         renderInspector();
@@ -460,15 +474,28 @@ const DocumentEditor = (() => {
           showReportCardOnCanvas(m.id);
         }));
       }
+    } else if (kind === 'draft') {
+      if (!reportInlineDrafts.has(m)) reportInlineDrafts.set(m,{original:reportEditorSource(m)});
+      body.dataset.moduleId = m.id;
+      body.innerHTML = renderReportInlineEditor(m,m.values.includeInReport !== false);
+      body.querySelector('[data-redaction-scope]')?.remove();
+      body.insertAdjacentHTML('beforeend',reportGraphPanel(m,{compact:true}));
+      bindReportGraphPanels(body);
+      body.querySelector('[data-open-module-details]').onclick = () => openSide('details',m);
+      bindReportInlineEditors(body,() => {
+        closeSide();
+        refresh(null);
+        session.blocks.get(m.id)?.querySelector('[data-format-key]')?.focus({preventScroll:true});
+      });
+      body.querySelector('[data-report-narrative]').focus({preventScroll:true});
     } else if (kind === 'graph') {
       body.innerHTML = reportGraphPanel(m,{compact:true});
       bindReportGraphPanels(body);
+      const confirm = body.querySelector('[data-paragraph-reviewed]');
+      if (confirm) confirm.textContent = 'Bisherigen Text bestätigen';
     } else if (kind === 'layout') {
-      const template = document.createElement('template');
-      template.innerHTML = renderReportWorkspaceToolbar();
-      const options = template.content.querySelector('.report-output-options');
-      options.querySelector('[data-edit-header]').remove();
-      body.append(options);
+      body.innerHTML = renderReportOutputOptions();
+      const options = body.querySelector('.report-output-options');
       options.onchange = event => {
         const box = event.target;
         const key = box.dataset.layoutKey || (box.hasAttribute('data-report-confidence-scores') ? 'includeConfidenceScores' : 'includeEvidenceAppendix');
@@ -476,18 +503,14 @@ const DocumentEditor = (() => {
         save();
         refresh(null);
       };
-      body.append(button('Berichtsübersicht', () => {
-        session.direct = false;
-        closePreview({restoreFocus:false});
-        setWorkView('report');
-      }));
+
     } else {
       if (kind === 'intro' || kind === 'conclusion') {
         body.innerHTML = renderReportDocumentSection(kind);
         body.querySelector('[data-report-block]').closest('label').remove();
         body.querySelector('[data-generate-report-block]').onclick = () => generateReportDocumentProposal(kind);
       } else {
-        body.className = 'module-card';
+        body.className = 'live-editor-redaction';
         body.innerHTML = renderReportRedactionControls(m) + (m ? renderReportRedactionResult(m.id) : '');
       }
       body.querySelector('details').open = true;
@@ -498,10 +521,44 @@ const DocumentEditor = (() => {
     if (block && !paper().contains(document.activeElement)) revealHeading(block);
   }
 
+  // A move within a flat list leaves each section's contents unchanged.
+  // Keep the editable nodes (including their selection and undo state).
+  function moveExistingSections(positions) {
+    const rows = reportIncludedModules();
+    if (project.report.numberEntities || rows.length !== session.blocks.size ||
+        rows.some(m => !session.blocks.has(m.id) || isDocumentBlock(m) ||
+          m.images.some(i => i.includeInReport !== false) || m.attachments?.some(i => i.includeInReport !== false))) return false;
+    const viewport = paper().parentElement;
+    const edge = viewport.getBoundingClientRect().top;
+    const anchor = [...session.blocks].find(([,el]) => el.getBoundingClientRect().bottom > edge);
+    const ordered = new Map(rows.map(m => [m.id,session.blocks.get(m.id)]));
+    let next = null;
+    for (const node of [...ordered.values()].reverse()) {
+      if (next && node.nextElementSibling !== next) next.before(node);
+      next = node;
+    }
+    session.blocks = ordered;
+    session.revision++;
+    for (const [index,node] of [...ordered.values()].entries()) {
+      const controls = node.querySelectorAll('[data-step]');
+      for (const b of controls) b.disabled = !rows[index+Number(b.dataset.step)];
+    }
+    buildOutline();
+    if (anchor) viewport.scrollTop += anchor[1].getBoundingClientRect().top - positions.get(anchor[0]);
+    clearTimeout(session.timer);
+    session.timer = setTimeout(()=>{ if (active()) session.updateCheck?.(); },200);
+    return true;
+  }
+
   function reorderLive(source,target,placement,reset = false) {
+    if (!reset) {
+      const ids = ReportWorkspace.filterModules(reportListModules(),session.filter).map(m => m.id);
+      if (source===target || (ids.includes(source) && ids.includes(target) &&
+          ids.indexOf(target)-ids.indexOf(source)===(placement==='before'?1:-1))) return;
+    }
     const positions = new Map([...session.blocks].map(([id,node]) => [id,node.getBoundingClientRect().top]));
     if (!reorderModule(source,target,placement,reset)) return;
-    refresh(null);
+    if (!moveExistingSections(positions)) refresh(null);
     if (session.blocks.has(source)) focusModule(source);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     for (const [id,node] of session.blocks) {
@@ -524,15 +581,24 @@ const DocumentEditor = (() => {
     filter.onchange = () => { session.filter = filter.value; buildOutline(); };
     const jump = (label,selector) => button(label,() => {
       const field = paper().querySelector(selector);
+      if (!field) return;
       field.scrollIntoView({block:'center'});
       field.focus({preventScroll:true});
     });
     outline.replaceChildren(filter,jump('Einleitung','.report-intro'));
     if (project.report.originalModuleOrder) outline.append(button('Reihenfolge zurücksetzen',() => reorderLive(null,null,'before',true)));
+    if (project.report.originalModuleOrder) outline.lastElementChild.classList.add('report-order-reset');
+    const orderHint = reportOrderHint(null,session.filter);
+    if (orderHint) {
+      const hint = document.createElement('p');
+      hint.className = 'report-order-hint';
+      hint.textContent = orderHint;
+      outline.append(hint);
+    }
     const visible = ReportWorkspace.filterModules(reportListModules(),session.filter);
     for (const [index,m] of visible.entries()) {
       const row = document.createElement('div');
-      row.className = 'live-nav-row';
+      row.className = 'live-nav-row report-order-row';
       const included = m.values.includeInReport !== false;
       const nav = session.links.get(m.id) || button(usedReportHeading(m) || moduleTitle(m) || 'Absatz',
         () => isDocumentBlock(m) ? changeKind(m) : openSide('details',m));
@@ -545,7 +611,9 @@ const DocumentEditor = (() => {
       });
       toggle.title = included ? 'Aus Bericht entfernen' : 'In Bericht aufnehmen';
       toggle.setAttribute('aria-label',toggle.title);
-      nav.dataset.target = m.id;
+      nav.dataset.target = nav.dataset.sectionTarget = m.id;
+      if (!nav.dataset.baseTitle) nav.dataset.baseTitle = nav.textContent;
+      nav.textContent = (index+1)+'. '+nav.dataset.baseTitle;
       row.append(nav);
       const state = document.createElement('small');
       state.textContent = !included ? 'Nicht im Bericht' : !isModuleComplete(m) ? 'Unvollständig' :
@@ -555,6 +623,7 @@ const DocumentEditor = (() => {
         const target = visible[index+delta];
         const move = button(delta < 0 ? '↑':'↓', () => reorderLive(m.id,target.id,delta < 0 ? 'before':'after'));
         move.disabled = !target;
+        move.dataset.orderMove = delta < 0 ? 'up':'down';
         move.setAttribute('aria-label',delta < 0 ? 'Nach oben':'Nach unten');
         row.append(move);
       }
@@ -607,6 +676,7 @@ const DocumentEditor = (() => {
       return row;
     });
     let depth = 0;
+    const pending = new Set(openReportChanges().map(item => item.id));
     const lookup = new Map(project.modules.map(m => [m.id, m]));
     paper().querySelectorAll('article.module-report').forEach((block, i) => {
       const paragraph = paragraphs[i], m = lookup.get(paragraph.id);
@@ -651,11 +721,15 @@ const DocumentEditor = (() => {
         const following = delta > 0 && ['chapter','sub'].includes(paragraph.kind) ? paragraphs.slice(i + 1) : [];
         if (delta > 0 && paragraph.kind === 'chapter' && !following.some(p => p.kind === 'chapter')) continue;
         if (delta > 0 && paragraph.kind === 'sub' && !following.some(p => ['chapter','sub'].includes(p.kind))) continue;
-        const target = paragraphs[i + delta];
-        if (target) tools.append(button(label, () => {
-          reorderLive(m.id, target.id, delta < 0 ? 'before' : 'after');
-        }));
-        if (target) tools.lastChild.setAttribute('aria-label', delta < 0 ? 'Nach oben' : 'Nach unten');
+        const move = button(label, () => {
+          const order = [...session.blocks.keys()];
+          const target = order[order.indexOf(m.id)+delta];
+          if (target) reorderLive(m.id, target, delta < 0 ? 'before' : 'after');
+        });
+        move.dataset.step = delta;
+        move.disabled = !paragraphs[i+delta];
+        move.setAttribute('aria-label',delta < 0 ? 'Nach oben' : 'Nach unten');
+        tools.append(move);
       }
       if (isDocumentBlock(m)) {
         const change = button('¶', () => changeKind(m));
@@ -677,15 +751,13 @@ const DocumentEditor = (() => {
         details.title = 'Details öffnen';
         details.setAttribute('aria-label',details.title);
         actions.append(details);
-        const entry = project.report.graph?.sections[m.id];
-        if (entry?.proposal || reportParagraphNeedsReview(m) || !paragraph.text.trim()) {
-          const check = button(paragraph.text.trim() ? 'Änderung prüfen' : 'Vorschlag ansehen',() => openSide('graph',m));
+      }
+      if (pending.has(m.id)) {
+          const check = button(paragraph.text.trim() ? 'Änderung prüfen' : 'Vorschlag ansehen',() => openSide('changes'));
           check.classList.add('live-review');
           text.before(check);
-        }
       }
-      if (!session.direct) block.append(tools,actions);
-      else {
+      {
         const check = block.querySelector('.live-review');
         if (check) check.title = check.textContent;
         const menu = document.createElement('div');
@@ -703,7 +775,9 @@ const DocumentEditor = (() => {
           const details = actions.lastElementChild;
           details.textContent = 'Details';
           strip.append(details);
-          menu.append(button('Canvas-Ausschnitt',() => openSide('canvas',m)),
+          menu.append(button('Entwurf bearbeiten',() => openSide('draft',m)),
+            button('Im Canvas zeigen',() => { closePreview({restoreFocus:false}); showReportCardOnCanvas(m.id); }),
+            button('Canvas-Ausschnitt',() => openSide('canvas',m)),
             button('Berichtstext prüfen',() => openSide('graph',m)),
             button('Aus Bericht entfernen',() => { setReportIncluded(m,false); closeSide(); refresh(null); }));
         }
@@ -716,9 +790,13 @@ const DocumentEditor = (() => {
           menu.append(control);
         }
         strip.append(menu);
+        for (const control of [strip,handle]) control.onmousedown = event => event.preventDefault();
         block.append(strip,handle);
         handle.hidden = strip.hidden = true;
-        block.onpointerenter = () => { if (!paper().contains(document.activeElement)) focusModule(m.id); };
+        block.onpointermove = event => {
+          if (!session.side && !paper().contains(document.activeElement) && !event.buttons &&
+              (event.movementX || event.movementY) && session.id !== m.id) focusModule(m.id);
+        };
       }
     });
     buildOutline();
@@ -751,19 +829,48 @@ const DocumentEditor = (() => {
       width = Number(localStorage.getItem('traceline.phrase-width'));
     } catch { /* Device settings are optional. */ }
     if (!Array.isArray(recent)) recent = [];
+    const left = document.createElement('div');
+    left.id = 'documentOutlineDivider';
+    left.setAttribute('role','separator');
+    left.setAttribute('aria-label','Breite der Gliederung');
+    left.setAttribute('aria-orientation','vertical');
+    left.tabIndex = 0;
+    const nav = byId('documentOutline');
+    nav.after(left);
+    let navWidth = 240;
+    try { navWidth = Number(localStorage.getItem('traceline.outline-width')) || 240; } catch {}
+    function resizeNav(px) {
+      navWidth = Math.max(210,Math.min(innerWidth*.33,px));
+      try { localStorage.setItem('traceline.outline-width',String(navWidth)); } catch {}
+      size();
+    }
+    left.onpointerdown = event => { left.setPointerCapture(event.pointerId); event.preventDefault(); };
+    left.onpointermove = event => { if (left.hasPointerCapture(event.pointerId)) resizeNav(event.clientX); };
+    left.ondblclick = () => resizeNav(240);
+    left.onkeydown = event => {
+      if (event.key === 'Enter') return resizeNav(240);
+      if (['ArrowLeft','ArrowRight'].includes(event.key)) {
+        event.preventDefault();
+        resizeNav(nav.offsetWidth + (event.key === 'ArrowLeft' ? -16 : 16));
+      }
+    };
     function size(value = width, persist = false, openingOutline = false) {
       const outline = byId('documentOutline');
-      if (!panel.hidden && !outline.hidden && innerWidth < 1450 && innerWidth > 1200) {
+      left.hidden = outline.hidden || innerWidth <= 1200;
+      const navMax = Math.max(210,Math.min(innerWidth*.33,innerWidth - (panel.hidden ? 670 : 990)));
+      outline.style.width = Math.round(Math.min(navWidth,navMax)) + 'px';
+      left.setAttribute('aria-valuenow',String(outline.offsetWidth));
+      if (!panel.hidden && !outline.hidden && innerWidth < 1200 && openingOutline) {
         const hide = openingOutline ? panel : outline;
         hide.hidden = true;
         byId('documentActions').querySelector('[aria-controls=' + hide.id + ']').setAttribute('aria-expanded','false');
         divider.hidden = panel.hidden;
       }
-      const room = innerWidth - outline.offsetWidth;
-      const max = Math.min(780, Math.max(310, Math.min(innerWidth * .46, room - 882)));
-      const pixels = Math.round(Math.min(max, Math.max(310, value || innerWidth * .31)));
+      const room = innerWidth - outline.offsetWidth - left.offsetWidth;
+      const max = Math.min(1040, Math.max(338, Math.min(innerWidth * .46, room - 670)));
+      const pixels = Math.round(Math.min(max, Math.max(338, value || innerWidth * .31)));
       panel.style.width = pixels + 'px';
-      for (const [key, n] of Object.entries({ min:310, max:Math.round(max), now:pixels })) divider.setAttribute('aria-value' + key, n);
+      for (const [key, n] of Object.entries({ min:338, max:Math.round(max), now:pixels })) divider.setAttribute('aria-value' + key, n);
       if (persist) {
         width = pixels;
         try { localStorage.setItem('traceline.phrase-width', String(width)); } catch {}
@@ -776,12 +883,20 @@ const DocumentEditor = (() => {
     };
     divider.onpointermove = e => { if (drag === e.pointerId) size(innerWidth - e.clientX); };
     divider.onlostpointercapture = () => { drag = null; size(panel.offsetWidth, true); };
+    divider.ondblclick = () => size(0,true);
     divider.onkeydown = e => {
+      if (e.key === 'Enter') return size(0,true);
       if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
       e.preventDefault();
       size(panel.offsetWidth + (e.key === 'ArrowLeft' ? 24 : -24), true);
     };
-    window.addEventListener('resize', () => size(), options);
+    window.addEventListener('resize', () => {
+      if (innerWidth <= 1000 && !nav.hidden) {
+        nav.hidden = true;
+        byId('documentActions').querySelector('[aria-controls=documentOutline]').setAttribute('aria-expanded','false');
+      }
+      size();
+    }, options);
     panel.innerHTML = '<header><strong>Formulierungsbausteine</strong></header><input type="search" aria-label="Bausteine suchen" placeholder="Titel oder Text suchen …"><select aria-label="Kategorie"><option>Alle Kategorien</option></select><div class="phrase-tabs"></div><div class="phrase-results"></div>';
     const search = panel.querySelector('input'), categories = panel.querySelector('select');
     const results = panel.querySelector('.phrase-results'), tabs = panel.querySelector('.phrase-tabs');
@@ -1078,6 +1193,7 @@ const DocumentEditor = (() => {
     for (const name of ['Alle','Favoriten','Zuletzt']) tabs.append(button(name, () => { filter = name; render(); }));
     search.oninput = categories.onchange = render;
     current.size = size;
+    size();
     current.toggle = () => {
       if (current.side) closeSide();
       divider.hidden = panel.hidden = !panel.hidden;
@@ -1171,16 +1287,16 @@ const DocumentEditor = (() => {
       dismiss();
       divider.hidden = panel.hidden = true;
       panel.replaceChildren();
-      divider.onpointerdown = divider.onpointermove = divider.onlostpointercapture = divider.onkeydown = null;
+      left.remove();
+      divider.ondblclick = divider.onpointerdown = divider.onpointermove = divider.onlostpointercapture = divider.onkeydown = null;
     };
   }
 
   function open(data, logo, focusId, direct = false) {
     close();
     if (isDocumentationCase()) return;
-    const previousView = workView;
-    if (workView !== 'report') setWorkView('report',!direct);
-    session = { owner: project, blocks: new Map(), logo, direct, previousView, filter:'included' };
+    if (workView !== 'report') setWorkView('report',false);
+    session = { owner: project, blocks: new Map(), logo, direct, filter:'included' };
     byId('closePreviewButton').textContent = direct ? 'Zum Canvas' : 'Zurück zur Bearbeitung';
     const tools = byId('documentActions');
     tools.hidden = false;
@@ -1230,8 +1346,12 @@ const DocumentEditor = (() => {
       const back = button('Zurück zum Dokument', () => dialog.close());
       const show = button('Exportprüfung', () => {
         renderPreviewReview(false);
-        const toggle = review.querySelector('[data-review-toggle]');
-        if (toggle?.ariaExpanded === 'false') toggle.click();
+        const hint = reportOrderHint(null,'included');
+        if (hint) {
+          const message = document.createElement('p');
+          message.textContent = hint;
+          review.append(message);
+        }
         dialog.showModal();
       });
       const changes = button('Änderungen',() => openSide('changes'));
@@ -1246,12 +1366,12 @@ const DocumentEditor = (() => {
       review.before(marker);
       review.hidden = false;
       dialog.append(review,back);
-      dialog.onclick = event => {
+      dialog.addEventListener('click',event => {
         if (event.target.closest('[data-open-report-details],[data-open-report-paragraph]')) {
           dialog.close();
           show.textContent = 'Zurück zur Exportprüfung';
         }
-      };
+      },true);
       elements.previewOverlay.append(dialog);
       session.updateCheck = update;
       session.cleanupCheck = () => { dialog.close(); marker.replaceWith(review); dialog.remove(); };
@@ -1286,7 +1406,7 @@ const DocumentEditor = (() => {
       const m = id && project.modules.find(item => item.id === id);
       if (id && !m) closeSide();
       if (!paper().contains(document.activeElement)) refresh(null);
-      if (current.side && ['intro','conclusion','ai','all','graph'].includes(kind)) {
+      if (current.side && ['intro','conclusion','ai','all','graph','changes'].includes(kind)) {
         const top = byId('documentPhrases').scrollTop;
         openSide(kind,m);
         byId('documentPhrases').scrollTop = top;
@@ -1318,7 +1438,7 @@ const DocumentEditor = (() => {
 
   function close() {
     if (!session) return;
-    const { owner, timer, id, direct, previousView } = session;
+    const { owner, timer } = session;
     session.stopPlacement?.();
     session.cleanupCheck?.();
     session.revision++;
@@ -1333,13 +1453,10 @@ const DocumentEditor = (() => {
     if (owner !== project) return;
     flushNoteSave();
     renderCaseForm();
-    if (direct || previousView === 'canvas') setWorkView('canvas');
+    setWorkView('canvas');
     renderModules();
     renderInspector();
-    if (workView === 'report' && id) {
-      const block = [...elements.reportCanvas.querySelectorAll('[data-module-id]')].find(el => el.dataset.moduleId === id);
-      block?.scrollIntoView({ block: 'center' });
-    }
+
   }
 
   return { open, close, changed: change => session?.changed?.(change), direct: () => session?.direct && !elements.previewOverlay.hidden, openReview, selectedId: () => active() ? session.id : null };

@@ -38,8 +38,8 @@ function fixture() {
   });
   for(const file of ['report-workspace.js','local-llm-provider.js']) vm.runInContext(fs.readFileSync(new URL(`../${file}`,import.meta.url),'utf8'),context);
   vm.runInContext(extract('function errorText(', 'function writeCaseStore('), context);
-  vm.runInContext(extract('function reportLlmUnavailableReason()', 'function renderReportWorkspaceToolbar()'),context);
-  vm.runInContext(extract('async function generateLocalReportBlock(', 'function bindReportWorkspaceActions()'),context);
+  vm.runInContext(extract('function reportLlmUnavailableReason()', 'function renderReportOutputOptions()'),context);
+  vm.runInContext(extract('async function generateLocalReportBlock(', 'function showReportCardOnCanvas('),context);
   vm.runInContext(extract('async function generateLocalNarrative(', 'function moduleTitle('),context);
   vm.runInContext(extract('function inspectorNarrativeSourceFingerprint(', 'function renderInspectorNarrativeProposal('),context);
   context.module=context.project.modules[0];

@@ -15,6 +15,7 @@ for (const mode of ['osint', 'documentationReport']) {
         if (mode === 'osint') await printProject();
         else setWorkView('report');
       }, mode);
+      if(mode==='osint') await page.locator('#documentActions').getByText('Exportprüfung').click();
     };
     const panel = mode === 'osint' ? page.locator('#previewReview') : page.locator('.investigation-hints').filter({ hasText: 'Hinweise – nicht Teil des Berichts' });
     const list = panel.locator('ul').first();

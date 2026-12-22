@@ -1,3 +1,4 @@
+import {sectionTool,outline,moveSection} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -35,7 +36,7 @@ async function openReport(page, mode) {
 for (const mode of ['osint','documentationReport']) {
   test(mode + ' · Gliederung verschieben, neu öffnen und zurücksetzen', async ({page}) => {
     await openReport(page, mode);
-    const nav = page.locator('#reportNavigation');
+    const nav = mode==='osint'?await outline(page):page.locator('#reportNavigation');
     const order = () => nav.locator('[data-section-target]:not([data-section-target=""])').evaluateAll(nodes => nodes.map(n => n.dataset.sectionTarget));
     const exported = () => page.evaluate(() => isDocumentationCase()
       ? InvestigationReport.plainText(project,project.investigation)
@@ -58,17 +59,18 @@ for (const mode of ['osint','documentationReport']) {
     await page.reload();
     await page.locator('[data-open-case="order-qa"]').click();
     await page.locator('[data-work-view="report"]').click();
+    if (mode==='osint') await outline(page);
     expect(await order()).toEqual(['b','c','a']);
     expect(await exported()).toMatch(/Text zu b[\s\S]*Text zu c[\s\S]*Text zu a/);
     if (mode === 'osint') {
-      await page.locator('[data-report-filter="all"]').click();
+      await nav.locator('select').selectOption('all');
       await expect(nav.locator('.report-order-hint')).toContainText('Ausgangspunkt (Absatz 3)');
-      await page.locator('[data-report-filter="excluded"]').click();
+      await nav.locator('select').selectOption('excluded');
       await expect(nav.locator('.report-order-hint')).toHaveCount(0);
-      await page.locator('[data-report-filter="included"]').click();
+      await nav.locator('select').selectOption('included');
     }
     await page.setViewportSize({width:780,height:920});
-    await page.locator('.report-order-toggle').click();
+    if(mode==='osint') { await expect(nav).toBeHidden(); await outline(page); } else await page.locator('.report-order-toggle').click();
     await nav.locator('.report-order-reset').click();
     await expect(nav.locator('.report-order-reset')).toHaveCount(0);
     expect(await order()).toEqual(['a','b','c']);
@@ -80,8 +82,10 @@ for (const mode of ['osint','documentationReport']) {
 for (const mode of ['osint','documentationReport']) {
   test(mode + ' · Spalten anpassen und Karte im Canvas zentrieren', async ({page},info) => {
     await openReport(page,mode);
-    const left = page.locator('#outlineDivider'), right = page.locator('#contextDivider');
-    const width = selector => page.locator(selector).evaluate(node => node.clientWidth);
+    const live=mode==='osint';
+    if(live) { await outline(page); await sectionTool(page,'c','Canvas-Ausschnitt'); }
+    const left = page.locator(live?'#documentOutlineDivider':'#outlineDivider'), right = page.locator(live?'#phraseDivider':'#contextDivider');
+    const width = selector => page.locator(live?({'#reportContext':'#documentPhrases','#reportNavigation':'#documentOutline','#reportCanvas > .investigation-report':'#previewContent'}[selector]||selector):selector).evaluate(node => node.clientWidth);
     const drag = async (target,dx) => {
       const box = await target.boundingBox();
       const x = box.x + box.width/2, y = box.y + box.height/2;
@@ -117,12 +121,12 @@ for (const mode of ['osint','documentationReport']) {
     await page.setViewportSize({width:1600,height:1050});
     await expect(right).toBeVisible();
     if(mode==='osint') {
-      const card = page.locator('[data-module-id="c"].module-card');
-      await card.locator('.report-card-options summary').click();
-      await card.locator('[data-open-module-details]').click();
-      await expect(page.locator('body')).toHaveClass(/inspector-panel-open/);
-      if(!await card.locator('[data-report-show-canvas]').isVisible()) await card.locator('.report-card-options summary').click();
-      await card.locator('[data-report-show-canvas]').click();
+      await sectionTool(page,'c','Details öffnen');
+      await expect(page.locator('#liveReportTools')).toBeVisible();
+      await expect(page.locator('#inspector')).toBeVisible();
+      await expect(page.locator('#reportContext')).toBeHidden();
+      await sectionTool(page,'c','Im Canvas zeigen');
+      await expect(page.locator('#previewOverlay')).toBeHidden();
     } else {
       const card = page.locator('[data-investigation-card="c"]');
       await card.locator('[data-investigation-open] summary').click();

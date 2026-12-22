@@ -1,3 +1,4 @@
+import {sectionTool,outline} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -12,12 +13,15 @@ test('OSINT shows review hints at the paragraph and keeps the path clear', async
   await page.setViewportSize({ width: 1600, height: 900 });
   // A relation basis "other" without an own feature needs a review hint.
   await openSyntheticOsint(page, data => { data.modules.find(m => m.id === 'syn-offer').values.relationBasis = ['other']; });
-  await page.locator('[data-work-view="report"]').click();
-  await page.locator('[data-module-id="syn-offer"] [data-focus-report-context]').click();
+  await page.locator('#liveReportButton').click();
+  await sectionTool(page,'syn-offer','Canvas-Ausschnitt');
   await expect(page.locator('#reportContext .report-context-diagram')).toBeVisible();
-  const hint = page.locator('.report-context-selected .report-graph-hints li').first();
+  await sectionTool(page,'syn-offer','Berichtstext prüfen');
+  const hint = page.locator('#liveReportTools .report-graph-hints li').first();
   await expect(hint).toBeVisible();
-  await expect(page.locator('#reportContext')).not.toContainText(await hint.innerText());
+  const message = await hint.innerText();
+  await sectionTool(page,'syn-offer','Canvas-Ausschnitt');
+  await expect(page.locator('#reportContext')).not.toContainText(message);
   await expect(page.locator('#reportContext .context-checks')).toHaveCount(0);
 });
 

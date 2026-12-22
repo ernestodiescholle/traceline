@@ -1,3 +1,4 @@
+import {sectionTool,outline} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -20,7 +21,8 @@ for (const mode of ['osint', 'documentationReport']) {
       name: 'qa.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
     });
     await page.locator('[data-open-case]').first().click();
-    await page.locator('[data-work-view="report"]').click();
+    await page.locator(mode==='osint'?'#liveReportButton':'[data-work-view="report"]').click();
+    if(mode === 'osint') await sectionTool(page,'source','Canvas-Ausschnitt');
     const panel = page.locator('#reportContext');
     const zoom = panel.locator('[data-report-context-zoom="1"]');
     for (let step = 0; step < 4; step++) await zoom.click();

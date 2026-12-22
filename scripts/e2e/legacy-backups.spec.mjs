@@ -151,7 +151,7 @@ test('user-provided backup: every case loads, every file is readable and matches
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const nodes = document.querySelectorAll('[data-graph-node]').length;
       let reportView = 'n/a';
-      if (window.eval('hasOsintReport()')) { window.eval('setWorkView("report")'); reportView = document.querySelector('#reportCanvas')?.children.length > 0 ? 'ok' : 'empty'; window.eval('setWorkView("canvas")'); }
+      if (window.eval('hasOsintReport()')) { await window.eval('setWorkView("report")'); reportView = document.querySelector('#previewContent')?.children.length > 0 ? 'ok' : 'empty'; window.eval('closePreview()'); }
       let roundTrip = true; try { window.eval('normalizeProject(JSON.parse(serializeWithoutBinaries(project)))'); } catch { roundTrip = false; }
       return { mode: window.eval('project.mode'), modules: window.eval('project.modules.length'), assets: assets.length, readable, hashed, matching, nodes, reportView, roundTrip };
     }, id);

@@ -1,3 +1,4 @@
+import {sectionTool,outline} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -50,15 +51,15 @@ test('Einheitliche Kartenköpfe mit Farbakzent in Canvas, Bericht und HTML', asy
   }
   expect(await page.evaluate(() => project.modules.map(module => module.values.canvasColor || null))).toEqual([null, null, null, '#456789']);
 
-  await page.locator('[data-work-view="report"]').click();
-  await page.locator('[data-module-id="tok"] [data-focus-report-context]').click();
+  await page.locator('#liveReportButton').click();
+  await sectionTool(page,'tok','Canvas-Ausschnitt');
   const excerpt = page.locator('#reportContext');
   await expect(excerpt.locator('.context-checks, .report-graph-hints')).toHaveCount(0);
   await expect(excerpt.locator('[data-report-context-node="snap"]')).toHaveCSS('border-top-color', 'rgb(255, 223, 34)');
   await expect(excerpt.locator('[data-report-context-node="tok"]')).toHaveCSS('border-top-color', 'rgb(37, 36, 40)');
   if (testInfo.project.name === 'chromium') await excerpt.screenshot({ path: testInfo.outputPath('report-dark.png') });
 
-  await page.locator('[data-work-view="canvas"]').click();
+  await page.locator('#closePreviewButton').click();
   const html = await page.evaluate(async () => CanvasExport.render(await buildCanvasHtmlView(), sha256Base64));
   const exported = await page.context().newPage();
   await exported.setContent(html);

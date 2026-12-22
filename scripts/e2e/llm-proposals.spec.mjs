@@ -28,8 +28,8 @@ async function setup(page) {
   await page.goto('/');await page.locator('[data-open-case]').click();
 }
 async function openReportBlock(page, kind) {
-  await page.locator('[data-work-view="report"]').click();
-  await page.locator(`[data-report-block-section="${kind}"] summary`).click();
+  await page.locator('#liveReportButton').click();
+  await page.getByLabel(kind==='intro'?'Einleitung erstellen':'Abschluss erstellen',{exact:true}).click();
 }
 const exportedText = page => page.evaluate(()=>{
   const data=collectReportData();
@@ -42,17 +42,17 @@ for(const kind of ['intro','conclusion'])test(`document ${kind}: existing propos
   const baseline=await exportedText(page);
   await page.evaluate(response=>{window.qaOutput=response;},response);
   const button=page.locator(`[data-generate-report-block="${kind}"]`);
-  const field=page.locator(`[data-report-block="${kind}"]`);
+  const field=page.locator(kind==="intro"?".report-intro[contenteditable]":".report-conclusion [contenteditable]");
   // The proposal appears directly at its block, already open and visible.
   const proposal=page.locator(`[data-report-block-section="${kind}"] .report-redaction-proposal`);
   await button.click();await expect(proposal).toContainText(response);
   await expect(proposal.locator('.report-redaction-comparison')).toBeVisible();
   await expect(page.locator('[data-redaction-scope="all"] .report-redaction-proposal')).toHaveCount(0);
-  await expect(field).toHaveValue('');expect(await exportedText(page)).toBe(baseline);
+  expect(await page.evaluate(k=>project.report[k].text,kind)).toBe('');await expect(field).toHaveText(kind==='intro'?'Die folgenden Abschnitte geben den Rechercheverlauf und die daraus gewonnenen Erkenntnisse wieder.':'');expect(await exportedText(page)).toBe(baseline);
   await proposal.locator('[data-discard-redaction-proposal]').click();await expect(proposal).toHaveCount(0);
-  await expect(field).toHaveValue('');expect(await exportedText(page)).toBe(baseline);
+  expect(await page.evaluate(k=>project.report[k].text,kind)).toBe('');await expect(field).toHaveText(kind==='intro'?'Die folgenden Abschnitte geben den Rechercheverlauf und die daraus gewonnenen Erkenntnisse wieder.':'');expect(await exportedText(page)).toBe(baseline);
   await button.click();await expect(proposal).toContainText(response);
-  await page.locator('[data-accept-redaction="0"]').click();await expect(field).toHaveValue(response);
+  await page.locator('[data-accept-redaction="0"]').click();await expect(field).toHaveText(response);
   expect(await exportedText(page)).toContain(response);
   const updated = kind === 'intro' ? 'Eine amtliche Prüfung der Identität liegt nicht vor.' : 'Auf drei Beiträgen ist dieselbe Werkstatt zu sehen.';
   await page.evaluate(updated => { window.qaOutput = updated; }, updated);
@@ -64,7 +64,7 @@ for(const kind of ['intro','conclusion'])test(`document ${kind}: existing propos
   },kind);
   await page.locator('[data-accept-redaction="0"]').click();
   await expect(page.locator('#toast')).toContainText('zwischenzeitlich geändert');
-  await expect(field).toHaveValue(response);
+  await expect(field).toHaveText(response);
 });
 
 for(const action of ['regenerateButton','noteToNarrativeButton'])test(`inspector ${action}: no report or export write before explicit acceptance`,async({page})=>{
@@ -76,12 +76,12 @@ for(const action of ['regenerateButton','noteToNarrativeButton'])test(`inspector
   if(action==='regenerateButton') {
     const graph=page.locator('#inspector [data-graph-proposal="qa-profile"]');
     const draft=await graph.locator('.graph-proposal-text').innerText();
-    await expect(field).toHaveValue(original);expect(await exportedText(page)).toBe(baseline);
+    await expect(field).toHaveText(original);expect(await exportedText(page)).toBe(baseline);
     expect(await page.evaluate(()=>window.qaCalls)).toBe(0);
     await graph.locator('[data-graph-reject]').click();
-    await expect(field).toHaveValue(original);expect(await exportedText(page)).toBe(baseline);
+    await expect(field).toHaveText(original);expect(await exportedText(page)).toBe(baseline);
     await page.locator(`#${action}`).click();await graph.locator('[data-graph-accept]').click();
-    await expect(field).toHaveValue(draft);expect(await exportedText(page)).toContain(draft);
+    await expect(field).toHaveText(draft);expect(await exportedText(page)).toContain(draft);
     return;
   }
   await expect(page.locator('.inspector-narrative-proposal')).toContainText(response);
@@ -89,13 +89,13 @@ for(const action of ['regenerateButton','noteToNarrativeButton'])test(`inspector
     await expect(page.locator('.inspector-narrative-proposal')).toContainText('Vorschlag – zusammengeführter Berichtstext');
     await expect(page.locator('#acceptNarrativeProposalButton')).toHaveText('In Berichtstext einarbeiten');
   }
-  await expect(field).toHaveValue(original);expect(await exportedText(page)).toBe(baseline);
+  await expect(field).toHaveText(original);expect(await exportedText(page)).toBe(baseline);
   await page.locator('#discardNarrativeProposalButton').click();
-  await expect(field).toHaveValue(original);expect(await exportedText(page)).toBe(baseline);
+  await expect(field).toHaveText(original);expect(await exportedText(page)).toBe(baseline);
   await page.locator(`#${action}`).click();
   await expect(page.locator('#acceptNarrativeProposalButton')).toBeVisible();
   await page.locator('#acceptNarrativeProposalButton').click();
-  await expect(field).toHaveValue(response);expect(await exportedText(page)).toContain(response);
+  await expect(field).toHaveText(response);expect(await exportedText(page)).toContain(response);
   if(action==='noteToNarrativeButton')expect(await page.evaluate(()=>project.modules[0].values.reportTextProvenance)).toMatchObject({operation:'noteMerge',reportSourceText:original,noteSourceText:'Im Profil steht, dass dort regelmäßig Werkstattbilder veröffentlicht werden.'});
 });
 
@@ -127,9 +127,9 @@ test('rejected fresh model text offers a safe rule-based proposal even after cle
   await graph.locator('[data-graph-refine]').click();
   await expect(graph).toContainText('Der regelbasierte Vorschlag bleibt verfügbar');
   await expect(graph.locator('.graph-proposal-text')).toHaveText(safe);
-  await expect(field).toHaveValue(original);
+  await expect(field).toHaveText(original);
   await graph.locator('[data-graph-accept]').click();
-  await expect(field).toHaveValue(safe);
+  await expect(field).toHaveText(safe);
   expect(await page.evaluate(()=>project.modules[0].values.narrativeProvider)).toBe('ruleBased');
 
   await field.fill('');
@@ -137,9 +137,9 @@ test('rejected fresh model text offers a safe rule-based proposal even after cle
   await graph.locator('[data-graph-refine]').click();
   await expect(graph).toContainText('Der regelbasierte Vorschlag bleibt verfügbar');
   await expect(graph.locator('.graph-proposal-text')).toHaveText(safe);
-  await expect(field).toHaveValue('');
+  await expect(field).toHaveText('');
   await graph.locator('[data-graph-accept]').click();
-  await expect(field).toHaveValue(safe);
+  await expect(field).toHaveText(safe);
 });
 
 test('note merge preserves a manually edited source and later rewrite uses the merged text',async({page})=>{
@@ -167,8 +167,9 @@ test('document proposal cancellation and project switch discard pending native r
   await page.locator('[data-generate-report-block="intro"]').click();
   await expect.poll(()=>page.evaluate(()=>typeof window.qaReject)).toBe('function');
   await page.locator('[data-stop-redaction]').click();
-  await expect(page.locator('[data-report-block="intro"]')).toHaveValue('');
-  await expect(page.locator('[data-start-redaction]').first()).toBeEnabled();
+  expect(await page.evaluate(()=>project.report.intro.text)).toBe('');
+  await expect(page.locator('.report-intro[contenteditable]')).toBeVisible();
+  await expect(page.locator('[data-generate-report-block="intro"]')).toBeEnabled();
   expect(await page.evaluate(()=>window.qaCancel)).toBe(true);
   expect(await page.evaluate(()=>reportRedactionSession.proposals.length)).toBe(0);
   await page.evaluate(()=>{window.qaResolve=null;});

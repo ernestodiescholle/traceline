@@ -1,3 +1,4 @@
+import {sectionTool,outline,moveSection} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -1125,22 +1126,23 @@ test('OSINT report puts details in place of the Canvas context and restores sele
   await page.waitForFunction(() => !document.body.inert);
   await openSyntheticOsint(page);
   await page.locator('[data-work-view="report"]').click();
-  const report = page.locator('#reportCanvas');
+  const report = page.locator('#previewContent');
+  await sectionTool(page,await report.locator('[data-live-id]').nth(1).getAttribute('data-live-id'),'Canvas-Ausschnitt');
   const context = page.locator('#reportContext');
   await expect(context).toBeVisible();
   expect((await report.boundingBox()).x + (await report.boundingBox()).width).toBeLessThan((await context.boundingBox()).x);
-  const card = report.locator('[data-module-id]').nth(1);
-  const id = await card.getAttribute('data-module-id');
-  await card.locator('[data-focus-report-context]').click();
+  const card = report.locator('[data-live-id]').nth(1);
+  const id = await card.getAttribute('data-live-id');
+  await expect(card).toHaveClass(/document-current/);
   await expect(context.locator('.is-current')).toHaveAttribute('data-report-context-node', id);
-  await card.locator('.report-card-options summary').click();
-  await card.getByRole('button', { name: 'Details öffnen' }).click();
+  await expect(context).toBeVisible();
+  await sectionTool(page,id,'Details öffnen');
   await expect(context).toBeHidden();
   await expect(page.locator('#inspector')).toBeVisible();
-  await page.locator('#closeInspectorPanelButton').click();
+  await page.locator('#liveReportTools .phrase-tabs').getByText('Canvas-Ausschnitt').click();
   await expect(context).toBeVisible();
   await expect(context.locator('.is-current')).toHaveAttribute('data-report-context-node', id);
-  await expect(card.locator('[data-focus-report-context]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(card).toHaveClass(/document-current/);
 });
 
 
@@ -1464,6 +1466,7 @@ test('report Canvas excerpt zooms around the middle of the visible area, not tow
   await page.waitForFunction(() => !document.body.inert);
   await openSyntheticOsint(page);
   await page.locator('[data-work-view="report"]').click();
+  await sectionTool(page,'syn-offer','Canvas-Ausschnitt');
   const viewport = page.locator('#reportContextViewport');
   await expect(viewport.locator('svg')).toBeVisible();
   const centre = () => viewport.evaluate(element => { const r = element.querySelector('svg').getBoundingClientRect(), v = element.getBoundingClientRect();
@@ -1610,8 +1613,8 @@ test('the report Canvas excerpt leaves room between connected cards: the arrow i
   await page.waitForFunction(() => !document.body.inert);
   await openSyntheticOsint(page);
   await page.locator('[data-work-view="report"]').click();
-  await page.locator('[data-report-filter="all"]').click();
-  await page.locator('[data-module-id="syn-facebook"] [data-focus-report-context]').click();
+  await (await outline(page)).locator('select').selectOption('all');
+  await sectionTool(page,'syn-facebook','Canvas-Ausschnitt');
   const context = page.locator('#reportContext');
   const [source, target] = await context.locator('.report-context-node').all();
   const a = await source.boundingBox(), b = await target.boundingBox();
@@ -1629,8 +1632,9 @@ test('report Canvas excerpt: long titles are not cut off, the current card has a
   await page.waitForFunction(() => !document.body.inert);
   await openSyntheticOsint(page);
   await page.locator('[data-work-view="report"]').click();
-  await page.locator('[data-report-filter="all"]').click();
-  await page.locator('[data-module-id="syn-brochure"] [data-focus-report-context]').click();
+  await (await outline(page)).locator('select').selectOption('all');
+  await page.locator('#documentOutline [data-target=syn-brochure]').click();
+  await page.locator('#liveReportTools .phrase-tabs').getByText('Canvas-Ausschnitt').click();
   const context = page.locator('#reportContext');
   const current = context.locator('.report-context-node.is-current');
   await expect(current).toContainText('Veranstaltungsprogramm');

@@ -4,13 +4,8 @@
 // TraceLine – OSINT report workspace: analysis, local redaction, block editor and module list.
 // Classic script, loaded before app.js; shares its global scope.
 const reportInlineDrafts = new WeakMap();
-const reportOpenSections = new WeakMap();
-const reportParagraphReviewMessage = "Die Recherchegrundlage hat sich geändert. Bitte prüfe den verwendeten Absatz.";
 
-function openReportSections() {
-  if (!reportOpenSections.has(project)) reportOpenSections.set(project, new Set());
-  return reportOpenSections.get(project);
-}
+const reportParagraphReviewMessage = "Die Recherchegrundlage hat sich geändert. Bitte prüfe den verwendeten Absatz.";
 
 function reportEditorSource(module) {
   return { heading: usedReportHeading(module), text: reportModuleText(module) };
@@ -30,7 +25,7 @@ function openReportChanges() {
     if (isDocumentBlock(m)) continue;
     const entry = project.report.graph?.sections[m.id];
     const text = reportModuleText(m);
-    if (entry?.proposal || reportParagraphNeedsReview(m) || !text.trim())
+    if ((entry?.proposal && !paragraphReviewed(m,entry)) || reportParagraphNeedsReview(m) || !text.trim())
       changes.push({id:m.id,source:'Recherche',title:usedReportHeading(m),before:text,after:entry?.proposal?.text || ''});
   }
   if (reportRedactionSession?.projectId === project.id) {
@@ -52,15 +47,6 @@ function reportParagraphJumpButton(module) {
   return `<button class="button secondary small" type="button" data-open-report-paragraph="${escapeHtml(module.id)}" data-report-case="${escapeHtml(project.id)}">Absatz öffnen</button>`;
 }
 
-function editReportParagraph(module) {
-  if (!reportInlineDrafts.has(module)) reportInlineDrafts.set(module, { original: reportEditorSource(module) });
-  selectReportContext(module.id);
-  renderModules();
-  const editor = reportModuleCard(module.id)?.querySelector("[data-report-narrative]");
-  editor?.focus({ preventScroll: true });
-  editor?.scrollIntoView({ block: "nearest", inline: "nearest" });
-}
-
 function openReportParagraph(button) {
   const module = project.modules.find(item => item.id === (button.dataset.openReportParagraph || button.dataset.openReportDetails));
   if (button.dataset.reportCase !== project.id || !hasOsintReport() || !module || isDocumentationWorkCard(module)) return;
@@ -68,11 +54,10 @@ function openReportParagraph(button) {
     if (DocumentEditor.openReview(module,button.hasAttribute("data-open-report-details"))) return;
     closePreview({ restoreFocus: false });
   }
-  if (button.hasAttribute("data-open-report-details")) return openModuleDetails(module.id, "data");
-  if (reportListFilter === "excluded") reportListFilter = "included";
-  setWorkView("report", false);
-  selectedModuleId = module.id;
-  editReportParagraph(module);
+  const owner = project;
+  return loadReportPreview(module.id,true).then(() => {
+    if (project === owner) DocumentEditor.openReview(module,button.hasAttribute("data-open-report-details"));
+  });
 }
 
 function renderWorkContent() {
@@ -155,12 +140,9 @@ function reportLlmUnavailableReason() {
 
 // A document paragraph has no Canvas card. Jumps lead to its place in the report.
 function showReportDocumentBlock(id) {
-  reportListFilter = "all";
-  reportContextSelections.set(project.id, id);
-  setWorkView("report");
-  const button = reportModuleCard(id)?.querySelector("[data-focus-report-context]");
-  button?.focus({ preventScroll: true });
-  button?.scrollIntoView({ block: "center" });
+  reportContextSelections.set(project.id,id);
+  if (DocumentEditor.direct()) DocumentEditor.openReview(project.modules.find(m => m.id === id),false);
+  else loadReportPreview(id,true);
 }
 
 function usedReportHeading(module, fact = reportFactFromModule(module)) {
@@ -483,7 +465,7 @@ function renderReportRedactionControls(module = null) {
   const busy = reportRedactionSession?.active;
   const selected = reportRedactionSession?.projectId === project.id && reportRedactionSession.scope === scope;
   const sectionKey = module ? `module:${module.id}` : "redaction";
-  return `<details class="report-redaction-controls" data-redaction-scope="${escapeHtml(scope)}" data-report-section="${escapeHtml(sectionKey)}" ${selected || openReportSections().has(sectionKey) ? "open" : ""}>
+  return `<details class="report-redaction-controls" data-redaction-scope="${escapeHtml(scope)}" data-report-section="${escapeHtml(sectionKey)}" ${selected ? "open" : ""}>
     <summary>${module ? "Mit KI bearbeiten" : "Gesamten Bericht redigieren (KI)"}</summary>
     <p class="hint">${module ? "Keine Textmarkierung nötig. Die Entitätsdaten und Belege bleiben unverändert; nur die Berichtsfassung wird redigiert." : `Prüft ${reportIncludedModules().length === 1 ? "den Baustein" : `die ${reportIncludedModules().length} Bausteine`} im Bericht samt Überschriften sowie vorhandene Einleitung und Abschluss abschnittsweise mit Blick auf benachbarte Satzanfänge. Ausgeschlossene Bausteine, Quellen, Belege und Reihenfolge bleiben unverändert. Bei vielen Abschnitten kann dies mehrere Minuten dauern.`}</p>
     ${module ? `<label class="field">Bearbeiten<select data-redaction-target><option value="both" ${draft.target === "both" ? "selected" : ""}>Überschrift und Berichtstext</option><option value="heading" ${draft.target === "heading" ? "selected" : ""}>Nur Überschrift</option><option value="text" ${draft.target === "text" ? "selected" : ""}>Nur Berichtstext</option></select></label>` : ""}
@@ -672,7 +654,7 @@ function bindReportRedactionActions(container = elements.reportCanvas) {
       reportRedactionDrafts.set(`${project.id}::${controls.dataset.redactionScope}`, { instruction: controls.querySelector("[data-redaction-instruction]").value, target: controls.querySelector("[data-redaction-target]")?.value || "both" });
       const session = reportRedactionSession;
       if (session && !session.active && session.projectId === project.id && session.scope === controls.dataset.redactionScope) {
-        const resultRoot = controls.closest(".module-card") || controls;
+        const resultRoot = controls.closest(".live-editor-redaction") || controls;
         const draft = reportRedactionDrafts.get(`${project.id}::${session.scope}`);
         const stale = draft.instruction.trim() !== session.instruction || draft.target !== session.target;
         if (stale) session.armedProposal = null;
@@ -791,24 +773,13 @@ function openReportHeaderEditor(onSaved) {
   refresh();
 }
 
-function renderReportWorkspaceToolbar() {
-  const stale = reportIncludedModules().some(module => reportParagraphNeedsReview(module) || (!reportModuleText(module).trim() && !isDocumentHeading(module)));
-  return `<section class="investigation-toolbar report-workspace-toolbar" aria-label="Berichtsarbeitsbereich">
-      <div><strong>OSINT-Bericht</strong><span role="status">${stale ? "Recherchegrundlage geändert – Berichtstexte prüfen" : "Berichtstexte aktuell"}</span></div>
-      <div class="report-workspace-actions">
-        <button class="button secondary small" type="button" data-report-phrase-settings>Formulierungsbausteine</button>
-        <button class="button secondary small" type="button" data-open-report-preview>Dokument bearbeiten</button>
-        <details class="report-export-options" data-report-section="export" ${openReportSections().has("export") ? "open" : ""}>
-          <summary class="button secondary small">Exporteinstellungen</summary>
-          <div class="report-output-options" aria-label="Optionen für den Berichtsexport">
-            <button type="button" class="button secondary small" data-edit-header>Kopfzeile bearbeiten</button>
+function renderReportOutputOptions() {
+  return `<div class="report-output-options" aria-label="Optionen für den Berichtsexport">
             <label class="report-output-option"><input type="checkbox" data-report-confidence-scores ${project.report.includeConfidenceScores !== false ? "checked" : ""} /><span><strong>Confidence anzeigen</strong><small>Confidence-Score im Bericht anzeigen</small></span></label>
             ${[["numberChapters","Kapitel nummerieren"],["numberSubs","Unterkapitel nummerieren"],["numberEntities","Entitätsüberschriften nummerieren"],["chapterPages","Kapitel auf neuer Seite beginnen"]].map(([key,label]) => `<label class="report-output-option"><input type="checkbox" data-layout-key="${key}" ${project.report[key] ? "checked" : ""}><span>${label}</span></label>`).join("")}
             <label class="report-output-option"><input type="checkbox" data-report-evidence-appendix ${project.report.includeEvidenceAppendix !== false ? "checked" : ""} /><span><strong>Anlagenverzeichnis aufnehmen</strong><small>Optional als neue letzte Seite; freigegebene Bilder bleiben enthalten</small></span></label>
           </div>
-        </details>
-      </div>
-  </section>`;
+  `;
 }
 
 // To-do cards are canvas work aids: never a report paragraph, so never listed.
@@ -816,19 +787,12 @@ function reportListModules() {
   return project.modules.filter(module => !isDocumentationWorkCard(module));
 }
 
-function renderReportWorkspaceFilters() {
-  const { all, included, excluded } = ReportWorkspace.counts(reportListModules());
-  return `<div class="report-filter-switch" role="group" aria-label="Bausteine filtern">
-      ${[["included", `Im Bericht (${included})`], ["all", `Alle (${all})`], ["excluded", `Nicht im Bericht (${excluded})`]].map(([key, label]) => `<button type="button" data-report-filter="${key}" class="${reportListFilter === key ? "active" : ""}" aria-pressed="${reportListFilter === key}">${label}</button>`).join("")}
-    </div>`;
-}
-
 function renderReportDocumentSection(kind) {
   const intro = kind === "intro";
   const label = intro ? "Einleitung" : "Abschluss";
   const llmReady = !reportLlmUnavailableReason() && !reportRedactionSession?.active && (intro || reportIncludedModules().length > 0);
   const selected = reportRedactionSession?.projectId === project.id && reportRedactionSession.scope === `document:${kind}`;
-  return `<details class="report-document-block" data-report-block-section="${kind}" data-report-section="${kind}" ${selected || openReportSections().has(kind) ? "open" : ""}>
+  return `<details class="report-document-block" data-report-block-section="${kind}" data-report-section="${kind}" ${selected ? "open" : ""}>
     <summary>${label}</summary>
     <label class="field">${intro ? "Einleitungstext" : "Abschlusstext"}<textarea data-report-block="${kind}" rows="4" placeholder="${intro ? "Optionaler sachlicher Einstieg" : "Optionale sachliche Zusammenfassung"}">${escapeHtml(project.report[kind].text)}</textarea></label>
     <button class="button secondary small" type="button" data-generate-report-block="${kind}" ${llmReady ? "" : "disabled"}>${label} erstellen</button>
@@ -861,18 +825,17 @@ function renderReportInlineEditor(module, inReport) {
   </section>`;
 }
 
-function bindReportInlineEditors() {
-  for (const card of elements.reportCanvas.querySelectorAll(".module-card")) {
+function bindReportInlineEditors(panel, done) {
+  for (const card of [panel]) {
     const module = project.modules.find(item => item.id === card.dataset.moduleId);
     const form = card.querySelector("[data-report-inline-form]");
-    const renderedCard = () => reportModuleCard(module.id);
-    card.querySelector("[data-edit-report-inline]")?.addEventListener("click", () => editReportParagraph(module));
+    const renderedCard = () => panel;
+
     if (!form) continue;
 
     const close = () => {
       reportInlineDrafts.delete(module);
-      renderModules();
-      renderedCard()?.querySelector("[data-edit-report-inline]")?.focus({ preventScroll: true });
+      done();
     };
     for (const [field, selector] of [["heading", "[data-report-heading]"], ["text", "[data-report-narrative]"]]) {
       form.querySelector(selector).addEventListener("input", (event) => {
@@ -979,72 +942,6 @@ function showReportCardOnCanvas(id) {
   requestAnimationFrame(() => {
     if (project === owner && workView === "canvas") focusCanvasLinkTarget(id);
   });
-}
-
-function bindReportWorkspaceActions() {
-  renderReportContext();
-  bindReportRedactionActions();
-  bindReportGraphPanels(elements.reportCanvas);
-  elements.reportCanvas.querySelectorAll("[data-report-show-canvas]").forEach(button => {
-    button.onclick = event => {
-      event.stopPropagation();
-      showReportCardOnCanvas(button.dataset.reportShowCanvas);
-    };
-  });
-  elements.reportCanvas.querySelectorAll("[data-open-module-details]").forEach((button) => button.addEventListener("click", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    openModuleDetails(button.dataset.openModuleDetails, "report");
-  }));
-  for (const section of elements.reportCanvas.querySelectorAll("details[data-report-section]")) {
-    const key = section.dataset.reportSection;
-    if (!key) continue;
-    const openSections = openReportSections();
-    section.addEventListener("toggle", () => {
-      if (!section.isConnected) return;
-      if (section.open) openSections.add(key);
-      else openSections.delete(key);
-    });
-  }
-  bindReportInlineEditors();
-  bindReportPhraseLibrary();
-  elements.reportCanvas.querySelectorAll("[data-report-filter]").forEach((button) => button.addEventListener("click", () => {
-    reportListFilter = button.dataset.reportFilter;
-    renderModules();
-    elements.reportCanvas.querySelector('[data-report-filter][aria-pressed="true"]')?.focus({ preventScroll: true });
-  }));
-  elements.reportCanvas.querySelectorAll("[data-toggle-report-module]").forEach((button) => button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const module = project.modules.find((item) => item.id === button.dataset.toggleReportModule);
-    if (!module) return;
-    module.values.includeInReport = module.values.includeInReport === false;
-    retireLegacyReportTransitions();
-    renderModules();
-    scheduleSave();
-  }));
-  elements.reportCanvas.querySelectorAll("[data-layout-key]").forEach(box => box.onchange = () => {
-    project.report[box.dataset.layoutKey] = box.checked;
-    scheduleSave();
-  });
-  elements.reportCanvas.querySelectorAll("[data-report-evidence-appendix]").forEach((checkbox) => checkbox.addEventListener("change", () => {
-    project.report.includeEvidenceAppendix = checkbox.checked;
-    scheduleSave();
-    showToast(checkbox.checked ? "Das Anlagenverzeichnis wird als neue letzte Seite ausgegeben" : "Das Anlagenverzeichnis wird weggelassen; freigegebene Bilder bleiben im Bericht");
-  }));
-  elements.reportCanvas.querySelectorAll("[data-report-confidence-scores]").forEach((checkbox) => checkbox.addEventListener("change", () => {
-    project.report.includeConfidenceScores = checkbox.checked;
-    scheduleSave();
-    showToast(checkbox.checked ? "Confidence-Stufen werden im Bericht angezeigt" : "Confidence-Stufen werden im Bericht ausgeblendet");
-  }));
-  elements.reportCanvas.querySelectorAll("[data-report-block]").forEach((textarea) => textarea.addEventListener("input", () => {
-    const block = project.report[textarea.dataset.reportBlock];
-    block.text = textarea.value;
-    block.provider = "manual";
-    scheduleSave();
-  }));
-  elements.reportCanvas.querySelectorAll("[data-generate-report-block]").forEach((button) => button.addEventListener("click", () => {
-    generateReportDocumentProposal(button.dataset.generateReportBlock);
-  }));
 }
 
 const reportContextCardSelector = "[data-module-id], [data-investigation-card]";
@@ -1296,7 +1193,7 @@ function compactReportContextPositions(raw) {
 
 // The warning is editorial only. Never change a link, an accepted sentence
 // or an export decision merely because a source is described later.
-function reportOrderHint(outline) {
+function reportOrderHint(outline, filter = "included") {
   const links = [];
   let ids;
   if (outline) {
@@ -1305,10 +1202,10 @@ function reportOrderHint(outline) {
       for (const source of entry.predecessors) links.push([source.id, entry.card.id]);
     }
   } else {
-    if (reportListFilter === "excluded") return "";
+    if (filter === "excluded") return "";
     const listed = reportListModules();
     const included = ReportWorkspace.filterModules(listed, "included");
-    ids = (reportListFilter === "all" ? listed : included).map(module => module.id);
+    ids = (filter === "all" ? listed : included).map(module => module.id);
     const active = new Set(included.map(module => module.id));
     for (const module of included) {
       if (active.has(module.values.derivedFromId) && module.values.relationIncludeInReport !== false) {
@@ -1476,7 +1373,7 @@ function renderReportContext(outline) {
     card.classList.toggle("report-context-selected", card === selected);
     card.querySelector("[data-focus-report-context]")?.setAttribute("aria-pressed", String(card === selected));
   }
-  syncReportNavigation(cards, selected, outline);
+  if (isDocumentationCase()) syncReportNavigation(cards, selected, outline);
   if (elements.reportContextBody.hidden) return;
   if (!id) {
     reportContextPreview = null;
@@ -1592,7 +1489,7 @@ function reportContextHeading(title) {
 }
 
 function reportModuleCard(id) {
-  return elements.reportCanvas.querySelector(`.module-card[data-module-id="${CSS.escape(id)}"]`);
+  return elements.previewContent.querySelector(`[data-live-id="${CSS.escape(id)}"]`);
 }
 
 function reportChanged(change) {
@@ -1606,6 +1503,17 @@ function setReportIncluded(module,included) {
   scheduleSave();
 }
 
+function sectionBadges(module) {
+  const sourceCount = module.images.length + (module.attachments?.length || 0);
+  const relatedSource = project.modules.find(item => item.id === module.values.derivedFromId);
+  return `        <div class="module-badges">
+          ${sourceCount ? `<span class="badge">${sourceCount} ${sourceCount === 1 ? "Datei" : "Dateien"}</span>` : ""}
+          ${relatedSource ? `<span class="badge">${escapeHtml(relationTypeDefinition(module.values.relationType || "derived").arrow)} · ${escapeHtml(moduleDisplayLabel(relatedSource))}</span>` : ""}
+          ${project.report.includeConfidenceScores !== false && module.type !== "freeText" && reportFactFromModule(module).includeAssessment ? `<span class="badge confidence-workspace-badge" data-confidence-level="${confidenceAssessment(module).level}">Confidence ${confidenceAssessment(module).level}/3 · ${escapeHtml(attributionLabel(module))}</span>` : ""}
+          ${module.autoText ? '<span class="badge">Text automatisch</span>' : '<span class="badge">Text bearbeitet</span>'}
+        </div>`;
+}
+
 function renderModules() {
   retireLegacyReportTransitions();
   syncReportGraph({ notify: true });
@@ -1615,120 +1523,6 @@ function renderModules() {
   }
   if (workView === "report" && caseMode() === "documentationReport") { renderInvestigationReport(); return; }
   if (DocumentEditor.direct()) return reportChanged({art:'data'});
-  const scrollTop = elements.reportCanvas.scrollTop;
-  const focusedField = document.activeElement;
-  const focusedCard = focusedField.closest(".module-card");
-  const fieldSelector = ["[data-report-heading]", "[data-report-narrative]"].find(selector => focusedField.matches(selector));
-  const selection = fieldSelector ? [focusedField.selectionStart, focusedField.selectionEnd] : null;
-  const listed = reportListModules();
-  const displayedModules = ReportWorkspace.filterModules(listed, reportListFilter);
-  const moduleMarkup = displayedModules.map((module, visibleIndex) => {
-    const sourceCount = module.images.length + (module.attachments?.length || 0);
-    const relatedSource = project.modules.find((item) => item.id === module.values.derivedFromId);
-    const includedInReport = module.values.includeInReport !== false;
-    const inReport = includedInReport && isModuleComplete(module);
-    const { heading, text } = reportEditorSource(module);
-    const paragraphNumber = visibleIndex + 1;
-    return `<article class="investigation-paragraph module-card ${module.id === selectedModuleId ? "selected" : ""}" data-status="${inReport ? "accepted" : "proposal"}" data-module-id="${escapeHtml(module.id)}">
-      <header class="report-card-header">
-        <span class="drag-handle" draggable="true" title="Zum Verschieben ziehen">⠿</span>
-        <div class="module-main">
-          ${reportContextHeading(`${paragraphNumber}. ${heading || "Freier Absatz"}`)}
-        </div>
-        <div class="module-actions">
-          <span class="investigation-status">${inReport ? "Verwendete Fassung" : "Noch nicht im Bericht"}</span>
-          <button type="button" class="icon-button" data-move="up" title="Nach oben" aria-label="Nach oben" ${visibleIndex === 0 ? "disabled" : ""}>↑</button>
-          <button type="button" class="icon-button" data-move="down" title="Nach unten" aria-label="Nach unten" ${visibleIndex === displayedModules.length - 1 ? "disabled" : ""}>↓</button>
-          <details class="report-card-options">
-            <summary class="icon-button" aria-label="Weitere Absatzaktionen" title="Weitere Absatzaktionen">⋯</summary>
-            <div>
-              <button class="button secondary small" type="button" data-open-module-details="${escapeHtml(module.id)}">Details öffnen</button>
-              <button class="button secondary small" type="button" ${module.type === "freeText" && module.values.documentOnly === true ? "hidden" : ""} data-report-show-canvas="${escapeHtml(module.id)}">Im Canvas zeigen</button>
-              <button class="button secondary small report-list-toggle ${includedInReport ? "included" : ""}" type="button" data-toggle-report-module="${escapeHtml(module.id)}">${includedInReport ? "Aus Bericht entfernen" : "In Bericht aufnehmen"}</button>
-            </div>
-          </details>
-        </div>
-      </header>
-      <div class="report-card-content">
-        <div class="investigation-in-report${inReport ? "" : " is-empty"}">
-          <span class="investigation-block-label">${inReport ? "Im Bericht" : "Textvorschau"}</span>
-          ${text ? `<p class="investigation-reading">${escapeHtml(text)}</p>` : ""}
-        </div>
-        ${renderReportRedactionResult(module.id)}
-        ${renderReportInlineEditor(module, inReport)}
-        ${reportGraphPanel(module, { compact: true })}
-        <div class="module-badges">
-          ${sourceCount ? `<span class="badge">${sourceCount} ${sourceCount === 1 ? "Datei" : "Dateien"}</span>` : ""}
-          ${relatedSource ? `<span class="badge">${escapeHtml(relationTypeDefinition(module.values.relationType || "derived").arrow)} · ${escapeHtml(moduleDisplayLabel(relatedSource))}</span>` : ""}
-          ${module.type !== "freeText" && reportFactFromModule(module).includeAssessment ? `<span class="badge confidence-workspace-badge" data-confidence-level="${confidenceAssessment(module).level}">Confidence ${confidenceAssessment(module).level}/3 · ${escapeHtml(attributionLabel(module))}</span>` : ""}
-          ${module.autoText ? '<span class="badge">Text automatisch</span>' : '<span class="badge">Text bearbeitet</span>'}
-        </div>
-      </div>
-    </article>`;
-  }).join("");
-  const empty = project.modules.length
-    ? '<div class="empty-state"><p>Keine Bausteine entsprechen diesem Filter.</p><button class="button secondary small" type="button" data-report-filter="all">Alle anzeigen</button></div>'
-    : '<div class="empty-state"><p>Noch keine Recherchebausteine. Du kannst sie im Recherche-Canvas anlegen.</p></div>';
-  elements.reportCanvas.innerHTML = `<div class="investigation-report">
-    ${renderReportWorkspaceToolbar()}
-    ${renderReportDocumentSection("intro")}
-    <section class="investigation-section">
-      <h3>Rechercheverlauf</h3>
-      ${renderReportWorkspaceFilters()}
-      ${renderReportRedactionControls()}
-      <div class="report-module-list">${moduleMarkup || empty}</div>
-    </section>
-    ${renderReportDocumentSection("conclusion")}
-  </div>`;
-
-  bindReportWorkspaceActions();
-  elements.reportCanvas.scrollTop = scrollTop;
-  if (selection && focusedCard) {
-    const card = reportModuleCard(focusedCard.dataset.moduleId);
-    const field = card?.querySelector(fieldSelector);
-    if (field) { field.focus({ preventScroll: true }); field.setSelectionRange(...selection); }
-  }
-
-  elements.reportCanvas.querySelectorAll(".module-card").forEach((card) => {
-    card.addEventListener("click", (event) => {
-      if (event.target.closest("button, input, textarea, select, details, form, .drag-handle, .investigation-new-version")) return;
-      selectedModuleId = card.dataset.moduleId;
-      elements.reportCanvas.querySelectorAll(".module-card").forEach((item) => item.classList.toggle("selected", item === card));
-      renderInspector();
-    });
-    card.addEventListener("dblclick", (event) => {
-      if (event.target.closest("button, input, textarea, select, details, form, .drag-handle, .investigation-new-version")) return;
-      event.preventDefault();
-      selectedModuleId = card.dataset.moduleId;
-      openModuleDetails(card.dataset.moduleId);
-    });
-    card.addEventListener("dragstart", (event) => {
-      if (!event.target.closest(".drag-handle")) return;
-      draggedModuleId = card.dataset.moduleId;
-      event.dataTransfer.setData("text/plain", draggedModuleId);
-      event.dataTransfer.effectAllowed = "move";
-      card.classList.add("dragging");
-    });
-    card.addEventListener("dragend", () => {
-      draggedModuleId = null;
-      card.classList.remove("dragging");
-    });
-    card.addEventListener("dragover", (event) => { if (draggedModuleId) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } });
-    card.addEventListener("drop", (event) => {
-      if (!draggedModuleId) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const box = card.getBoundingClientRect();
-      reorderModule(draggedModuleId, card.dataset.moduleId, event.clientY >= box.top + box.height / 2 ? "after" : "before");
-    });
-    card.querySelectorAll("[data-move]").forEach((button) => {
-      button.addEventListener("click", () => {
-        moveModule(card.dataset.moduleId, button.dataset.move);
-        const next = reportModuleCard(card.dataset.moduleId);
-        (next?.querySelector(`[data-move="${button.dataset.move}"]:enabled`) || next?.querySelector("[data-move]:enabled"))?.focus();
-      });
-    });
-  });
 }
 
 function handleReportEditorialClick(event) {
@@ -1747,15 +1541,6 @@ function handleReportEditorialClick(event) {
     return;
   }
   if (event.target.closest("[data-edit-header]")) openReportHeaderEditor();
-  if (event.target.closest("[data-open-report-preview]")) loadReportPreview(reportContextSelections.get(project.id));
-}
-
-function moveModule(id, direction) {
-  const visible = ReportWorkspace.filterModules(reportListModules(), reportListFilter);
-  const index = visible.findIndex((module) => module.id === id);
-  const target = direction === "up" ? index - 1 : index + 1;
-  if (index < 0 || target < 0 || target >= visible.length) return;
-  reorderModule(id, visible[target].id, direction === "up" ? "before" : "after");
 }
 
 function reorderModule(sourceId, targetId, placement = "before", reset = false) {
@@ -1786,11 +1571,12 @@ function reorderModule(sourceId, targetId, placement = "before", reset = false) 
   }
   if (sourceId) reportContextSelections.set(project.id, sourceId);
   lastHistoryAt = 0;
-  renderModules();
+  if (DocumentEditor.direct()) reportChanged({art:'order',ids:[sourceId,targetId]});
+  else renderModules();
   scheduleSave();
-  const hint = elements.reportCanvas.querySelector(".report-order-hint");
+  const hint = isDocumentationCase() ? elements.reportCanvas.querySelector(".report-order-hint")?.textContent : reportOrderHint(null,'included');
   if (reset) showToast("Ursprüngliche Reihenfolge wiederhergestellt");
-  else if (hint) showToast(hint.textContent);
+  else if (hint) showToast(hint);
   return true;
 }
 

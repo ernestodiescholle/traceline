@@ -1,3 +1,4 @@
+import {sectionTool,outline} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -24,9 +25,9 @@ test('OSINT excerpt: direct predecessor by default, full Canvas path on request,
   }, { fixture });
   await page.goto('/');
   await page.locator('[data-open-case]').click();
-  await page.locator('[data-work-view="report"]').click();
-  await page.locator('[data-report-filter="all"]').click();
-  await page.locator('[data-module-id="qa-target"] [data-focus-report-context]').click();
+  await page.locator('#liveReportButton').click();
+  await (await outline(page)).locator('select').selectOption('all');
+  await sectionTool(page,'qa-target','Canvas-Ausschnitt');
   const context = page.locator('#reportContext');
   const direct = context.locator('[data-report-context-path="direct"]');
   const path = context.locator('[data-report-context-path="path"]');
@@ -55,7 +56,7 @@ test('OSINT excerpt: direct predecessor by default, full Canvas path on request,
 
   // A card without any predecessor on the Canvas says so.
   await page.evaluate(() => { project.modules[0].values.derivedFromId = ''; renderModules(); });
-  await page.locator('[data-module-id="qa-start"] [data-focus-report-context]').click();
+  await sectionTool(page,'qa-start','Canvas-Ausschnitt');
   await expect(context).toContainText('Für dieses Kärtchen ist im Canvas kein Vorgänger verbunden.');
 });
 

@@ -1,3 +1,4 @@
+import {sectionTool,outline} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -31,11 +32,11 @@ for (const mode of ['documentationReport', 'osint']) {
       ? [{ id: 'a', type: 'person', values: { name: 'QA Person', includeInReport: true }, autoText: false, narrative: 'Bisherige Fassung.' }]
       : [card('a'), card('b', { derivedFromId: 'a' })];
     await importCase(page, fixture(mode, modules));
-    await page.locator('[data-work-view="report"]').click();
-    const report = page.locator('#reportLayout');
+    await page.locator(mode==='osint'?'#liveReportButton':'[data-work-view="report"]').click();
+    const report = page.locator(mode === 'osint' ? '#previewOverlay' : '#reportLayout');
     await expect(report.getByRole('button', { name: 'Formulierungsbausteine' })).toBeVisible();
-    const item = mode === 'osint' ? report.locator('[data-module-id="a"]') : report.locator('[data-investigation-card="a"]');
-    if (mode === 'osint') await item.getByRole('button', { name: 'Absatz bearbeiten' }).click();
+    const item = mode === 'osint' ? report.locator('#liveReportTools') : report.locator('[data-investigation-card="a"]');
+    if (mode === 'osint') await sectionTool(page,'a','Entwurf bearbeiten');
     else await item.locator('[data-investigation-edit] > summary').click();
     const picker = item.getByRole('button', { name: 'Baustein einfügen …' });
     await picker.click();

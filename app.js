@@ -1790,7 +1790,7 @@ let armedModuleDeleteId = null;
 let armedModuleDeleteTimer = null;
 let inspectorTab = "data";
 let workView = "canvas";
-let reportListFilter = "included";
+
 let reportRedactionSession = null;
 let inspectorNarrativeProposal = null;
 let localLlmGenerationActive = false;
@@ -2769,7 +2769,7 @@ function bindReportGraphPanels(container) {
         return showToast("Recherchegrundlage geändert. Bitte den aktuellen Vorschlag prüfen.");
       }
       if (reportInlineDrafts.get(module)?.text !== undefined) {
-        reportModuleCard(id)?.querySelector("[data-report-narrative]")?.focus();
+        (document.querySelector("#liveReportTools [data-report-narrative]") || reportModuleCard(id)?.querySelector("[data-report-narrative]"))?.focus();
         return showToast("Eigener Entwurf offen. Bitte zuerst Text übernehmen oder Abbrechen wählen.");
       }
       const proposal = ReportWorkspace.acceptGraphProposal(project.report.graph.sections[id], cache.plans.get(id)?.inputFingerprint, shown);
@@ -4695,15 +4695,12 @@ function applyCaseMode() {
   document.querySelector("#presentationModeButton").textContent = `◎ ${overviewName}`;
   const peopleOption = document.querySelector('#canvasOverviewSelect option[value="people"]');
   if (peopleOption) { peopleOption.hidden = isDocumentationCase(); peopleOption.disabled = isDocumentationCase(); }
-  document.getElementById("liveReportButton").hidden = !hasOsintReport();
-  const reportTab = document.querySelector('.view-switch [data-work-view="report"]');
-  reportTab.textContent = hasOsintReport() ? "☷" : "Bericht";
-  reportTab.setAttribute("aria-label", hasOsintReport() ? "Berichtsübersicht" : "Bericht");
   const switchCanvas = document.querySelector('.view-switch [data-work-view="canvas"]');
   if (switchCanvas) switchCanvas.textContent = isDocumentationCase() ? "Canvas" : "Recherche-Canvas";
 }
 
 function setWorkView(view, shouldRender = true) {
+  if (view === 'report' && hasOsintReport() && elements.previewOverlay.hidden) return openLiveReport();
   hideCanvasContextMenu();
   const nextView = view === "report" ? "report" : "canvas";
   if (nextView !== "canvas") resetCanvasSelectionState();
@@ -4727,8 +4724,9 @@ function setWorkView(view, shouldRender = true) {
   elements.canvasWorkbench.hidden = !canvasActive;
   elements.graphToolbar.hidden = !canvasActive;
   elements.graphViewport.hidden = !canvasActive;
-  elements.reportCanvas.hidden = canvasActive;
-  elements.reportLayout.hidden = canvasActive;
+  const showList = !canvasActive && isDocumentationCase();
+  elements.reportCanvas.hidden = elements.reportLayout.hidden = !showList;
+  if (!isDocumentationCase() && elements.reportCanvas.childElementCount) elements.reportCanvas.replaceChildren();
   if (shouldRender) renderModules();
   if (canvasActive) centerCanvasOnOrigin();
 }
@@ -5101,7 +5099,6 @@ elements.canvasTextLargerButton.addEventListener("click", () => stepCanvasTextSc
 function openLiveReport() {
   return loadReportPreview(null, true);
 }
-document.getElementById("liveReportButton").addEventListener("click", openLiveReport);
 document.querySelectorAll("[data-work-view]").forEach((button) => button.addEventListener("click", () => setWorkView(button.dataset.workView)));
 elements.modulePalette.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || !event.target.matches("#entityTypePicker")) return;

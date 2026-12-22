@@ -792,7 +792,7 @@ async function exportDocxReport() {
 
 let previewLoadToken = 0;
 function printProject() {
-  return loadReportPreview();
+  return loadReportPreview(null,hasOsintReport());
 }
 
 async function loadReportPreview(focusId, direct = false) {

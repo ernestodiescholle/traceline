@@ -1,3 +1,4 @@
+import {sectionTool,outline,moveSection} from './live-report-helpers.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
@@ -17,11 +18,12 @@ test('canonical report arrows, filtered drag/drop, persistence and export order 
  await page.setViewportSize({width:1440,height:1300});
  await seed(page);
  const before=await page.evaluate(()=>window.eval('JSON.stringify(project.canvas.positions)'));
- await page.evaluate(()=>window.eval("setWorkView('report');reportListFilter='included';renderModules();"));
- const ids=()=>page.locator('.module-card').evaluateAll(cards=>cards.map(c=>c.dataset.moduleId));
- await page.locator('[data-module-id="c"] [data-move="up"]').click();
+ await page.locator('#liveReportButton').click();
+ const nav=await outline(page);
+ const ids=()=>page.locator('[data-live-id]').evaluateAll(cards=>cards.map(c=>c.dataset.liveId));
+ await moveSection(page,'c','up');
  expect(await ids()).toEqual(['a','c','b']);
- await page.locator('[data-module-id="a"] .drag-handle').dragTo(page.locator('[data-module-id="b"]'),{targetPosition:{x:70,y:120}});
+ await nav.locator('[data-target=a]').dragTo(nav.locator('[data-target=b]'),{targetPosition:{x:4,y:4}});
  expect(await ids()).not.toEqual(['a','c','b']);
  const order=await ids();
  const result=await page.evaluate(()=>window.eval(`({order:reportIncludedModules().map(m=>m.id), geometry:JSON.stringify(project.canvas.positions),texts:project.modules.map(m=>[m.id,m.narrative,m.values.reportHeading])})`));

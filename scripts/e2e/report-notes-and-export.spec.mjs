@@ -134,14 +134,15 @@ test('profile-free header, conflict keep/cancel/replace, restart and unchanged m
   await seed(page);
   await expect(page.locator('#caseForm')).not.toContainText('Kopfzeile bearbeiten');
   await page.evaluate(() => window.setWorkView('report'));
-  await page.getByText('Exporteinstellungen', { exact: true }).click();
-  await page.getByText('Kopfzeile bearbeiten', { exact: true }).click();
+  await expect(page.locator('#previewContent')).toBeVisible();
+  await page.locator('#documentActions').getByText('Kopfzeile & Logo').click();
   await page.locator('.header-editor [data-field="authority"]').fill('Testredaktion Nord');
   await page.locator('.header-editor [data-field="directorate"]').fill('Ressort Beispiel');
   await page.locator('.header-editor [data-field="organizationalUnit"]').fill('Prüfgruppe');
   await page.locator('.header-editor [data-field="organizationExtra"]').fill('Testanschrift 1');
   await expect(page.locator('.header-paper')).toContainText('Testredaktion Nord');
   await page.locator('.header-editor [type="submit"]').click();
+  await page.locator('#closePreviewButton').click();
   await page.evaluate(() => window.openCaseDetails());
   await page.evaluate(() => window.eval(`profileStore.profiles=[{id:'profile-b',name:'Profil B',values:{authority:'Andere Testredaktion',author:'Andere Bearbeitung'}}];renderCaseForm();`));
   await page.locator('#caseProfileSelect').selectOption('profile-b');
@@ -350,8 +351,8 @@ test('PDF and internal DOCX use profile-free header and centered figure metadata
 test('header draft previews profiles and logos without modifying the source', async ({page}) => {
   await seed(page);
   await page.evaluate(() => window.eval(`profileStore.profiles=[{id:'p',name:'Nord',values:{authority:'Institut',author:'Team Nord'}}];setWorkView('report')`));
-  await page.locator('.report-export-options summary').click();
-  const edit = page.locator('[data-edit-header]');
+  await expect(page.locator('#previewContent')).toBeVisible();
+  const edit = page.locator('#documentActions').getByText('Kopfzeile & Logo');
   const dialog = page.locator('.header-editor');
   await edit.click();
   await dialog.locator('select').selectOption('p');
