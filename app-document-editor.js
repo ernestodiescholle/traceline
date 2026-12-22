@@ -758,7 +758,8 @@ const DocumentEditor = (() => {
     const visible = ReportWorkspace.filterModules(reportListModules(),session.filter);
     const numbered = [...session.names.values()].some(entry => entry.prefix);
     // Everything below a chapter shares its colour, also cards that are not printed.
-    let group = 0, level = 0;
+    // Before the first chapter each section has its own; free paragraphs belong to the section above.
+    let group = 0, level = 0, chapters = false;
     for (const [index,m] of visible.entries()) {
       const included = m.values.includeInReport !== false, entry = session.names.get(m.id);
       // Without numbers in the document the outline counts positions, as the order hint does.
@@ -769,12 +770,16 @@ const DocumentEditor = (() => {
         !included ? 'Nicht im Bericht' : !isModuleComplete(m) ? 'Unvollständig' : '');
       row.classList.add('report-order-row');
       row.classList.toggle('out',!included);
-      if (entry?.kind === 'chapter') group++;
+      if (entry?.kind === 'chapter') chapters = true;
       if (entry) level = ['chapter','sub'].includes(entry.kind) ? entry.level + 1 : entry.level;
       const indent = entry ? entry.level : level;
       if (indent) row.classList.add('level-' + indent);
+      row._indent = indent;
       if (['chapter','sub'].includes(entry?.kind)) row.classList.add('is-' + entry.kind);
-      if (group) row.dataset.group = (group-1) % 6 + 1;
+      const own = !chapters && entry && !indent && (!isDocumentBlock(m) || entry.kind === 'sub' || !group);
+      if (own || entry?.kind === 'chapter') group++;
+      row.classList.toggle('is-own',Boolean(own));
+      if (group && (entry || chapters)) row.dataset.group = (group-1) % 6 + 1;
       const nav = row.firstChild;
       nav._prefix = prefix;
       if (!session.blocks.has(m.id)) nav.title = included ? 'Angaben vervollständigen' : 'Nicht im Bericht';
@@ -822,6 +827,21 @@ const DocumentEditor = (() => {
         if (id) reorderLive(id,m.id,row.dataset.drop || 'before');
         delete row.dataset.drop;
       };
+    }
+    // Lines from each entry to the one above it, read from the end to know where a line stops.
+    const below = [];
+    for (const row of [...outline.querySelectorAll('.report-order-row')].reverse()) {
+      for (let depth = 1; depth <= row._indent; depth++) {
+        const entry = depth === row._indent;
+        if (!entry && !below[depth]) continue;
+        const line = document.createElement('i');
+        line.className = 'live-nav-line' + (entry ? ' is-entry' : '') + (below[depth] ? '' : ' is-last');
+        line.style.setProperty('--depth',depth);
+        line.setAttribute('aria-hidden','true');
+        row.append(line);
+      }
+      below.length = row._indent + 1;
+      below[row._indent] = true;
     }
     fixed('conclusion','Abschluss','.report-conclusion p');
     selectRow(session.id);

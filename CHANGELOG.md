@@ -3,7 +3,7 @@
 ## 0.26.0 · Lokaler Teststand
 
 - „Bericht“ öffnet direkt das Dokument mit Gliederung, Entitätsdetails, Formulierungsbausteinen und Exportprüfung.
-- Die Gliederung zeigt jedes Kapitel mit allem, was dazugehört, in einer eigenen Farbe.
+- Die Gliederung ist von Anfang an farbig: Ohne Kapitel hat jeder Abschnitt seine eigene Farbe, ein Kapitel teilt seine Farbe mit allem, was dazugehört. Unterkapitel und Einträge sind eingerückt und mit Linien verbunden.
 - „Änderungen“ bündelt Recherche- und KI-Vorschläge. Für die KI-Redaktion lassen sich einzelne Abschnitte auswählen.
 - In den Entitätsdetails lassen sich unter „Bericht“ Formulierungsbausteine an der Schreibstelle einfügen. „Verknüpfung“ ist in drei Fragen gegliedert, seltene Optionen sind eingeklappt.
 - Bei neuen OSINT-Vorgängen ist die Confidence-Anzeige zunächst ausgeschaltet.

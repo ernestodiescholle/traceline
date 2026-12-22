@@ -3110,7 +3110,8 @@ body.case-mode-documentation [data-canvas-start] { display: none !important; }
 #documentOutline .live-nav-row { flex:none; display:grid; grid-template-columns:minmax(0,1fr); border-radius:9px; }
 .live-nav-row:hover { background:var(--surface-secondary); }
 .live-nav-row.now { background:var(--accent-soft); }
-/* A chapter and everything below it share one colour and one continuous bar. */
+/* A chapter and everything below it share one colour and one continuous bar.
+   Without a chapter each section has its own colour. */
 .live-nav-row[data-group="1"] { --group:47 111 176; }
 .live-nav-row[data-group="2"] { --group:22 138 124; }
 .live-nav-row[data-group="3"] { --group:126 87 184; }
@@ -3121,10 +3122,15 @@ body.case-mode-documentation [data-canvas-start] { display: none !important; }
 .live-nav-row[data-group]::before { content:''; position:absolute; inset:0 auto 0 0; width:4px; background:rgb(var(--group)); }
 #documentOutline .live-nav-row.is-chapter { margin-top:9px; border-radius:0 9px 0 0; background:rgb(var(--group) / .2); }
 #documentOutline .live-nav-row.is-chapter>button { font-weight:750; }
+#documentOutline .live-nav-row.is-own { margin-top:4px; border-radius:0 8px 8px 0; background:rgb(var(--group) / .15); }
 #documentOutline .live-nav-row.is-sub { background:rgb(var(--group) / .13); }
 #documentOutline .live-nav-row.is-sub>button { font-weight:680; }
-#documentOutline .live-nav-row.level-1 { padding-left:20px; }
-#documentOutline .live-nav-row.level-2 { padding-left:34px; }
+#documentOutline .live-nav-row.level-1 { padding-left:26px; }
+#documentOutline .live-nav-row.level-2 { padding-left:44px; }
+/* Tree lines: down to the next entry of the same level, a short branch to the title. */
+.live-nav-line { position:absolute; top:0; bottom:0; left:calc(var(--depth) * 18px - 1px); width:0; border-left:1.5px solid rgb(var(--group) / .85); pointer-events:none; }
+.live-nav-line.is-last { bottom:auto; height:16px; }
+.live-nav-line.is-entry::after { content:''; position:absolute; top:15px; left:0; width:12px; border-top:1.5px solid rgb(var(--group) / .85); }
 #documentOutline .live-nav-row[data-group]:hover { background:rgb(var(--group) / .26); }
 #documentOutline .live-nav-row[data-group].now { background:rgb(var(--group) / .3); outline:1.5px solid rgb(var(--group)); outline-offset:-1.5px; }
 #documentOutline .live-nav-row[data-group]+.is-fixed { margin-top:9px; }
