@@ -444,19 +444,33 @@
   ];
     // A negated assessment ("keine eindeutige Zuordnung", "… ist nicht
     // möglich") lowers certainty; only sentences without negation count.
-  const asserted = (text, pattern) => text.split(/[.!?;:,]\s+|\s+(?:aber|jedoch|doch|während)\s+/iu)
+  // "kein Zweifel" and "steht fest" are certain, although one of them says "kein".
+  const certainty = text => text.replace(/\b(?:kein\w*|ohne(?:\s+jede\w*)?|außer)\s+(?:\w+\s+)?Zweifel\b/giu, "zweifelsfrei").replace(/\bsteht\b([^.!?]*)\bfest\b/giu, "ist$1 zweifelsfrei");
+  // Other words for "wahrscheinlich" count where a documented grade is looked for.
+  const sameGrade = text => certainty(text).replace(/\bvermuten\b|\banzunehmen\b|\bspr[ei]ch\w*\b[^.!?]*\bdafür\b|\bdeute\w*\b[^.!?]*\bhin\b|\bnahe(?=\s*[.,;]|$)|\bdürften?\b/giu, "wahrscheinlich");
+  const asserted = (text, pattern) => certainty(text).split(/[.!?;:,]\s+|\s+(?:aber|jedoch|doch|während)\s+(?!nicht\b|kein)/iu)
     .some(clause => pattern.test(clause) && !/\b(?:nicht|kein\w*|ohne|weder)\b/iu.test(clause));
 
   const sentenceList = value => root.ReportText?.splitSentences?.(value) || String(value).split(/(?<=[.!?])\s+/u);
   const isReversed = value => Boolean(root.ReportText?.isReversed?.(value));
   // Own fields are judged by the section contract, which names the field. Their
   // values are not reported a second time as missing quotations.
+  const turnedAround = (source, output, plan) => root.ReportText?.meaningChanges?.(source, output, (plan?.targetObjects?.[0]?.ownFields || []).map(field => clean(field.key))) || [];
   const ownValues = plan => (plan?.targetObjects?.[0]?.ownFields || []).map(field => clean(field.value));
 
   // Names, identifiers and matches a rewording brought in although neither the
   // paragraph nor the instruction contains them. Ordinary nouns stay free.
   const matchGroups = [["rufnummer", "telefonnummer", "handynummer", "mobilnummer"], ["profilbild", "profilfoto", "avatar", "bild", "foto"], ["benutzername", "nutzername"],
     ["kennung", "id"], ["e-mail-adresse", "mailadresse", "e-mail", "mail", "adresse"], ["anzeigename", "name"]];
+  // A quotation may reorder, join or abbreviate what one sentence says.
+  const spelled = value => value.toLocaleLowerCase("de-DE").replace(/\beur\b|€/gu, "euro").match(/[\p{L}\p{N}@_-]+\.?/gu) || [];
+  const sameWord = (word, item) => {
+    const bare = item.replace(/\.$/u, "");
+    if (word === item || word.replace(/\.$/u, "") === bare) return true;
+    if (word.endsWith(".")) return bare.startsWith(word.slice(0, -1));
+    return !/\d/u.test(word) && word.length > 3 && bare.length > 3 && Math.abs(word.length - bare.length) < 3 && word.slice(0, -2) === bare.slice(0, Math.max(2, word.length - 2));
+  };
+  const retold = (value, text) => { const wanted = spelled(value); return wanted.length > 1 && sentenceList(text).map(spelled).some(sentence => wanted.every(word => sentence.some(item => sameWord(word, item)))); };
   function inventedDetails(source, output, withMatches) {
     const known = clean(source).toLocaleLowerCase("de-DE"), lower = value => value.toLocaleLowerCase("de-DE");
     const words = known.match(/[\p{L}\p{N}]+/gu) || [], unknown = word => !words.some(item => item.startsWith(lower(word).slice(0, 5)) || (item.length > 3 && lower(word).startsWith(item)));
@@ -475,6 +489,8 @@
       const parts = run[0].split(/\s+/u);
       // The first word of a sentence is always capitalized.
       if (/(?:^|[.!?:]\s*)$/u.test(prose.slice(0, run.index))) parts.shift();
+      // "Belege Nummer 3": a word before a figure is a label, not a surname.
+      if (/^\.?\s+\d/u.test(prose.slice(run.index + run[0].length))) parts.pop();
       const fresh = parts.filter(part => unknown(part) && !common.test(part));
       const introduced = parts.some((part, index) => /^(?:Person|Unternehmen|Firma|Herrn?|Frau|Familie|Inhaber|Nutzer|Verein)/u.test(part) && fresh.includes(parts[index + 1]));
       // "Erika Beispiel" became "Erika Musterfrau".
@@ -494,19 +510,13 @@
         }
       }
     }
-    // A quotation may reorder, join or abbreviate what one source sentence says.
-    const spelled = value => lower(value).replace(/\beur\b|€/gu, "euro").match(/[\p{L}\p{N}@_-]+\.?/gu) || [];
     const sentences = sentenceList(clean(source)).map(spelled);
-    const sameWord = (word, item) => {
-      const bare = item.replace(/\.$/u, "");
-      if (word === item || word.replace(/\.$/u, "") === bare) return true;
-      if (word.endsWith(".")) return bare.startsWith(word.slice(0, -1));
-      return !/\d/u.test(word) && word.length > 3 && bare.length > 3 && Math.abs(word.length - bare.length) < 3 && word.slice(0, -2) === bare.slice(0, Math.max(2, word.length - 2));
-    };
     for (const [, value] of output.matchAll(/„((?:[^„“”"\n]|„[^“]*“){2,100})[“”"]/gu)) {
       const wanted = spelled(value);
       if (known.replace(/\s+/gu, " ").includes(lower(value).replace(/\s+/gu, " ")) || !wanted.length) continue;
-      if (!sentences.some(sentence => wanted.every(word => sentence.some(item => sameWord(word, item))))) quotes.push(value);
+      // A complete documented quotation may be completed with words of the source.
+      const whole = [...source.matchAll(/„([^„“]{6,})“/gu)].some(([, item]) => value.includes(item)) && wanted.filter(word => word.length > 3).every(word => sentences.flat().some(item => sameWord(word, item)));
+      if (!whole && !sentences.some(sentence => wanted.every(word => sentence.some(item => sameWord(word, item))))) quotes.push(value);
     }
     const unique = values => [...new Set(values)].map(value => `„${value}“`).join(", ");
     return [
@@ -514,6 +524,51 @@
       identifiers.length || quotes.length ? `Bitte die Angabe prüfen: ${unique([...identifiers, ...quotes])} steht nicht im Ausgangstext.` : "",
       matches.length ? `Bitte die Übereinstimmung prüfen: ${unique(matches)} ist im Ausgangstext nicht genannt.` : "",
     ].filter(Boolean);
+  }
+
+  // One hint per deviation. Several checks may notice the same change; the one
+  // that names what to look at stays, the general ones step back.
+  const grades = [/^Bitte prüfen, auf welche Verbindung sich die Bewertung/u, /Bewertung (?:der Konten )?könnte verstärkt worden sein/u, /^Die Bewertung wurde verändert/u,
+    /^Der Vorschlag ergänzt eine Bewertung/u, /^Die Bewertung aus dem Ausgangstext fehlt/u, /^Die Bewertung könnte sich verändert haben/u, /^Bitte die Bewertung prüfen\. /u, /^Bitte die Bewertung prüfen: /u];
+  const persons = [/^Bitte die Beteiligten prüfen/u, /^Bitte die Zuordnung prüfen: „/u, /^Ein Name oder Anzeigename/u, /^Bitte die Zuordnung der genannten Person/u, /^Bitte die Zuordnung zu einer Person/u];
+  const matches = [/^Bitte die Übereinstimmung prüfen: „/u, /^Das dokumentierte Merkmal/u, /^Bitte die genannte Übereinstimmung/u];
+  const cited = /^(?:Der Vorschlag könnte hier das Gegenteil|Im Ausgangstext ist das )/u, unknownValue = /^Bitte die Angabe prüfen/u;
+  const covered = [
+    [/im Vorschlag bei „/u, /^Bitte die Angabe zu |^Bitte die Bezeichnung prüfen|^Bitte prüfen, was über /u],
+    [/^Bitte die Bezeichnung prüfen/u, /^Bitte prüfen, was über /u],
+    [/^Im Ausgangstext ist das noch offen/u, /^Bitte die Zuordnung zu einer Person/u],
+    [/Gegenteil sagen[^“]*wahrscheinlich/u, /^Die Bewertung aus dem Ausgangstext fehlt/u],
+    [/Richtung des Recherchewegs|^Bitte prüfen, auf welche Verbindung|^Bitte die Angabe zu /u, /^Bitte prüfen, was über /u],
+    [cited, /^Die Bewertung könnte sich verändert haben|^Das dokumentierte Merkmal|^Die dokumentierte Übereinstimmung|^Bitte die Verneinung prüfen|„(?:offene Zuordnung|ausbleibender Treffer)“ ist nicht mehr/u],
+    [/^Im Ausgangstext ist das nur eine Vermutung/u, /^Die Bewertung aus dem Ausgangstext fehlt/u],
+    [/^Bitte die Angabe zu /u, /^Bitte die Verneinung prüfen/u],
+    [/^Bitte die Zuordnung der genannten Person prüfen: /u, /^Die Bewertung könnte sich verändert haben|^Der Vorschlag könnte hier das Gegenteil/u],
+    [unknownValue, /^Bitte die Bewertung prüfen\. |^Bitte die Registrierung prüfen/u],
+    [/^Bitte die Angabe prüfen(?:: „\p{L}|, sie .*@)/u, /^Bitte die Zuordnung der genannten Person prüfen\. |^Bitte die Zuordnung zu einer Person/u],
+    [/^Bitte die Zuordnung zu einer Person/u, /„offene Zuordnung“ ist nicht mehr/u],
+    [/^Bitte den Rechercheweg prüfen/u, /^Bitte prüfen, zwischen welchen Funden/u],
+  ];
+  function oneHintEach(errors, text) {
+    let hints = [...new Set(errors)];
+    const drop = (general, concrete) => { if (hints.some(hint => concrete.test(hint))) hints = hints.filter(hint => concrete.test(hint) || !general.test(hint)); };
+    for (const [concrete, general] of covered) drop(general, concrete);
+    for (const order of [grades, persons, matches]) {
+      const best = order.find(pattern => hints.some(hint => pattern.test(hint)));
+      if (best) hints = hints.filter(hint => best.test(hint) || !order.some(pattern => pattern.test(hint)));
+    }
+    // The same unknown value may be listed twice, and a value that belongs to
+    // an own field or to a changed count is explained there.
+    const quotedValues = hint => [...hint.matchAll(/„([^„“]+)“/gu)].map(match => match[1]);
+    const listed = hints.filter(hint => /^Bitte die Angabe prüfen, sie/u.test(hint)).join(" "), counts = hints.filter(hint => /^Bitte die Anzahl/u.test(hint)).join(" ");
+    const fields = hints.filter(hint => /^Bitte die Angabe zu /u.test(hint)).join(" "), keys = [...fields.matchAll(/Bitte die Angabe zu „([^„“]+)“/gu)].map(match => match[1]);
+    const underField = value => keys.some(key => text.slice(0, text.indexOf(`„${value}“`)).trimEnd().endsWith(key));
+    hints = hints.filter(hint => !(/^Bitte die Angabe prüfen: „/u.test(hint) && quotedValues(hint).every(value => listed.includes(value) || counts.includes(`„${value} `) || underField(value))));
+    hints = hints.filter(hint => !(fields && /^Diese Angaben aus dem Ausgangstext fehlen/u.test(hint) && hint.replace(/^[^:]*:\s*|\.$/gu, "").split(", ").every(value => fields.includes(value))));
+    // One date or figure was exchanged for another: say both in one line.
+    const missing = hints.find(hint => /^Diese Angaben aus dem Ausgangstext fehlen im Vorschlag: [^,]+$/u.test(hint)), added = hints.find(hint => /^Bitte die Angabe prüfen, sie steht nicht im Ausgangstext: [^,]+$/u.test(hint));
+    const value = hint => hint.slice(hint.indexOf(": ") + 2), shape = text => text.replace(/\d/gu, "0").replace(/[^0@]+/gu, "·");
+    if (missing && added && shape(value(missing)) === shape(value(added))) hints = hints.filter(hint => hint !== missing).map(hint => hint === added ? `Bitte die Angabe prüfen: Im Ausgangstext steht ${value(missing).replace(/\.$/u, "")}, im Vorschlag ${value(added)}.` : hint);
+    return hints;
   }
 
   function claimReview(source, output, summary, keptValues = []) {
@@ -527,32 +582,37 @@
       if (!had && has && !descriptive) errors.push(`Bitte die genannte Methode oder Quelle prüfen, sie steht nicht im Ausgangstext: ${label}.`);
     }
     if (!summary) {
+      const idiom = /^(?:Betracht|Betrieb|Bezug|Frage|Gebrauch|Kontakt|Verbindung|Zusammenhang)$/u; // "in Betracht" names no place.
       const quoted = [...source.matchAll(/[„“"]([^„“"\n]{2,100})[“”"]/gu)].map(m=>m[1]);
       const places = [...source.matchAll(/\b(?:in|aus|sowie)\s+([A-ZÄÖÜ][a-zäöüß]{3,}(?:hafen|stadt|dorf|berg)?)(?=[.,;\s])/gu)].map(m=>m[1]);
-      const missing = [...new Set([...quoted,...places])].filter(value=>!output.toLocaleLowerCase('de-DE').includes(value.toLocaleLowerCase('de-DE')) && !keptValues.includes(value));
+      const gone = (root.ReportText?.personNames?.(source) || []).filter(name => !name.split(" ").some(word => output.includes(word)));
+      const missing = [...new Set([...quoted,...places,...gone])].filter(value=>!output.toLocaleLowerCase('de-DE').includes(value.toLocaleLowerCase('de-DE')) && !keptValues.includes(value) && !idiom.test(value) && !retold(value, output));
       if (missing.length) errors.push(`Diese Angaben aus dem Ausgangstext fehlen im Vorschlag: ${missing.join(', ')}.`);
     } else warnings.push("Zusammenfassung: Beschreibungsdetails dürfen entfallen. Bitte die verbleibenden Aussagen und Einschränkungen vergleichen.");
     const sentences = value => value.split(/(?<=[!?;])\s*|(?<=\.)\s+(?=[A-ZÄÖÜ])/u);
     const negative = /\b(?:nicht|kein\w*|ohne|offen|unklar|ungeklärt|unbekannt|unterblieb\w*|unbelegt|unbestätigt|fehl\w*)\b/iu;
+    // The proposal may leave it open in other words than the source.
+    const stillNegative = value => negative.test(value) || /\b(?:aussteh\w*|\w+los|negativ\w*|vergeblich\w*|(?:blieb\w*|steh\w*|stand\w*)\s(?:[^.!?;]*\s)?aus)\b/iu.test(value);
     const restricted = [
       ["offene Zuordnung", /Zuordnung|zugeordnet|gehört|Inhaberschaft|Identität|Identifizierung|Verknüpfung/iu,
         // Other words for the same open question count in the proposal only.
-        /Zuordnung|zuordnen|zugeordnet|gehört|Inhaberschaft|Identität|Identifizierung|Verknüpfung|\bwer\b[^.!?]*\b(?:nutzt|verwendet|steht)\b/iu],
-      ["nicht veranlasste Nachricht", /Nachricht|angefordert|versandt|versendet|ausgelöst/iu],
+        /Zuordnung|zuordnen|zugeordnet|gehört|Inhaberschaft|Identität|Identifizierung|Verknüpfung|\bbesteh\w*\s+zu\b|\bwer\b[^.!?]*\b(?:nutzt|verwendet|steht)\b/iu],
+      // "angefordert, liegt aber nicht vor" speaks of the answer, not of a message.
+      ["nicht veranlasste Nachricht", /\b(?:nicht|kein\w*|ohne|unterblieb\w*)\s(?:[^\s,;.]+\s){0,4}(?:\w*nachricht\w*|angefordert|versandt|versendet|ausgelöst)|nachricht\w*\s(?:[^\s,;.]+\s){0,4}(?:nicht|unterblieb)\b/iu, /Nachricht|angefordert|versandt|versendet|ausgelöst/iu],
       ["nicht mitgeteilte Profilkennung", /Profilkennung|Profil-ID/iu],
-      ["nicht nachgewiesene Nutzung/Eigentümerschaft", /Nutzung|Eigentum|Eigentümer|Besitz/iu],
-      ["ausbleibender Treffer", /Treffer|Ergebnis/iu],
+      ["nicht nachgewiesene Nutzung/Eigentümerschaft", /Nutzung|Eigentum|Eigentümer|Besitz/iu, /nutz|verwend|Gebrauch|Eigentum|Eigentümer|Besitz|Beleg|Nachweis|nachgewiesen|bewert/iu],
+      ["ausbleibender Treffer", /\b(?:nicht|kein\w*|ohne)\s(?:[^\s,;.]+\s){0,3}(?:Treffer|Ergebnis)|(?:Treffer|Ergebnis)\w*\s(?:[^\s,;.]+\s){0,4}(?:nicht|unterblieb\w*|fehl\w*)\b/iu, /Treffer|Ergebnis|Such|Abfrage|gefunden|Fund/iu],
       ["fehlende Ortsmetadaten", /GPS|Koordinaten/iu],
       ["fehlende unabhängige Prüfung", /\bunabhängig\w*.{0,35}(?:überprüft|überprüfung|prüfung|bestätigt|bestätigung)/iu],
     ];
     for (const [label,concept,reworded = concept] of restricted) {
-      if (sentences(source).some(s=>concept.test(s)&&negative.test(s)) && !sentences(output).some(s=>reworded.test(s)&&negative.test(s))) errors.push(`Die Einschränkung „${label}“ ist nicht mehr erkennbar.`);
+      if (sentences(source.replace(/\bnicht\s+(?:nur|bloß|lediglich|allein)\b/giu, "")).some(s=>concept.test(s)&&negative.test(s)) && !sentences(output).some(s=>reworded.test(s)&&stillNegative(s))) errors.push(`Die Einschränkung „${label}“ ist nicht mehr erkennbar.`);
     }
     if (/\bnicht\s+unabhängig\s+bestätigt\b|\bkeine?\s+unabhängig\w*\s+Bestätigung\b/iu.test(source)
       && !/\bnicht\s+unabhängig\s+bestätigt\b|\bkeine?\s+unabhängig\w*\s+Bestätigung\b|\bunabhängig\w*\s+Bestätigung\s+liegt\s+nicht\s+vor\b/iu.test(output)) errors.push("Die fehlende unabhängige Bestätigung darf beim Kürzen nicht entfallen.");
     const offence = /\b(?:Täter(?:in)?|Betrüger(?:in)?|betrügerisch\w*|Betrug|gestohlen|kriminell\w*)\b/giu;
-    const newAllegations = [...output.matchAll(offence)].map(m=>m[0]).filter(term=>!source.toLowerCase().includes(term.toLowerCase()));
-    if (newAllegations.length) errors.push("Der Vorschlag ergänzt eine nicht im Ausgangstext vorhandene Tat-/Schuldbehauptung.");
+    const newAllegations = [...output.matchAll(offence)].map(m=>m[0]).filter(term=>term !== "betrug" && !source.toLowerCase().includes(term.toLowerCase()));
+    if (newAllegations.length) errors.push("Der Vorschlag ergänzt eine nicht dokumentierte Tat-/Schuldbehauptung.");
     if (/keine (?:weiteren|zusätzlichen) (?:Hinweise|Belege|Informationen|Recherchen|Daten|Quellen|Methoden)/iu.test(output) && !/keine (?:weiteren|zusätzlichen) (?:Hinweise|Belege|Informationen|Recherchen|Daten|Quellen|Methoden)/iu.test(source)) errors.push("Der Vorschlag behauptet ohne Grundlage, dass weitere Hinweise oder Recherchen fehlen.");
     if (/\b(?:Beruf|beruflich|Beschäftigung|arbeitet als)\b/iu.test(output) && !/\b(?:Beruf|beruflich|Beschäftigung|arbeitet als)\b/iu.test(source)) errors.push("Eine Berufs-/Beschäftigungsangabe wurde ergänzt, obwohl der Ausgangstext keine enthält.");
     if (/keine Kommunikation/iu.test(output) && !/keine Kommunikation/iu.test(source)) errors.push("Eine nicht angeforderte Nachricht belegt nicht, dass keine Kommunikation stattfand. Keine neue Feststellung ergänzen.");
@@ -578,6 +638,9 @@
     }
     const origin = /\b(?:gab(?:en)?\s+an|gibt\s+an|teilte(?:n)?\s+mit|berichtete(?:n)?|erklärte(?:n)?|schilderte(?:n)?|behauptete(?:n)?|laut|nach\s+(?:ihren|seinen|den)\s+Angaben|(?:ihren|seinen|den)\s+Angaben\s+(?:nach|zufolge))\b/iu;
     if (!origin.test(source)) return [];
+    // "laut Impressum" may as well be told as "im Impressum wird … genannt".
+    const named = [...source.matchAll(/\blaut\s+(?:\p{Ll}+\s+)?(\p{Lu}[\p{L}-]{3,})/giu)].map(match => match[1]);
+    if (named.length && !origin.test(source.replace(/\blaut\b/giu, "")) && named.every(noun => output.includes(noun)) && !/\b(?:Opfer|Betrug\w*|Täter\w*|gestohlen|Schaden)\b/iu.test(source)) return [];
     // Attribution is not a verification claim. In particular, preserve it on every
     // repeated offence statement rather than accepting an unrelated 'laut' elsewhere.
     const allegation = /\b(?:Opfer|Betrug\w*|Täter\w*|gestohlen|Schaden)\b/iu;
@@ -642,6 +705,7 @@
       if (!compress && required.some(token => !sameUnit(output).includes(sameUnit(token)))) errors.push("Der Vorschlag lässt konkrete Angaben des Recherchewegs weg.");
       const claims = claimReview(sourceText, output, compress, ownValues(options.reportPlan));
       errors.push(...claims.errors); warnings.push(...claims.warnings);
+      errors.push(...turnedAround(sourceText, output, options.reportPlan));
     }
     if (!output) errors.push("Das Modell hat keinen Berichtstext erzeugt.");
     if (/\[\s*Prompt:|\bExiting\.\.\.|\bLoading model/iu.test(output)) errors.push("Die Antwort enthält technische Modellausgabe statt ausschließlich Berichtstext.");
@@ -664,6 +728,8 @@
     // open question the paragraph already contained may be told this way.
     const openPerson = /Person|Inhaber|Identität|zuordn|zugeordnet/iu;
     const stillOpen = options.task === "editSection" && sentenceList(sourceText).some(line => openPerson.test(line) && isReversed(line));
+    // "ob die Konten derselben Person gehören" is a question, never a claim.
+    const withoutQuestion = value => value.replace(/(?<![\p{L}])ob\s[^,;.!?]*/giu, "");
     const withoutOpen = value => stillOpen ? sentenceList(value).map(line => line.split(/(?=\s+(?:und|aber|wobei|während)\s)|(?<=[,;])\s*/u)
       .filter(part => !(openPerson.test(part) && isReversed(part))).join(" ")).join(" ") : value;
     const accountHolderAllowed = graphReview?.ok === true && graphRelations.some(edge=>edge.accountHolderAllowed === true
@@ -674,7 +740,7 @@
       ? root.ReportText.splitSentences(identityOutput).map(line => graphReview.linkAssessments.includes(line)
         ? line.replaceAll('der Person „', '„') : line).join(' ')
       : identityOutput;
-    if (!identityAllowed && !accountHolderAllowed && identityAttributionClaim(withoutOpen(identityCheck))) errors.push("Bitte die Zuordnung zu einer Person prüfen: Der Vorgang enthält dafür keine Bewertung.");
+    if (!identityAllowed && !accountHolderAllowed && identityAttributionClaim(withoutOpen(withoutQuestion(identityCheck)))) errors.push("Bitte die Zuordnung zu einer Person prüfen: Der Vorgang enthält dafür keine Bewertung.");
     if (!options.reportPlan && !reviewInput.attributionAllowed && root.ReportText?.nameIdentityClaims) {
       // Outside the graph contract: a name as owner/user may only stay if the
       // released source text already said so; the model never adds one.
@@ -686,13 +752,13 @@
     if (!options.reportPlan && ["existenceOnly", "unresolved"].includes(reviewInput.status) && identityAttributionClaim(output)) errors.push("Bitte die Zuordnung prüfen: Sie ist im Vorgang so nicht dokumentiert.");
     const allowed = collectAllowedStrings(options.task === "editSection" ? [sourceText] : [reviewInput, sourceText, noteText]);
     const allowedText = [...allowed].join("\n");
-    const unsupportedAllegations = [...output.matchAll(/\b(?:Täter(?:in)?|Betrüger(?:in)?|betrügerisch\w*|Betrug|gestohlen|kriminell\w*)\b/giu)].filter(m=>!allowedText.includes(m[0].toLocaleLowerCase('de-DE')));
+    const unsupportedAllegations = [...output.matchAll(/\b(?:Täter(?:in)?|Betrüger(?:in)?|betrügerisch\w*|Betrug|gestohlen|kriminell\w*)\b/giu)].filter(m=>m[0] !== "betrug" && !allowedText.includes(m[0].toLocaleLowerCase('de-DE')));
     if (unsupportedAllegations.length) errors.push("Der Vorschlag ergänzt eine nicht dokumentierte Tat-/Schuldbehauptung.");
     const ownershipAllowed = options.reportPlan ? identityAllowed || accountHolderAllowed : reviewInput.status === "definite";
     const ownershipClaims = value => value.split(/(?<=[.!?])\s+/u).filter(s=>/(?:Profil|Konto|Konten|Adresse|IP).{0,80}\bgehör(?:t|en)\b|\b(?:Inhaber|Eigentümer)\s+ist\b/iu.test(s) && !/nicht|kein|offen|unklar|unbekannt|ungeklärt|wahrscheinlich|mutmaßlich|ob\b/iu.test(s)).length;
     // A redaction keeps the analyst's accepted wording; it must not add a claim.
     if (!ownershipAllowed && ownershipClaims(identityOutput) > (options.task === "editSection" ? ownershipClaims(sourceText) : 0)) errors.push("Bitte prüfen, wem das Konto zugeschrieben wird. Das ist nicht gesichert.");
-    if (/existiert nicht|nicht vorhanden|kein Konto/iu.test(output) && !/nicht|kein|ohne/iu.test(allowedText)) errors.push("Bitte die Verneinung prüfen: Im Ausgangstext steht sie nicht.");
+    if (/existiert nicht|nicht vorhanden|kein Konto/iu.test(output) && !/nicht|kein|ohne|fehl|\bun[a-zäöü]{4}/iu.test(allowedText)) errors.push("Bitte die Verneinung prüfen: Im Ausgangstext steht sie nicht.");
     const unknown = concreteTokens(output).filter((token) => !isAllowedToken(token, allowed));
     if (unknown.length) errors.push(`Bitte die Angabe prüfen, sie steht nicht im Ausgangstext: ${unknown.join(", ")}`);
     if (sourceText && options.preserveAttribution !== false) errors.push(...reportedStatementReview(sourceText, output));
@@ -722,13 +788,13 @@
     const repeatedDespiteInstruction = requestedSingleUseTerms(sourceText, instruction).filter((term) => (output.toLocaleLowerCase("de-DE").match(new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gu")) || []).length > 1);
     if (repeatedDespiteInstruction.length) errors.push(`Der Text wiederholt trotz Änderungsauftrag folgende Begriffe: ${repeatedDespiteInstruction.join(", ")}`);
     const anchors = meaningfulAnchors(reviewInput, sourceText), amounts = concreteTokens(sourceText);
-    if (anchors.length && !(amounts.length && amounts.every(token => sameUnit(output).includes(sameUnit(token)))) && !anchors.some((value) => output.toLocaleLowerCase("de-DE").includes(value))) {
+    if (anchors.length && !(amounts.length && amounts.every(token => sameUnit(output).includes(sameUnit(token)))) && !anchors.some((value) => output.toLocaleLowerCase("de-DE").includes(value)) && !root.ReportText?.sharesTopic(sourceText, output)) {
       errors.push("Bitte prüfen, ob die wichtigsten Angaben aus dem Ausgangstext noch enthalten sind.");
     }
     const sentences = output.split(/(?<=[.!?])\s+/u).filter(Boolean);
     const desired = input.style === "short" ? [1, 2] : input.style === "detailed" ? [2, 6] : [2, 4];
     if (sentences.length < desired[0] || sentences.length > desired[1]) warnings.push(`Der Textumfang weicht vom Modus ${input.style} ab.`);
-    return { ok: errors.length === 0, text: output, errors: [...new Set(errors)], warnings, findings: graphReview?.findings || [] };
+    return { ok: errors.length === 0, text: output, errors: oneHintEach(errors, output), warnings, findings: graphReview?.findings || [] };
   }
 
   // Correction data for the second model attempt: each message together with
@@ -746,7 +812,7 @@
     const review = reviewOutput(text, fact, { ...options, task: "editSection" });
     const source = clean(options.sourceText);
     const claims = claimReview(source, review.text, options.task === "conclusion");
-    review.errors.push(...claims.errors);
+    review.errors.push(...claims.errors, ...turnedAround(source, review.text));
     review.warnings.push(...claims.warnings);
     const sourceAttribution = attributionTextWithoutNegations(source);
     const outputAttribution = attributionTextWithoutNegations(review.text);
@@ -754,7 +820,7 @@
       || (positiveAttribution.test(outputAttribution) && !positiveAttribution.test(sourceAttribution))) {
       review.errors.push("Der Dokumenttext ergänzt eine nicht in den freigegebenen Aussagen vorhandene positive oder eindeutige Zuordnung.");
     }
-    review.errors = [...new Set(review.errors)];
+    review.errors = oneHintEach(review.errors, review.text);
     review.ok = review.errors.length === 0;
     return review;
   }
@@ -891,14 +957,16 @@ function reviewSectionOutput(raw, fact, options = {}) {
       const claims = claimReview(original, text, requestsSummary(options.instruction) || requestsCompression(options.instruction),
         ownValues(options.reportPlan));
       errors.push(...claims.errors);bodyReview.warnings.push(...claims.warnings);
+      if (!options.reportPlan) errors.push(...turnedAround(original, text));
       // An edit neither raises the certainty nor adds an assessment the
       // paragraph did not contain; the proposal stays visible for a second look.
-      const added = assessments.filter(([, pattern]) => asserted(text, pattern) && !pattern.test(original)).map(([label]) => label);
-      if (added.length) errors.push(`Der Vorschlag ergänzt eine Bewertung, die im Ausgangstext nicht steht: ${added.join(", ")}.`);
+      const added = assessments.filter(([, pattern]) => asserted(text, pattern) && !pattern.test(sameGrade(original))).map(([label]) => label);
+      const dropped = assessments.filter(([, pattern]) => asserted(original, pattern) && !pattern.test(sameGrade(text))).map(([label]) => label);
+      if (added.length && dropped.length) errors.push(`Die Bewertung wurde verändert: Im Ausgangstext steht ${dropped.map(label => `„${label}“`).join(", ")}, im Vorschlag ${added.map(label => `„${label}“`).join(", ")}.`);
+      else if (added.length) errors.push(`Der Vorschlag ergänzt eine Bewertung, die im Ausgangstext nicht steht: ${added.join(", ")}.`);
       // An edit keeps the paragraph's assessments ("Erhalte alle Bewertungen"):
       // "sich eindeutig zuordnen ließ" must not become "zugeordnet werden konnte".
-      const dropped = assessments.filter(([, pattern]) => asserted(original, pattern) && !pattern.test(text)).map(([label]) => label);
-      if (dropped.length) errors.push(`Die Bewertung aus dem Ausgangstext fehlt im Vorschlag: ${dropped.join(", ")}.`);
+      else if (dropped.length) errors.push(`Die Bewertung aus dem Ausgangstext fehlt im Vorschlag: ${dropped.join(", ")}.`);
       errors.push(...inventedDetails([original, options.heading, options.instruction].join("\n"), text, Boolean(options.reportPlan)));
       const originalWords = wordCount(original);
       const revisedWords = wordCount(text);
@@ -948,7 +1016,7 @@ function reviewSectionOutput(raw, fact, options = {}) {
     const selectedText = options.scope === "heading" ? heading : text;
     if (opening && !selectedText.startsWith(opening)) errors.push(`Der gewünschte Anfang fehlt: ${opening}`);
     if (options.scope !== "text" && fact.status !== "definite" && /(?:Profil|Konto)\s+(?:von|gehört)/iu.test(heading)) errors.push("Bitte die Überschrift prüfen: Sie klingt, als gehöre das Konto der genannten Person.");
-    return { ok: errors.length === 0, heading, text, errors: [...new Set(errors)], warnings: bodyReview.warnings, notes, headingUnchanged: Boolean(section.headingMissing && options.scope !== "text" && options.scope !== "heading") };
+    return { ok: errors.length === 0, heading, text, errors: oneHintEach(errors, text), warnings: bodyReview.warnings, notes, headingUnchanged: Boolean(section.headingMissing && options.scope !== "text" && options.scope !== "heading") };
   }
 
   root.LocalLlmProvider = { isReviewableModelDraft, parseSectionStructure, buildMessages, buildPrompt, reviewOutput, correctionFeedback, reviewDocumentOutput, reviewSectionOutput, safeFact, requestsSummary, claimReview };

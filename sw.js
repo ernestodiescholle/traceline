@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
 // This file is part of TraceLine by Scholle.
-const CACHE_NAME = "osint-bericht-v304";
-const ASSETS = ["./","./index.html","./styles.css?v=304","./profile-store.js?v=304","./report-text.js?v=304","./report-review.js?v=304","./investigation-report.js?v=304","./canvas-viewport.js?v=304","./local-llm-provider.js?v=304","./report-workspace.js?v=304","./app-settings.js?v=304","./app-documentation.js?v=304","./app-investigation-spreadsheet.js?v=304","./app-investigation-evidence.js?v=304","./app-canvas.js?v=304","./app-overview.js?v=304","./app-report-workspace.js?v=304","./app-inspector.js?v=304","./app-storage.js?v=304","./app-workspaces.js?v=304","./app-workspace-desk.js?v=304","./app-evidence-gallery.js?v=304","./app-case-search.js?v=304","./app-report-export.js?v=304","./app-document-editor.js?v=304","./app.js?v=304","./vendor/docx.iife.js","./vendor/mammoth.browser.min.js","./vendor/html2pdf.bundle.min.js","./vendor/html2pdf.bundle.min.js.LICENSE.txt","./vendor/pdf.mjs","./vendor/pdf.worker.mjs","./assets/app-icon.svg",];
+const CACHE_NAME = "osint-bericht-v305";
+const ASSETS = ["./","./index.html","./styles.css?v=305","./profile-store.js?v=305","./report-text.js?v=305","./report-review.js?v=305","./investigation-report.js?v=305","./canvas-viewport.js?v=305","./local-llm-provider.js?v=305","./report-workspace.js?v=305","./app-settings.js?v=305","./app-documentation.js?v=305","./app-investigation-spreadsheet.js?v=305","./app-investigation-evidence.js?v=305","./app-canvas.js?v=305","./app-overview.js?v=305","./app-report-workspace.js?v=305","./app-inspector.js?v=305","./app-storage.js?v=305","./app-workspaces.js?v=305","./app-workspace-desk.js?v=305","./app-evidence-gallery.js?v=305","./app-case-search.js?v=305","./app-report-export.js?v=305","./app-document-editor.js?v=305","./app.js?v=305","./vendor/docx.iife.js","./vendor/mammoth.browser.min.js","./vendor/html2pdf.bundle.min.js","./vendor/html2pdf.bundle.min.js.LICENSE.txt","./vendor/pdf.mjs","./vendor/pdf.worker.mjs","./assets/app-icon.svg",];
 
-const CURRENT_ASSETS = [...ASSETS, "./canvas-organization.js?v=304"];
+const CURRENT_ASSETS = [...ASSETS, "./canvas-organization.js?v=305"];
 
-CURRENT_ASSETS.push("./canvas-export.js?v=304", "./attachment-text.js?v=304", "./note-editor.js?v=304", './report-pdf.js?v=304', './vendor/jspdf.umd.min.js', './vendor/jspdf.LICENSE', './vendor/LiberationSans-Regular.ttf', './vendor/LiberationSans-Bold.ttf', './vendor/LICENSE_LIBERATION', './LICENSE', './THIRD_PARTY_NOTICES.md', './licenses/THIRD_PARTY_LICENSES.txt');
+CURRENT_ASSETS.push("./canvas-export.js?v=305", "./attachment-text.js?v=305", "./note-editor.js?v=305", './report-pdf.js?v=305', './vendor/jspdf.umd.min.js', './vendor/jspdf.LICENSE', './vendor/LiberationSans-Regular.ttf', './vendor/LiberationSans-Bold.ttf', './vendor/LICENSE_LIBERATION', './LICENSE', './THIRD_PARTY_NOTICES.md', './licenses/THIRD_PARTY_LICENSES.txt');
 
 
 self.addEventListener("install", (event) => {

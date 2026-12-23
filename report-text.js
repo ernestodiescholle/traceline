@@ -1061,7 +1061,7 @@
   const wording = {
     // "nicht nur …", "nicht bloß …" and "kein Zweifel" do not negate anything.
     aside: /\bnicht\s+(?:nur|bloß|lediglich|allein)\b[^,;.!?]*|\b(?:kein\p{L}*|ohne)\s+(?:\p{L}+\s+)?Zweifel\b/giu,
-    reversed: /\b(?:nicht|kein\p{L}*|weder|niemals|ausgeschlossen|auszuschließen|widerlegt|verneint|unwahrscheinlich|fehl(?:t|te|en|ten|end\p{L}*))\b/iu,
+    reversed: /\b(?:nicht|kein\p{L}*|weder|niemals|ausgeschlossen|auszuschließen|ausschließen|widerlegt|widerlegen|verneint|verneinen|unwahrscheinlich|fehl(?:t|te|en|ten|end\p{L}*))\b/iu,
     stronger: /\b(?:gesichert\p{L}*|sicher|Sicherheit|erwiesen\p{L}*|definitiv\p{L}*|ausschließlich)\b|\baußer\s+(?:\p{L}+\s+)?Zweifel\b|\bsteht\s+(?:\p{L}+\s+)?fest\b/iu,
     weaker: /\b(?:möglich(?:e|er|en|es|erweise)?|womöglich|allenfalls|höchstens|eventuell|vielleicht|denkbar\p{L}*|angeblich\p{L}*|scheinbar\p{L}*|\p{L}*hypothese\p{L}*|vermut\p{L}*|geringe[rn]?)\b/iu,
     open: /^\s*ob\b|\b(?:offen|unklar|ungeklärt|unbekannt)\b/iu,
@@ -1073,7 +1073,7 @@
   const wordStems = value => (String(value).toLocaleLowerCase('de-DE').match(/[\p{L}\p{N}]+(?:[.,:/-][\p{L}\p{N}]+)*/gu) || [])
     .map(word => word.length > 4 ? word.replace(/(?:en|er|es|em|e|n|s)$/u, '') : word);
   // "Verifiziert", "Verifizierung" and "unverifiziert" name one property.
-  const propertyRoot = stem => stem.replace(/^ge(?=\p{L}{4})/u, '').replace(/(?:ierung|iert|ung|t)$/u, '');
+  const propertyRoot = stem => stem.replace(/^ge(?=\p{L}{4})/u, '').replace(/^(ab|an|auf|aus|bei|ein|fest|her|hin|mit|nach|um|vor|zu)ge(?=\p{L}{3})/u, '$1').replace(/(?:ierung|iert|ung|t)$/u, '');
   const namesProperty = (stems, key) => key.every(part => {
     const base = propertyRoot(part);
     return stems.some(stem => stem === part || (base.length > 4 && propertyRoot(stem.replace(/^un(?=\p{L}{5})/u, '')).startsWith(base)));
@@ -1092,7 +1092,7 @@
   function ownFieldIssue(text, field, target = null, others = []) {
     const value = cleanPart(field.value), key = wordStems(field.key), segments = coordinated(value).map(wordStems).filter(part => part.length);
     const flag = /^(?:ja|nein)$/iu.test(value) ? value.toLocaleLowerCase('de-DE') : '';
-    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), exact = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'u');
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), exact = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}${/^\p{Ll}+$/u.test(value) ? '(?:e[mnrs]?)?' : ''}(?![\\p{L}\\p{N}])`, 'u');
     // Identifiers and single words stay literal; a description may be reworded.
     const literal = !flag && wordStems(value).length < 3;
     const certain = part => !(wording.weaker.test(plainWording(part)) && !wording.weaker.test(value)) && !(wording.former.test(part) && !wording.former.test(value)) && !(wording.open.test(part) && !wording.open.test(value));
@@ -1112,7 +1112,8 @@
           if (!key.length || !named) continue;
           const stated = stems.find(stem => stem === 'ja' || stem === 'nein');
           hit = true;
-          right = stated ? stated === flag : (isReversed(part) || deniesProperty(stems, key)) === (flag === 'nein') && certain(part);
+          const attribute = (plainWording(part).match(/(?:(?<!\p{L})nicht\s+)?(?<!\p{L})\p{Ll}{4,}e[mnrs]?(?=\s+\p{Lu})/gu) || []).find(word => namesProperty(wordStems(word), key));
+          right = stated ? stated === flag : (attribute ? /^nicht\s/u.test(attribute) || deniesProperty(wordStems(attribute), key) : isReversed(part) || deniesProperty(stems, key)) === (flag === 'nein') && certain(part);
         } else if (literal) {
           hit = exact.test(part); if (hit) found.add(0);
           right = isReversed(part.replace(value, '')) === false && certain(part);
@@ -1133,6 +1134,213 @@
     }
     return flag ? issue : found.size === (literal ? 1 : segments.length) ? '' : 'missing';
   }
+  // Statements a rewording must not turn around. Both texts are compared only
+  // where they speak of the same thing: what is told in other words stays free,
+  // and what the source itself says both ways is never judged.
+  const rootOf = word => {
+    const stem = wordStems(word)[0] || '', root = propertyRoot(stem);
+    return root.length > 3 ? root : stem;
+  };
+  const leading = /^(?:De[rmns]|Die|Das|Ein\p{L}*|Kein\p{L}*|Dies\p{L}*|Beide\p{L}*|Alle\p{L}*|Auch|Damit|Daher|Anhand|Hinter|Für|Über|I[mn]|A[mn]|Beim?|Vo[nmr]|Zu[mr]?|Au[sf]|Mit|Nach|Unter|Durch|Seit|Laut|Als)$/u;
+  const sameRoot = (left, right) => {
+    const [short, long] = left.length < right.length ? [left, right] : [right, left];
+    return short.length > 3 && long.startsWith(short) && long.length - short.length < 3;
+  };
+  const says = (line, root) => (line.match(/[\p{L}-]+/gu) || []).some(word => sameRoot(rootOf(word), root));
+  const nounsOf = value => [...unquote(value).matchAll(/(?<![\p{L}-])\p{Lu}[\p{L}-]{2,}/gu)].filter(match => !leading.test(match[0])).map(match => rootOf(match[0])).filter(root => root.length > 3);
+  const literal = value => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  // The sentence denies, excludes, plans or leaves open what it speaks of.
+  const unsettled = /(?<!\p{L})(?:nicht\p{L}*|nein|kein\p{L}*|nie(?:mand\p{L}*|mals)?|weder|ohne|kaum|null|ob|(?:wird|werden)\s+noch|noch\s(?=[^.!?]*t\s+(?:wird|werden)(?!\p{L}))|offen\p{L}*|fehl\p{L}*|vergeblich\p{L}*|mangels|abgesehen|verzicht\p{L}*|vernein\p{L}*|widerleg\p{L}*|ausschließen|ausgeschlossen|ausgenommen|außen\s+vor|aus(?=\s*(?:[.,;!?]|$))|aussteh\p{L}*|ausgeblieben|unterblieb\p{L}*|entf(?:iel|ällt|allen)|soll\p{L}*|muss\p{L}*|müss\p{L}*|könnte\p{L}*|wäre\p{L}*|würde\p{L}*|erforderlich|notwendig|nötig|geplant|vorgesehen|beabsichtigt|empf(?:ohlen|iehlt|ehlen)|angeregt|un(?!ter|ser|iver)\p{Ll}{4,}|\p{L}{3,}los(?:e[nrs]?)?|(?:zu\s+|\p{Ll}+zu)(?!zuordn|zurechn|weiter|ander|beid|dies|sein|ihr)\p{Ll}{3,}en)(?!\p{L})/iu;
+  // A word that is itself on the list ("erforderlich") does not settle its own case.
+  const leftOpen = (line, root) => unsettled.test(line.replace(/[\p{L}-]+/gu, word => sameRoot(rootOf(word), root) ? '' : word));
+  // "nach Eingang", "bei Abschluss" name a moment, they do not claim it has come.
+  const claimed = line => line.replace(/(?<!\p{L})(?:nach|bei|vor|bis)\s+(?:(?:dem|der|einer|einem|zum|zur)\s+)?\p{Lu}[\p{L}-]+/giu, ' ');
+  const limited = /(?<!\p{L})(?:nur|lediglich|ausschließlich|allein|einzig\p{L}*|beschränk\p{L}*|begrenz\p{L}*|bis|zuletzt|früher|ehemals)(?!\p{L})/iu;
+  // What exactly is denied: "kein Hinweis", "nicht bekannt", "unbekannt".
+  const deniedIn = line => [
+    ...line.matchAll(/(?<!\p{L})(?:[Kk]ein\p{L}*|[Oo]hne)\s+(\p{Lu}[\p{L}-]{3,})/gu),
+    ...line.matchAll(/(?<!\p{L})[Nn]icht\s+(?:bislang\s+|bisher\s+|mehr\s+)?(?!abschließend|zwischen|gegen|neben|durch|immer)(\p{Ll}{5,})/gu),
+    ...line.matchAll(/(?<!\p{L})(?:[Uu]n|[Ii]n)(\p{Ll}{4,})/gu),
+  ].map(match => rootOf(match[1])).filter(root => root.length > 3);
+  // Something named here is missing or did not happen: "liegt nicht vor", "steht aus".
+  const absent = /(?<!\p{L})(?:(?:lieg|lag)\p{L}*\s(?:[^.,;]*\s)?nicht\s+vor|nicht\s+vorhanden|erfolgt\p{L}*\s+(?:bislang\s+|bisher\s+)?nicht|(?:fand|fanden)\s(?:[^.,;]*\s)?nicht\s+statt|(?:steht|stehen|stand|blieb|blieben)\s(?:[^.,;]*\s)?aus|aussteh\p{L}*|fehl(?:t|te|en|ten)|unterblieb\p{L}*)(?!\p{L})/iu;
+  const present = /(?<!\p{L})(?:(?:lieg|lag)\p{L}*\s(?:[^.,;]*\s)?(?:vor|bei)|vorhanden|beigefügt|erfolgt\p{L}*|durchgeführt|vorgenommen|aufgenommen|abgeschlossen|erteilt|eingegangen|stattgefunden|erledigt)(?!\p{L})/iu;
+  // "Eine Bestätigung steht noch aus": the named step has not happened.
+  const pendingIn = line => /(?<!\p{L})(?:ist|sind|wäre|bleibt)\s(?:[^.,;]*\s)?(?:noch\s+(?:\p{Ll}+\s+)?|\p{Ll}*)(?:vorzunehmen|durchzuführen|einzuholen|nachzuholen|abzuwarten)(?!\p{L})|(?<!\p{L})(?:(?:steht|stand|blieb)\s(?:[^.,;]*\s)?aus(?!\p{L})|fehl(?:t|te|en|ten)|aussteh\p{L}*|unterblieb\p{L}*)(?!\p{L})/iu.test(line)
+    ? (line.match(/(?<![\p{L}-])\p{Lu}\p{L}{3,}ung(?!\p{L})/gu) || []).map(rootOf) : [];
+  const inquiry = /(?<!\p{L})(?:zu\s+|\p{Ll}*zu|(?:soll|muss|müss)\p{L}*\s[^.!?]*|noch\s[^.!?]*)(?:über)?(?:ge)?(?:prüf|klär|untersuch|verifizier|bestätig)/iu;
+  const outcome = /(?<!\p{L})(?:bestätigt|erwiesen|belegt|nachgewiesen|festgestellt|geklärt|gesichert|verifiziert|bewiesen)(?!\p{L})/iu;
+  const opposites = [
+    [/übereinstimm|stimm\p{L}*\s[^.!?]*überein(?!\p{L})|identisch|deckungsgleich/iu, /abweich|weich\p{L}*\s[^.!?]*(?<!\p{L})ab(?!\p{L})|widersprech|unterscheid|unterschiedlich/iu],
+    [/bestätigt|erhärtet|bekräftigt/iu, /widerlegt|entkräftet/iu],
+    [/(?<!\p{L})öffentlich/iu, /(?<!\p{L})privat/iu],
+  ];
+  const guess = /(?<!\p{L})(?:möglicherweise|womöglich|eventuell|vielleicht|vermutlich|mutmaßlich|angeblich|könnten?|dürften?)(?!\p{L})/iu;
+  const hedged = /könn|dürft|möglich|eventuell|vielleicht|denkbar|angeblich|schein|offenbar|vermut|mutmaß|wahrscheinlich|annahme|anzunehmen|verdacht|indiz|deute|dafür|nahe|anhaltspunkt|hinweis|auszuschließen/iu;
+  const counted = ['zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf', 'dreizehn', 'vierzehn', 'fünfzehn', 'sechzehn', 'siebzehn', 'achtzehn', 'neunzehn', 'zwanzig'];
+  const amountsIn = text => [...unquote(text).matchAll(new RegExp(`(?<![\\p{L}\\d.,-])(${counted.map(word => `[${word[0]}${word[0].toUpperCase()}]${word.slice(1)}`).join('|')}|\\d{1,3})\\s+(?:\\p{Ll}+\\s+){0,2}(\\p{Lu}[\\p{L}-]{2,})`, 'gu'))]
+    .map(([, number, noun]) => ({ number, noun, count: counted.includes(number.toLowerCase()) ? counted.indexOf(number.toLowerCase()) + 2 : Number(number),
+      root: rootOf(noun).replace(/(?:profil|account|kan[aä]l|kont)\p{L}*$/u, 'konto') }));
+  const days = [[/(?:selben|gleichen)\s+Tag(?!\p{L})|taggleich/iu, 'am selben Tag'], [/Folgetag|nächsten\s+Tag(?!\p{L})|Tag\s+(?:darauf|danach|später)|tags\s+darauf/iu, 'am Folgetag'], [/Vortag|Tag\s+(?:zuvor|davor)|tags\s+zuvor/iu, 'am Vortag'], [/(?:Tage|Wochen?|Monate?|Jahre?)\s+(?:später|danach|darauf|zuvor|davor)/iu, 'Tage später']];
+  const dayIn = text => days.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
+  const relatives = '(?:Bruder|Brüder|Schwester|Geschwister|Mutter|Vater|Eltern|Sohn|Söhne|Tochter|Töchter|Kind|Ehe|Partner|Lebensgefährt|Freund|Bekannte|Verwandt|Angehörig|Nachbar|Kolleg|Mitbewohner|Begleiter|Mittäter|Komplize)';
+  const further = '(?:weitere|andere|dritte|zweite|unbekannte)\\p{L}*\\s+(?:Person|Beteiligte|Zeug)';
+  // Quoted values and names of persons: the ones something is said about.
+  const holdersIn = text => [...new Set([
+    ...[...text.matchAll(/„([^„“]{2,60})“/gu)].map(match => match[1]),
+    ...[...unquote(text).matchAll(/(?<![\p{L}-])\p{Lu}\p{Ll}+(?:[ -]\p{Lu}\p{Ll}+)+(?![\p{L}-])/gu)]
+      .map(match => match[0].split(' ').filter((word, index) => index || !leading.test(word)).join(' ')).filter(name => name.includes(' ')),
+  ])];
+  // Names of persons only: an opening "Weitere Treffer" or "Laut Impressum" is
+  // none, nor is a term such as "Social Media", alone or before another noun.
+  const personNames = text => [...new Set([...unquote(text).matchAll(/(?<![\p{L}-])\p{Lu}\p{Ll}+(?:\s\p{Lu}\p{Ll}+)+(?![\p{L}-])/gu)].map(match => {
+    const words = match[0].split(' ').filter((word, index) => index || !leading.test(word));
+    while (words.length > 2 && /^(?:Herrn?|Frau|Person|Name|Zeuge|Kunde|\p{L}{3,}(?:in|er))$/u.test(words[0])) words.shift();
+    return words.length === 2 && !/(?:e|e[mnrs])$|^(?:Social|Open|Google|Bad|New|Laut|Trotz|Ohne|Gemäß|Gegen|Bis|Insgesamt|Bislang|Zudem|Zwei|Drei|Fünf|Zwölf|Elf)$/u.test(words[0]) ? words.join(' ') : '';
+  }).filter(Boolean))];
+  const labelsIn = text => [...text.matchAll(/(?<![\p{L}-])(\p{Lu}[\p{L}-]{2,})(?:\s*:|\s+(?:ist|lautet|mit|als|war))?\s+„([^„“]+)“/gu)]
+    .map(([, label, value]) => ({ label, value })).filter(({ label }) => !/^(?:Profil|Konto|Account|Kanal|Adresse|Nummer|Name|Angabe|Wert)$/u.test(label));
+  // What a clause speaks of, without the words that deny, limit or merely connect.
+  const topicOf = line => [...new Set((line.replace(new RegExp(unsettled.source, 'giu'), ' ').match(/(?<!\p{L})\p{L}[\p{L}-]{4,}/gu) || [])
+    .filter(word => !/^(?:wurden?|worden|werden|k[oö]nn\p{L}*|haben|hatten?|waren|dies\p{L}*|eine[mnrs]?|damit|dabei|davon|dafür|jedoch|bereits|bislang|bisher|sollen?|sollten?|abschließend)$/iu.test(word)).map(rootOf))];
+  const clausesOf = line => line.split(/[,;:]\s*/u).flatMap(coordinated).filter(Boolean);
+  /** One short message for each statement the rewording turned around. */
+  function meaningChanges(source, output, ownKeys = []) {
+    const flat = value => String(value || '').replace(/\s+/gu, ' ').trim(), from = flat(source), to = flat(output);
+    const before = splitSentences(from), after = splitSentences(to), sources = before.map(plainWording), told = after.map(plainWording);
+    const cite = line => quote(line.replace(/„/gu, '‚').replace(/“/gu, '‘').slice(0, 160)), opposite = line => `Der Vorschlag könnte hier das Gegenteil sagen. Im Ausgangstext steht: ${cite(line)}`;
+    // "Er ließ sich nicht bestätigen." still belongs to the sentence before.
+    // A follow-up the source contains as well is a statement of its own.
+    const repeated = line => sources.some(other => (line.match(/\p{L}{5,}/gu) || []).every(word => says(other, rootOf(word))));
+    const passages = told.map((line, index) => /^\s*(?:Diese[rs]?|Er|Sie|Es|Dies)\s/u.test(told[index + 1] || '') && !repeated(told[index + 1]) ? `${line} ${told[index + 1]}` : line);
+    const own = ownKeys.map(rootOf), skip = root => own.some(key => sameRoot(key, root));
+    const shared = (line, nouns) => nouns.filter(noun => says(line, noun)).length;
+    const messages = new Set();
+    // What each settled clause speaks of, read once for all comparisons.
+    const settled = lines => lines.filter(value => !unsettled.test(value.replace(/(?<=reich\p{L}*\s[^.,;]*)aus(?!\p{L})/iu, '')) && !hedged.test(value))
+      .flatMap(clausesOf).map(topicOf).filter(roots => roots.length > 1);
+    const settledBefore = settled(sources), settledAfter = settled(told);
+    for (const [index, line] of sources.entries()) {
+      const pending = pendingIn(line);
+      for (const root of [...pending, ...deniedIn(line)]) {
+        if (skip(root) || sources.some(other => says(other, root) && !leftOpen(other, root))) continue;
+        const nouns = nounsOf(line).filter(noun => !sameRoot(noun, root)), named = passages.filter(value => says(claimed(value), root));
+        // "nicht mehr abrufbar" may be told as "war abrufbar".
+        if (/nicht\s+mehr/iu.test(line) && named.some(value => /(?<!\p{L})(?:war|waren|wurden?)(?!\p{L})/iu.test(value))) continue;
+        if (!named.length || named.some(value => leftOpen(value, root) || limited.test(value)) || (nouns.length && !named.some(value => shared(value, nouns)))) continue;
+        messages.add(pending.includes(root) ? `Im Ausgangstext ist das noch offen: ${cite(before[index])}` : opposite(before[index]));
+      }
+      // The first noun is what is missing; the proposal tells it as existing or done.
+      const nouns = nounsOf(line), named = (value, noun) => says(value, noun) || (value.match(/\p{Lu}\p{L}{5,}/gu) || []).some(word => rootOf(word).length > 5 && noun.startsWith(rootOf(word)));
+      const listed = lines => lines.filter(value => named(value, nouns[0]));
+      if (absent.test(line) && nouns.length && !sources.some(value => says(value, nouns[0]) && !unsettled.test(value)) && listed(passages).some(value => present.test(value) && nouns.slice(1).every(noun => named(value, noun))) && !listed(passages).some(value => unsettled.test(value))) messages.add(`Im Ausgangstext ist das noch offen: ${cite(before[index])}`);
+      if (present.test(line) && !unsettled.test(line) && nouns.length && !listed(sources).some(value => unsettled.test(value)) && listed(passages).length && listed(passages).every(value => coordinated(value).some(clause => named(clause, nouns[0]) && absent.test(clause)))) messages.add(opposite(before[index]));
+      // "sollen geprüft werden" is a plan, "wurden geprüft" is done.
+      const plan = /(?<!\p{L})soll(?:en)?\s[^.!?]*?(\p{Ll}{4,})\s+werden(?!\p{L})/iu.exec(line)?.[1]
+        || (/empf(?:ohlen|iehlt)|angeregt/iu.test(line) && /(\p{Ll}{4,}en)\s+zu\s+lassen|(?<!\p{L})zu\s+(\p{Ll}{4,}en)|(?<!\p{L})\p{Lu}\p{L}{3,}ung/u.exec(line)?.slice(0, 3).reverse().find(Boolean));
+      if (plan && nouns.length && passages.some(value => says(value, rootOf(plan)) && /(?<!\p{L})(?:wurden?|worden|ist|sind|hat|haben)(?!\p{L})/iu.test(value) && !unsettled.test(value) && shared(value, nouns))) messages.add(`Im Ausgangstext ist das noch offen: ${cite(before[index])}`);
+      // "ausschließlich öffentliche Quellen" became "neben öffentlichen Quellen auch …".
+      const scope = /(?<!\p{L})(?:nur|lediglich|ausschließlich)\s+(?:\p{Ll}+\s+){0,2}/iu.exec(line);
+      if (scope && !told.some(value => limited.test(value)) && told.some(value => /(?<!\p{L})(?:neben\s[^.!?]*\sauch|nicht\s+(?:nur|bloß|allein)|sowohl)(?!\p{L})/iu.test(value) && shared(value, nouns))) messages.add(`Im Ausgangstext ist das eingeschränkt: ${cite(before[index])}`);
+      // The same clause again, only without what kept it open or denied it.
+      for (const clause of clausesOf(line)) {
+        const topic = topicOf(clause);
+        if (!unsettled.test(clause) || absent.test(clause) || limited.test(clause) || /nicht\s+(?:mehr|nur|bloß|allein)|(?<!\p{L})(?:null|offen\p{L}*)(?!\p{L})/iu.test(clause) || topic.length < 2) continue;
+        // It must repeat what was denied, not just the documented attributes before it.
+        const repeats = roots => roots.length <= topic.length && topic.length - roots.length < 2 && roots.every(root => topic.some(other => sameRoot(root, other))) && roots.some(root => sameRoot(root, topic.at(-1)));
+        if (settledAfter.some(repeats) && !settledBefore.some(repeats)) messages.add(/(?<!\p{L})ob(?!\p{L})/iu.test(clause) ? `Im Ausgangstext ist das noch offen: ${cite(before[index])}` : opposite(before[index]));
+      }
+      const sameTopic = value => nouns.length > 0 && shared(value, nouns) >= Math.min(2, nouns.length);
+      if (inquiry.test(line) && !sources.some(value => outcome.test(value)) && told.some(value => outcome.test(value) && !unsettled.test(value) && sameTopic(value))) messages.add(`Im Ausgangstext ist das noch zu prüfen: ${cite(before[index])}`);
+      if (guess.test(line) && nouns.length > 1 && told.some(sameTopic) && !told.some(value => hedged.test(value) || unsettled.test(value))) messages.add(`Im Ausgangstext ist das nur eine Vermutung: ${cite(before[index])}`);
+    }
+    // Only an additional denial can turn something around that the source affirms.
+    const denials = lines => lines.filter(line => unsettled.test(line)).length;
+    if (denials(told) > denials(sources)) for (const line of passages) for (const root of deniedIn(line)) {
+      if (skip(root) || (line.match(new RegExp(unsettled.source, 'giu')) || []).length > 1 || passages.some(value => says(value, root) && !unsettled.test(value))) continue;
+      const named = sources.flatMap((value, index) => says(value, root) ? [index] : []);
+      if (named.some(index => unsettled.test(sources[index]))) continue;
+      const found = named.find(index => {
+        const only = limited.exec(sources[index]);
+        // "nur öffentliche Quellen" limits exactly the word now denied.
+        if (only) return says(sources[index].slice(only.index + only[0].length).split(' ').slice(0, 4).join(' '), root);
+        const nouns = nounsOf(sources[index]).filter(noun => !sameRoot(noun, root));
+        return !nouns.length || shared(line, nouns) > 0;
+      });
+      if (found !== undefined) messages.add(opposite(before[found]));
+    }
+    for (const [same, other] of opposites) {
+      const sign = line => same.test(line) === other.test(line) ? 0 : (same.test(line) ? 1 : -1) * (/(?<!\p{L})(?:nicht|kein\p{L}*|weder|ohne)(?!\p{L})/iu.test(line) ? -1 : 1);
+      const only = lines => { const signs = [...new Set(lines.flatMap(coordinated).map(sign).filter(Boolean))]; return signs.length === 1 ? signs[0] : 0; };
+      if (only(sources) && only(sources) === -only(told)) messages.add(opposite(before[sources.findIndex(line => sign(line))]));
+    }
+    // "zwei Konten" became "drei Konten".
+    const amounts = amountsIn(from), retold = amount => amountsIn(to).some(other => other.count === amount.count) || new RegExp(`(?<!\\p{L})${amount.number}(?!\\p{L})`, 'iu').test(to) || (amount.count === 2 && /(?<!\p{L})beide/iu.test(to));
+    const single = [...unquote(to).matchAll(/(?<!\p{L})([Ee]ine?[mnrs]?)\s+(?:\p{Ll}+\s+)?(\p{Lu}[\p{L}-]{2,})/gu)].map(([, number, noun]) => ({ number, noun, count: 1, root: amountsIn(`zwei ${noun}`)[0].root }));
+    for (const item of [...amountsIn(to), ...single.filter(one => single.filter(other => sameRoot(other.root, one.root)).length === 1)]) {
+      const known = amounts.filter(other => sameRoot(other.root, item.root));
+      const lost = known.find(other => !retold(other));
+      if (lost && known.every(other => other.count !== item.count)) messages.add(`Bitte die Anzahl prüfen: Im Ausgangstext steht „${lost.number} ${lost.noun}“, im Vorschlag „${item.number} ${item.noun}“.`);
+    }
+    // "Zwei davon waren nicht erreichbar" became "Drei davon …".
+    const numberIn = line => (line.match(new RegExp(`(?<!\\p{L})(?:${counted.join('|')})(?!\\p{L})`, 'giu')) || []).map(word => word.toLowerCase());
+    const numbered = lines => lines.map(line => [numberIn(line), line]).filter(([words]) => words.length === 1)
+      .map(([words, line]) => [words, topicOf(line).filter(root => !counted.some(word => sameRoot(root, rootOf(word))))]);
+    const numbersBefore = numbered(sources);
+    for (const [now, left] of numbered(told)) for (const [was, right] of numbersBefore) {
+      if (now[0] !== was[0] && left.length && left.length === right.length && left.every(root => right.some(item => sameRoot(root, item)))
+        && !numberIn(to).includes(was[0]) && !amounts.some(item => item.number.toLowerCase() === was[0])) messages.add(`Bitte die Anzahl prüfen: Im Ausgangstext steht „${was[0]}“, im Vorschlag „${now[0]}“.`);
+    }
+    const part = /(?<!\p{L})(?:\p{L}+\s+(?:davon|von\s+ihnen)|einige|manche|teilweise|zum\s+Teil)(?!\p{L})/iu, whole = /(?<!\p{L})(?:alle[nr]?|sämtliche\p{L}*|jede[mnrs]?)(?!\p{L})/iu;
+    if (part.test(from) && !whole.test(from) && !part.test(to) && told.some(line => whole.test(line) && sources.some(value => part.test(value) && (value.match(/\p{Ll}{5,}/gu) || []).some(word => says(line, rootOf(word)))))) messages.add(`Bitte die Anzahl prüfen: Im Ausgangstext ist nur ein Teil genannt: ${cite(before[sources.findIndex(line => part.test(line))])}`);
+    if (dayIn(from).length === 1 && dayIn(to).some(label => !dayIn(from).includes(label))) messages.add(`Bitte den Zeitpunkt prüfen: Im Ausgangstext steht „${dayIn(from)[0]}“.`);
+    for (const [, noun] of unquote(from).matchAll(/(?<!\p{L})[Vv]or\s+(?:(?:de[rmn]|einer|einem)\s+)?(\p{Lu}\p{L}{4,})/gu)) {
+      const placed = (text, word) => new RegExp(`(?<!\\p{L})${word}\\s+(?:(?:de[rmn]|einer|einem)\\s+)?${noun}(?!\\p{L})`, 'iu').test(unquote(text));
+      if (placed(to, 'nach') && !placed(to, 'vor') && !placed(from, 'nach')) messages.add(`Bitte die Reihenfolge prüfen: Im Ausgangstext steht „vor“, im Vorschlag „nach“ (${noun}).`);
+    }
+    // A person nobody mentioned: "und ihrem Bruder", "eine weitere Person".
+    for (const [phrase] of unquote(to).matchAll(new RegExp(`(?<!\\p{L})(?:(?:ihr|sein|deren|dessen|ein)\\p{L}*\\s+(?:\\p{Ll}+\\s+)?${relatives}|${further})\\p{L}*`, 'giu'))) {
+      const noun = phrase.split(' ').at(-1);
+      const known = new RegExp(further, 'iu').test(phrase) ? new RegExp(`${further}|(?:zwei|drei|mehrere|beide)\\p{L}*\\s+(?:\\p{Ll}+\\s+)?(?:Person|Beteiligte|Zeug)`, 'iu').test(from) : says(from, rootOf(noun));
+      if (/^\p{Lu}/u.test(noun) && !known) messages.add(`Bitte die Beteiligten prüfen: ${quote(phrase)} steht nicht im Ausgangstext.`);
+    }
+    // „dunkelgrün“ moved from "Lackierung" to "Schaden".
+    const labels = labelsIn(from), alike = (left, right) => sameRoot(rootOf(left), rootOf(right));
+    for (const { label, value } of labelsIn(to)) {
+      const right = labels.filter(item => item.value === value), here = labels.filter(item => alike(item.label, label));
+      if (right.length && here.length && !right.some(item => alike(item.label, label))) { messages.add(`Bitte die Angaben prüfen: ${quote(value)} steht im Ausgangstext bei „${right[0].label}“, im Vorschlag bei „${label}“.`); break; }
+    }
+    const holders = holdersIn(from).filter(name => !/^(?:ja|nein)$/iu.test(name));
+    // The name of a person, a user name and a display name are three things.
+    const roles = { 'der Name einer Person': '(?<!\\p{L})(?:heiß(?:t|en)|hieß|namens|Herrn?|Frau)\\s+(?:\\p{L}+\\s+){0,2}', 'ein Benutzername': '(?:[Bb]enutzer|[Nn]utzer|[Uu]ser)name\\p{L}*:?\\s+(?:\\p{Ll}+\\s+){0,2}', 'ein Anzeigename': '(?:[Aa]nzeige|[Pp]rofil)name\\p{L}*:?\\s+(?:\\p{Ll}+\\s+){0,2}' };
+    for (const name of new Set([...holders, ...holdersIn(to)])) {
+      const [was, now] = [from, to].map(text => Object.keys(roles).filter(role => new RegExp(`${roles[role]}„?${literal(name)}`, 'u').test(text)));
+      if (was.length === 1 && now.length === 1 && was[0] !== now[0]) messages.add(`Bitte die Bezeichnung prüfen: ${quote(name)} ist im Ausgangstext ${was[0]}, im Vorschlag ${now[0]}.`);
+    }
+    // Who did what: a statement made only about one name moved to another one.
+    // "Die Zeugin Petra Wald" may be told as "Petra Wald".
+    const kept = [...new Set(holders.map(name => { const words = name.split(' '); return words.map((_, index) => words.slice(index).join(' ')).find((rest, index) => (!index || rest.includes(' ')) && to.includes(rest)); }).filter(Boolean))];
+    if (kept.length > 1) {
+      const parts = text => splitSentences(text).flatMap(coordinated).map(part => ({ names: kept.filter(name => part.includes(name)),
+        roots: (kept.reduce((value, name) => value.replaceAll(name, ' '), part).match(/\p{L}[\p{L}-]{3,}/gu) || []).map(rootOf).filter(root => root.length > 3) }));
+      const has = (roots, wanted) => wanted.some(root => roots.some(other => sameRoot(other, root))), all = parts(from);
+      const only = new Map(kept.map(name => {
+        const mine = item => item.names.length === 1 && item.names[0] === name;
+        return [name, all.filter(mine).flatMap(item => item.roots).filter(root => !all.some(item => !mine(item) && has(item.roots, [root])))];
+      }));
+      const moved = parts(to).filter(item => item.names.length === 1 && !has(item.roots, only.get(item.names[0])))
+        .flatMap(item => kept.filter(name => name !== item.names[0] && has(item.roots, only.get(name))).map(name => [name, item.names[0]]));
+      let pair = moved.find(([left, right]) => moved.some(other => other[0] === right && other[1] === left));
+      // "die Anzeige von Max Ast" although the report came from somebody else.
+      if (!pair) for (const name of kept) for (const [, noun] of to.matchAll(new RegExp(`(\\p{Lu}[\\p{L}-]+)\\s+von\\s+(?:(?:Herrn?|Frau)\\s+)?„?${literal(name)}`, 'gu')))
+        pair ||= kept.filter(other => other !== name && has([rootOf(noun)], only.get(other))).map(other => [other, name])[0];
+      if (pair) messages.add(`Bitte prüfen, was über ${quote(pair[0])} und was über ${quote(pair[1])} gesagt wird. Die Angaben könnten vertauscht sein.`);
+    }
+    // One sentence of the source, one hint: the first names it most precisely.
+    const cited = before.map(cite);
+    const about = message => cited.findIndex(line => message.endsWith(line));
+    return [...messages].filter((message, index, all) => about(message) < 0 || all.findIndex(other => about(other) === about(message)) === index);
+  }
   // Role of an object in a described search, read from the words before it:
   // "Suche nach X", "ausgehend von X" start there, "führte zu X" ends there.
   function graphPathRole(sentence, entity) {
@@ -1148,7 +1356,9 @@
       || /(?<!\p{L})(?:von|vom|über|durch|mithilfe|mittels|anhand)$/iu.test(lead)) return 'start';
     return toward ? 'target' : '';
   }
-  const pathVerb = /(?<!\p{L})(?:(?:weiter|hin)?ge?führt|führ(?:t|te|ten|en)|erg(?:ab|aben|ibt)|brachten?|lieferten?|stie(?:ß|ßen)|(?:auf)?(?:gefunden|find(?:en|et|bar))|fand(?:en)?|ermittel\p{L}*|identifizier\p{L}*|fest(?:zu)?(?:ge)?stell\p{L}*|entdeck\p{L}*|erreich\p{L}*|ausgehend|ausging\p{L}*|gelangten?|geschlossen|zurückgeführt|in\s+Verbindung\s+(?:gebracht|bringen)|begann|folgte|verlief|verwies\p{L}*)(?!\p{L})/iu;
+  const pathVerb = /(?<!\p{L})(?:(?:weiter|hin)?ge?führt|führ(?:t|te|ten|en)|erg(?:ab|aben|ibt)|brachten?|lieferten?|stie(?:ß|ßen)|(?:auf)?(?:gefunden|find(?:en|et|bar))|fand(?:en)?|ermittel\p{L}*|identifizier\p{L}*|fest(?:zu)?(?:ge)?stell\p{L}*|entdeck\p{L}*|erreich\p{L}*|ausgehend|ausging\p{L}*|gelangten?|geschlossen|schließen|schloss|zurückgeführt|in\s+Verbindung\s+(?:gebracht|bringen)|begann|folgte|verlief|verwies\p{L}*|ging(?:en)?|kam(?:en)?)(?!\p{L})/iu;
+  // "das nicht zugelassene Fahrzeug" denies nothing about the search.
+  const attributes = value => value.replace(/(?<=(?<!\p{L})(?:de[rmns]|die|das|eine?[mnrs]?)\s)nicht\s+\p{Ll}{4,}e[mnrs]?(?=[,\s])/giu, '');
   /** 'kept', 'reversed' or 'missing' for the documented step source -> target. */
   function graphPathState(sentences, source, target) {
     let state = 'missing';
@@ -1163,7 +1373,7 @@
       // Two sentences form one step only if the first really opens a search.
       if (joined && from !== 'start') continue;
       if (from === 'target' || to === 'start') { if (!joined) return 'reversed'; continue; }
-      if (isReversed(passage)) continue;
+      if (isReversed(attributes(passage))) continue;
       // "ein Zusammenhang zwischen A und B wurde festgestellt" tells no search.
       // "B wurde im Zusammenhang mit A gefunden" does: B is the find.
       if (!from && !to && /\b(?:Zusammenhang|Verbindung|Verknüpfung|Bezug)\b(?!\s+mit\s+(?:der|dem|dieser|diesem)\b[^.!?]*(?:gefunden|ermittelt|identifiziert|entdeckt))/u.test(passage) && !/\b(?:Suche|Recherche)\b/u.test(passage)) continue;
@@ -1764,8 +1974,8 @@
         else if (!sentences.some(sentence => sentence.includes(quote(fact.value)) && /Hinweis|Angabe|festgehalten|notiert|dokumentiert|Bearbeiter/iu.test(sentence))) fail(fact,'CUSTOM_ORIGIN','Die eigene Angabe muss als Recherchehinweis erkennbar bleiben.');
       } else if (fact.kind === 'verbatimFinding' && !text.includes(fact.value)) fail(fact,'FINDING_CHANGED','Die dokumentierte Feststellung muss wortgleich erhalten bleiben.');
       else if (fact.kind === 'evaluation') {
-        const marker = fact.value === 'definite' ? /eindeutig/iu : /hohe[rn]? Wahrscheinlichkeit|sehr wahrscheinlich/iu;
-        const link = /Bewert|bewertet|Bearbeiter|eingeschätzt|Übereinstimmung|zutreffend|zusammenh|hängen|verknüpf|verb(?:ind|und)|\bbezug|beziehung|zuordn|zugeordnet|zuzurechnen|zugerechnet|gehör/iu;
+        const marker = fact.value === 'definite' ? /eindeutig|kein\p{L}*\s+Zweifel|zweifelsfrei|außer\s+(?:\p{L}+\s+)?Zweifel/iu : /hohe[rn]? Wahrscheinlichkeit|sehr wahrscheinlich/iu;
+        const link = /Bewert|bewertet|Bearbeiter|eingeschätzt|Übereinstimmung|zutreffend|zusammenh|h[äi]ng|verknüpf|verb(?:ind|und)|\bbezug|beziehung|zuordn|zugeordnet|zuzurechnen|zugerechnet|gehör/iu;
         // An assessment names both sides and no object the case does not contain.
         knownValues ??= JSON.stringify([plan, contract.entities]).toLocaleLowerCase('de-DE');
         const foreign = sentence => [...sentence.matchAll(/„([^„“”"]{2,})[“”"]/gu)].some(match => !knownValues.includes(match[1].toLocaleLowerCase('de-DE')));
@@ -1777,24 +1987,28 @@
           && (refs.every(value=>sentence.toLocaleLowerCase('de-DE').includes(value.toLocaleLowerCase('de-DE')))
             || scopedSentence(sentence,fact)
             || (contract.relations.length===1 && /\bbeide[nr]?\b|\b(?:dies|damit|diese[rs]?)\b/iu.test(sentence) && refs.every(value=>text.includes(value)))
+            // One pair only: a sentence without any name speaks of this link.
+            || (contract.relations.length===1 && !/„/u.test(sentence) && /\b(?:Verknüpfung|Verbindung|Zuordnung|Zusammenhang)\b/u.test(sentence) && refs.every(value=>text.includes(value)))
             // One pair only: "… lässt sich ihm … zuordnen" names one endpoint, the pronoun the other.
             || (contract.relations.length===1 && refs.some(value=>sentence.includes(value)) && /\b(?:ihm|ihr|ihnen|diesem|dieser)\b/iu.test(sentence) && refs.every(value=>text.includes(value)))));
         // The clause that carries the assessment, and "Diese steht außer Zweifel." right after it.
         const shifted = sentence => {
-          const clause = plainWording(sentence).split(/[,;:]\s*|\s+(?:und|aber|jedoch|sondern|während|wobei)\s+(?=(?:de[rmns]|die|das|es|ein\p{L}*|weitere|nicht|kein\p{L}*)\s)/u)
+          const clause = plainWording(sentence).replace(/(zwischen\s[^,;]*?)\s+und\s+/iu, '$1 / ').split(/[,;:]\s*|\s+(?:und|aber|jedoch|sondern|während|wobei)\s+(?=(?:de[rmns]|die|das|es|ein\p{L}*|weitere|nicht|kein\p{L}*)\s)/u)
             .filter(part => marker.test(part) || /zusammenhang|verbindung|verknüpf/iu.test(part));
           const next = plainWording(sentences[sentences.indexOf(sentence) + 1] || '');
           // The pronoun may already stand resolved as the object just named.
           const follows = /^\s*(?:Diese[rs]?|Dies|Er|Sie|Es)\s+(?:ist|steht|gilt|wäre|erscheint|bleibt)(?!\p{L})/u.test(next)
             || /^\s*(?:Der|Die|Das)\s+[\p{L}-]+\s+„“\s+(?:ist|steht|gilt|wäre|erscheint|bleibt)\s+(?:[\p{L}-]+\s*){1,3}[.!]?\s*$/u.test(next);
-          const about = [...clause, ...plainWording(sentence).split(/,\s*/u).slice(1).filter(part => /^(?:die|der|das|welche[rs]?|wobei|ist|gilt|bleibt|aber|jedoch|allerdings|wenn)\s/u.test(part)), ...(follows ? [next] : [])];
+          const ownNext = (contract.byId.get(plan.id)?.ownFields || []).some(field => namesProperty(wordStems(next), wordStems(field.key)));
+          const about = [...clause, ...plainWording(sentence).split(/,\s*/u).slice(1).filter(part => /^(?:die|der|das|welche[rs]?|wobei|ist|gilt|bleibt|aber|jedoch|allerdings|wenn)\s/u.test(part)), ...(follows && !ownNext ? [next] : [])];
           // "…, der noch nicht geprüft ist" limits the statement it belongs to.
           const limited = /(?:zusammenhang|verbindung|verknüpfung|bezug),\s*(?:die|der|das|welche[rs]?)\s[^,;]*/iu.exec(plainWording(sentence))?.[0];
-          return clause.some(part => wording.reversed.test(part)) || (limited && wording.reversed.test(limited)) || about.some(part => wording.stronger.test(part) || wording.weaker.test(part));
+          return clause.some(part => wording.reversed.test(part) || wording.open.test(part)) || (limited && wording.reversed.test(limited)) || about.some(part => wording.stronger.test(part) || wording.weaker.test(part));
         };
         const changed = scopes.find(shifted);
-        if (!scopes.length) fail(fact,'EVALUATION_SCOPE',`Bitte die Bewertung prüfen: ${fact.value === 'definite' ? '„eindeutig“' : '„mit hoher Wahrscheinlichkeit“'} ist nicht mehr klar mit ${refs.map(quote).join(' und ') || 'dieser Verbindung'} verbunden.`);
-        else if (changed) fail(fact,'EVALUATION_CHANGED','Die Bewertung könnte sich gegenüber dem Ausgangstext verändert haben.',changed);
+        const documentedGrade = `${fact.value === 'definite' ? '„eindeutig“' : '„mit hoher Wahrscheinlichkeit“'} für ${joinNatural(fact.participants.map(id => graphObjectLabel(contract.byId.get(id)))) || 'diese Verbindung'}`;
+        if (!scopes.length) fail(fact,'EVALUATION_SCOPE',`Bitte die Bewertung prüfen. Dokumentiert ist ${documentedGrade}.`);
+        else if (changed) fail(fact,'EVALUATION_CHANGED',`Die Bewertung könnte sich verändert haben. Dokumentiert ist ${documentedGrade}.`,changed);
         // With several connections, a grade must not move to an ungraded one.
         if (contract.relations.length > 1) {
           const same = new Set(contract.facts.filter(other => other.kind === 'evaluation' && other.value === fact.value).flatMap(other => other.participants));
@@ -1802,7 +2016,7 @@
               // An equal name on a graded object is that object, not another one.
               && (sentence.includes(graphObjectLabel(entity)) || ![...same].some(id => reference(contract.byId.get(id)) === reference(entity))))
             && !(pathVerb.test(unquote(sentence)) && refs.every(value => sentence.includes(value))));
-          if (moved) fail(fact,'EVALUATION_MOVED','Bitte prüfen, auf welche Verbindung sich die Bewertung bezieht. Dokumentiert ist sie für eine andere.',moved);
+          if (moved) fail(fact,'EVALUATION_MOVED',`Bitte prüfen, auf welche Verbindung sich die Bewertung bezieht. Dokumentiert ist ${documentedGrade}.`,moved);
         }
       }
     }
@@ -1943,7 +2157,7 @@
       if (/\bregistriert\b/iu.test(sentence.replace(/„[^“]*“/gu,''))
         && !contract.relations.some(edge=>edge.type==='registeredWith')
         && !documented.includes(sentence.replace(/[.!?]$/u,''))) {
-        fail({id:plan.id},'REGISTRATION_ADDED','Die Kontoexistenz belegt keine zusätzliche Registrierungsangabe. Formuliere nur den dokumentierten Fund.',sentence);
+        fail({id:plan.id},'REGISTRATION_ADDED','Bitte die Registrierung prüfen: Sie ist im Vorgang nicht dokumentiert.',sentence);
       }
       const explicitReferences = sentence.match(/(?:[\p{L}\p{N}-]+-(?:Konto|Profil|Kanal)|Webseite|Person|E-Mail-Adresse|Rufnummer|Benutzernamen?|Alias|Organisation|Beleg|Dokument|Mediendatei|Fahrzeug|Anschrift|Ort)\s+„[^“]+“/gu) || [];
       if (explicitReferences.length < 2 || !/\b(?:veröffentlichte|veröffentlicht|erwähnt|kommuniziert|registriert|zeigt|verwendet|nutzt|belegt|verknüpft|verbindet|verbinden|identisch|zugeordnet|gehört|befindet|liegt|steht|abgebildet)\b/iu.test(sentence)) continue;
@@ -1969,6 +2183,9 @@
         && contract.relations.some(edge=>edge.identityAllowed && [edge.sourceId,edge.targetId].every(id=>sentence.includes(graphObjectLabel(contract.byId.get(id)))))) continue;
       // "A steht mit B in Verbindung" names the documented link, no new one.
       if (/\bsteh(?:t|en)\b[^.!?]*\b(?:Verbindung|Zusammenhang|Bezug|Beziehung)\b/iu.test(sentence)
+        && contract.relations.some(edge=>edge.evaluation && [edge.sourceId,edge.targetId].every(id=>mentions(sentence,id)))) continue;
+      // "sind eindeutig verknüpft", "steht eindeutig fest": the graded link itself.
+      if (/verknüpf|verb(?:ind|und)|zusammenh/iu.test(unquote(sentence)) && !isReversed(sentence) && !wording.open.test(unquote(sentence)) && !actions.some(([, verb]) => verb.test(unquote(sentence))) && !/\b(?:identisch|zugeordnet|gehört)\b/iu.test(unquote(sentence)) && !/\bbelegt\b(?<!(?:Verknüpfung|Verbindung|Zusammenhang)\b[^.!?]*belegt)/iu.test(unquote(sentence))
         && contract.relations.some(edge=>edge.evaluation && [edge.sourceId,edge.targetId].every(id=>mentions(sentence,id)))) continue;
       // "gehört zur Person" states the same graded attribution.
       if (/\bgehör(?:t|en)\b[^.!?]*\bzu[rm]?\s+Person\b/iu.test(sentence)
@@ -2078,5 +2295,5 @@
     return {ok:!errors.length, errors:[...new Set(errors)], findings, exactGrades, conflicts, linkAssessments};
   }
 
-  root.ReportText = { analyze, assessmentText, basisLabels, compose, createContext, generateEntity, normalizeStyle, planParagraphs, graphObjectLabel, graphRuleDraft, ownFieldIssue, isReversed, graphContract, reviewGraphContract, reviewGraphProse, graphRelationSupported, graphRelationStatement, graphLinkStatement: graphLinkSentence, graphStructuralAttributions, graphInputHints, splitSentences, nameIdentityClaims };
+  root.ReportText = { analyze, assessmentText, basisLabels, compose, createContext, generateEntity, normalizeStyle, planParagraphs, graphObjectLabel, graphRuleDraft, ownFieldIssue, isReversed, meaningChanges, personNames, sharesTopic: (source, output) => nounsOf(source).some(root => says(output, root)), graphContract, reviewGraphContract, reviewGraphProse, graphRelationSupported, graphRelationStatement, graphLinkStatement: graphLinkSentence, graphStructuralAttributions, graphInputHints, splitSentences, nameIdentityClaims };
 })(globalThis);
