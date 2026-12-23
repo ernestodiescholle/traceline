@@ -24,13 +24,14 @@ So bleibt jedes Ergebnis nachvollziehbar: Im Berichtseditor springst du von eine
 
 https://github.com/user-attachments/assets/4aa4a428-e73a-44fa-8937-16c097b301ba
 
+Neu in 0.26: Der überarbeitete Bericht im Film, zu sehen in den [Release-Notizen zu 0.26.0](https://github.com/ernestodiescholle/traceline/releases/tag/0.26.0).
 
 ## Herunterladen
 
-**macOS 0.25.1 · Windows 0.25.1** · Oberfläche auf Deutsch · [Änderungen](CHANGELOG.md)
+**macOS 0.26.0 · Windows 0.26.0** · Oberfläche auf Deutsch · [Änderungen](CHANGELOG.md)
 
-[![TraceLine für macOS herunterladen](https://img.shields.io/badge/macOS_12+-DMG_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/download/0.25.1/TraceLine-by-Scholle_0.25.1_universal.dmg)
-[![TraceLine für Windows herunterladen](https://img.shields.io/badge/Windows_x64-Setup_0.25.1_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/download/0.25.1/TraceLine-by-Scholle_0.25.1_x64-setup.exe)
+[![TraceLine für macOS herunterladen](https://img.shields.io/badge/macOS_12+-DMG_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/download/0.26.0/TraceLine-by-Scholle_0.26.0_universal.dmg)
+[![TraceLine für Windows herunterladen](https://img.shields.io/badge/Windows_x64-Setup_0.26.0_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/download/0.26.0/TraceLine-by-Scholle_0.26.0_x64-setup.exe)
 
 - **macOS** (Apple Silicon und Intel): DMG öffnen und TraceLine in den Ordner „Programme“ ziehen. Meldet macOS beim ersten Start, dass die App nicht überprüft werden konnte, öffne **Systemeinstellungen → Datenschutz & Sicherheit** und wähle **Trotzdem öffnen**.
 - **Windows** (x64): Setup starten. Warnt SmartScreen, wähle **Weitere Informationen → Trotzdem ausführen**.
@@ -41,11 +42,11 @@ Solche Warnungen erscheinen, weil die Pakete nicht mit einem kostenpflichtigen E
 
 | | |
 |---|---|
-| 🧭 **Recherche-Canvas** | Konten, Adressen, Webseiten, Personen und Dokumente als Karten anlegen und zu einem Rechercheweg verbinden. Gruppen und eine Mini-Map halten auch große Vorgänge übersichtlich. |
+| 🧭 **Recherche-Canvas** | Konten, Adressen, Webseiten, Personen und Dokumente als Karten anlegen und zu einem Rechercheweg verbinden. Jede Karte kann eigene Felder mit frei gewähltem Namen bekommen. Gruppen und eine Mini-Map halten auch große Vorgänge übersichtlich. |
 | 📎 **Belege an jeder Karte** | Bildschirmfotos, PDFs und weitere Dateien mit Quelle, Abrufzeit und SHA-256-Prüfsumme. Die Beleggalerie zeigt alle Dateien eines Vorgangs auf einen Blick. |
 | 🔗 **Bewertete Verbindungen** | Zu jeder Verbindung hältst du fest, welches Merkmal sie stützt und wie sicher du dir bist. |
 | 🔎 **Übersichten** | Die Rechercheübersicht zeigt den Weg vom Hinweis bis zum Ergebnis, die Personenübersicht fasst angeheftete Funde als Steckbrief zusammen. Beide lassen sich als PNG speichern. |
-| 📝 **Bericht mit Rückverweis** | Funde auswählen, Absätze ordnen und formulieren. Mit **Im Canvas zeigen** gelangst du von einem Absatz zur zugehörigen Karte und prüfst die Grundlage. |
+| 📝 **Bericht mit Rückverweis** | Den Bericht direkt im Dokument schreiben, mit farbiger Gliederung, Formulierungsbausteinen, Hervorhebungen und Listen. Mit **Im Canvas zeigen** gelangst du von einem Absatz zur zugehörigen Karte und prüfst die Grundlage. |
 | 📄 **PDF-Export** | Vor dem Export prüft TraceLine gezielt, ob Quellen fehlen, eine Herleitung unklar ist oder Belegdateien noch keine Prüfsumme haben. |
 | 🗂️ **Dokumentation** | Ein zweiter Modus für chronologische Abläufe mit Checklisten und Vorlagen. |
 | 🔁 **Weitergabe und Sicherung** | Einzelne Vorgänge als ZIP weitergeben, Vollsicherungen übernehmen – mit Vergleich vor dem Import. |

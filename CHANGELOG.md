@@ -1,9 +1,6 @@
 # Änderungen
 
-## 0.26.0 · Lokaler Teststand
-
-- Nach einem abgebrochenen ZIP-Import prüft TraceLine die Vorgänge und Zielordner vor der Rücknahme und bewahrt abweichende Profilkopien auf.
-- Die KI-Prüfung unterscheidet beim Zusammenführen von Sätzen besser, welche Angabe verneint wird und welcher Schritt noch offen ist.
+## 0.26.0 · 23.12.2026 · macOS und Windows
 
 - „Bericht“ öffnet direkt das Dokument mit Gliederung, Entitätsdetails, Formulierungsbausteinen und Exportprüfung.
 - Die Gliederung ist von Anfang an farbig: Ohne Kapitel hat jeder Abschnitt seine eigene Farbe, ein Kapitel teilt seine Farbe mit allem, was dazugehört. Unterkapitel und Einträge sind eingerückt und mit Linien verbunden.
@@ -11,7 +8,7 @@
 - Hinweis zur Weitergabe: Versionen vor 0.26 behalten eigene Felder, zeigen sie aber außer bei „Weitere Angabe“ nur in der Suche. Bei „Weitere Angabe“ geht dort die Einstellung „Im Bericht ausgeben“ verloren. Vorgänge mit internen eigenen Feldern deshalb nur an Version 0.26 oder neuer weitergeben.
 - Die Entitätsdetails nennen im Titel die geöffnete Entität und beginnen mit ihren Angaben und eigenen Feldern. Weitere leere Felder sind eingeklappt; Bausteintyp und angeheftete Funde stehen darunter. Im geöffneten Vorgang führt „← Vorgänge“ zur Übersicht, der doppelte Knopf in der Kopfzeile entfällt.
 - Behoben: Eine Vollsicherung mit mehr als zehn Vorgängen, die als eigener Arbeitsbereich geöffnet wurde, endete mit „Ungültiges Journal des ZIP-Imports“, und TraceLine startete danach nicht mehr. Die Daten blieben erhalten; eine so blockierte Ablage öffnet diese Version wieder.
-- Die Wiederherstellung nach einem unterbrochenen Import prüft zuerst alle Angaben und lässt sich nach einer erneuten Unterbrechung fortsetzen. Bei Widersprüchen bleibt alles unverändert liegen, und TraceLine nennt beim Start den Ordner, der gesichert werden sollte. Ein intakter Profilkatalog geht dabei nicht verloren.
+- Die Wiederherstellung nach einem unterbrochenen Import prüft zuerst alle Angaben und lässt sich nach einer erneuten Unterbrechung fortsetzen. Bei Widersprüchen bleibt alles unverändert liegen, und TraceLine nennt beim Start den Ordner, der gesichert werden sollte. Ein intakter Profilkatalog geht dabei nicht verloren, abweichende Profilkopien bleiben erhalten.
 - Die KI-Redaktion im Bericht akzeptiert mehr natürliche Umformulierungen, etwa andere Satzstellung, Kurzformen, geteilte Sätze und eigene Felder in anderen Worten. Hinweise nennen die Stelle, die zu prüfen ist, und erscheinen je Abweichung nur einmal: umgekehrte Recherchewege oder Aussagen, veränderte Bewertungen und Anzahlen, vertauschte Angaben, neue Namen, Beteiligte, Kennungen oder Übereinstimmungen. Der Vorschlag bleibt immer sichtbar und lässt sich nach eigener Prüfung übernehmen. Die Prüfung ist eine Hilfe und keine vollständige Faktenkontrolle.
 - „Änderungen“ bündelt Recherche- und KI-Vorschläge. Für die KI-Redaktion lassen sich einzelne Abschnitte auswählen.
 - In den Entitätsdetails lassen sich unter „Bericht“ Formulierungsbausteine an der Schreibstelle einfügen. „Verknüpfung“ ist in drei Fragen gegliedert, seltene Optionen sind eingeklappt.
