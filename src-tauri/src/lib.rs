@@ -1901,9 +1901,14 @@ pub fn run() {
             app.manage(lock);
             // Recover only our explicit restore journal after taking the instance lock.
             let base = path.parent().ok_or("Ungültige Ablage")?;
-            backup::recover(base)?;
-            workspace_import::recover(base)?;
-            workspace_catalog::recover(base)?;
+            if let Err(error) = backup::recover(base)
+                .and_then(|()| workspace_import::recover(base))
+                .and_then(|()| workspace_catalog::recover(base))
+            {
+                use tauri_plugin_dialog::DialogExt;
+                app.dialog().message(format!("TraceLine wurde nicht geöffnet, damit in der Ablage nichts verloren geht. Bitte den Ordner sichern, bevor daran etwas geändert wird.\n\n{error}\n\n{}", base.display())).blocking_show();
+                return Err(error.into());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
