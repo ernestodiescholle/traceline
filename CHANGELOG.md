@@ -2,6 +2,9 @@
 
 ## 0.26.0 · Lokaler Teststand
 
+- Nach einem abgebrochenen ZIP-Import prüft TraceLine die Vorgänge und Zielordner vor der Rücknahme und bewahrt abweichende Profilkopien auf.
+- Die KI-Prüfung unterscheidet beim Zusammenführen von Sätzen besser, welche Angabe verneint wird und welcher Schritt noch offen ist.
+
 - „Bericht“ öffnet direkt das Dokument mit Gliederung, Entitätsdetails, Formulierungsbausteinen und Exportprüfung.
 - Die Gliederung ist von Anfang an farbig: Ohne Kapitel hat jeder Abschnitt seine eigene Farbe, ein Kapitel teilt seine Farbe mit allem, was dazugehört. Unterkapitel und Einträge sind eingerückt und mit Linien verbunden.
 - Jede OSINT-Entität kann bis zu 20 eigene Felder mit frei gewähltem Namen erhalten. Sie erscheinen auf der Karte, in der Suche und im Bericht; die lokale KI übernimmt sie, und ein fehlender oder geänderter Wert im Vorschlag wird gemeldet. Pro Feld lässt sich „Im Bericht ausgeben“ abschalten. Bestehende Vorgänge bleiben unverändert. Schon verwendete Feldnamen des Vorgangs werden zum Anklicken angeboten.

@@ -1234,7 +1234,14 @@
       const nouns = nounsOf(line), named = (value, noun) => says(value, noun) || (value.match(/\p{Lu}\p{L}{5,}/gu) || []).some(word => rootOf(word).length > 5 && noun.startsWith(rootOf(word)));
       const listed = lines => lines.filter(value => named(value, nouns[0]));
       if (absent.test(line) && nouns.length && !sources.some(value => says(value, nouns[0]) && !unsettled.test(value)) && listed(passages).some(value => present.test(value) && nouns.slice(1).every(noun => named(value, noun))) && !listed(passages).some(value => unsettled.test(value))) messages.add(`Im Ausgangstext ist das noch offen: ${cite(before[index])}`);
-      if (present.test(line) && !unsettled.test(line) && nouns.length && !listed(sources).some(value => unsettled.test(value)) && listed(passages).length && listed(passages).every(value => coordinated(value).some(clause => named(clause, nouns[0]) && absent.test(clause)))) messages.add(opposite(before[index]));
+      if (present.test(line) && !unsettled.test(line) && nouns.length && !listed(sources).some(value => unsettled.test(value))) {
+        // A completed step in a prepositional phrase is not the outstanding step.
+        const mentions = listed(passages);
+        if (mentions.length && mentions.every(value => coordinated(value).some(clause => {
+          const subject = clause.replace(/(?<!\p{L})(?:trotz|nach|bei)\s+(?:(?:der|dem|einer|einem)\s+)?abgeschlossen\p{L}*\s+[\p{L}-]+/giu, ' ');
+          return named(subject, nouns[0]) && absent.test(subject);
+        }))) messages.add(opposite(before[index]));
+      }
       // "sollen geprüft werden" is a plan, "wurden geprüft" is done.
       const plan = /(?<!\p{L})soll(?:en)?\s[^.!?]*?(\p{Ll}{4,})\s+werden(?!\p{L})/iu.exec(line)?.[1]
         || (/empf(?:ohlen|iehlt)|angeregt/iu.test(line) && /(\p{Ll}{4,}en)\s+zu\s+lassen|(?<!\p{L})zu\s+(\p{Ll}{4,}en)|(?<!\p{L})\p{Lu}\p{L}{3,}ung/u.exec(line)?.slice(0, 3).reverse().find(Boolean));
@@ -1269,8 +1276,12 @@
       });
       if (found !== undefined) messages.add(opposite(before[found]));
     }
+    // "ohne Anmeldung" qualifies the login, not "öffentlich" in the same sentence.
+    const negated = line => /(?<!\p{L})(?:nicht|kein\p{L}*|weder|ohne)(?!\p{L})/iu.test(
+      line.replace(/(?<!\p{L})[Oo]hne\s+\p{Lu}[\p{L}-]+/gu, ' ')
+    );
     for (const [same, other] of opposites) {
-      const sign = line => same.test(line) === other.test(line) ? 0 : (same.test(line) ? 1 : -1) * (/(?<!\p{L})(?:nicht|kein\p{L}*|weder|ohne)(?!\p{L})/iu.test(line) ? -1 : 1);
+      const sign = line => same.test(line) === other.test(line) ? 0 : (same.test(line) ? 1 : -1) * (negated(line) ? -1 : 1);
       const only = lines => { const signs = [...new Set(lines.flatMap(coordinated).map(sign).filter(Boolean))]; return signs.length === 1 ? signs[0] : 0; };
       if (only(sources) && only(sources) === -only(told)) messages.add(opposite(before[sources.findIndex(line => sign(line))]));
     }
