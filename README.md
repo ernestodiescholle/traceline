@@ -24,7 +24,11 @@ So bleibt jedes Ergebnis nachvollziehbar: Im Berichtseditor springst du von eine
 
 https://github.com/user-attachments/assets/4aa4a428-e73a-44fa-8937-16c097b301ba
 
-Neu in 0.26: Der überarbeitete Bericht im Film, zu sehen in den [Release-Notizen zu 0.26.0](https://github.com/ernestodiescholle/traceline/releases/tag/0.26.0).
+### Der neue Berichtseditor in TraceLine 0.26
+
+https://github.com/user-attachments/assets/9eaf425c-e8f8-4c48-b519-b5389de07a62
+
+[Release-Notizen zu 0.26.0](https://github.com/ernestodiescholle/traceline/releases/tag/0.26.0)
 
 ## Herunterladen
 
