@@ -185,10 +185,42 @@ pub(super) fn recover(base: &Path) -> Result<(), String> {
     tests::power()?;
     fs::remove_file(path).map_err(err)?;
     backup::sync_dir(base)?;
-    if disposable {
+    if disposable && known_staging_layout(&stage) {
         let _ = fs::remove_dir_all(stage);
     }
     Ok(())
+}
+
+// A misplaced case or another backup next to the expected files is not ours
+// to delete. Staged cases themselves were checked before the first move.
+fn known_staging_layout(stage: &Path) -> bool {
+    fn known(directory: &Path, child: &str, files: &[&str]) -> bool {
+        fs::read_dir(directory).is_ok_and(|mut entries| {
+            entries.all(|entry| {
+                let Ok(entry) = entry else { return false };
+                let Ok(kind) = entry.file_type() else {
+                    return false;
+                };
+                let name = entry.file_name();
+                if kind.is_dir() {
+                    name == child
+                } else {
+                    kind.is_file() && name.to_str().is_some_and(|name| files.contains(&name))
+                }
+            })
+        })
+    }
+    known(
+        stage,
+        "incoming",
+        &[
+            "commit.json",
+            "commit.json.bak",
+            "previous-profiles.json",
+            "next-profiles.json",
+            "aborted-profiles.json",
+        ],
+    ) && known(&stage.join("incoming"), "Vorgaenge", &["profiles.json"])
 }
 
 /// Distinct ids of this import. Up to 0.25.1 they were sorted as text
@@ -213,20 +245,29 @@ fn same_ids(left: &[String], right: &[String]) -> bool {
 }
 
 /// Folders of this import below a directory, whatever any list says.
-fn folders(directory: &Path, batch: &str) -> Result<HashSet<String>, String> {
+fn folders(directory: &Path, batch: &str, staging: bool) -> Result<HashSet<String>, String> {
+    reject_links(directory)?;
     let mut found = HashSet::new();
     if directory.try_exists().map_err(err)? {
         let prefix = format!("{batch}-case-");
         for entry in fs::read_dir(directory).map_err(err)? {
             let name = entry.map_err(err)?.file_name();
-            found.extend(
-                name.to_str()
-                    .filter(|name| name.starts_with(&prefix))
-                    .map(str::to_owned),
-            );
+            if let Some(id) = name.to_str().filter(|name| name.starts_with(&prefix)) {
+                found.insert(id.to_owned());
+            } else if staging {
+                // Cleanup removes the entire staging tree. Never discard unknown entries.
+                return Err(UNCLEAR.into());
+            }
         }
     }
     Ok(found)
+}
+
+fn checked_project(directory: &Path, id: &str) -> Result<Value, String> {
+    let path = directory.join("project.json");
+    let project = backup::read_json(&path).map_err(|_| UNCLEAR)?;
+    validate_project(&project, id).map_err(|_| UNCLEAR)?;
+    Ok(project)
 }
 
 /// The import is committed. Says whether the staging folder is disposable: it
@@ -246,7 +287,7 @@ fn check_committed(
     // A listed case may be gone: a store that 0.25.1 refused to reopen stayed
     // usable until it was closed. A case still waiting here never arrived.
     let active = catalog(&base.join("profiles.json"))?.ok_or(UNCLEAR)?;
-    if !folders(&stage.join("incoming/Vorgaenge"), batch)?.is_empty()
+    if !folders(&stage.join("incoming/Vorgaenge"), batch, true)?.is_empty()
         || ["next-profiles.json", "aborted-profiles.json"]
             .iter()
             .any(|name| stage.join(name).exists())
@@ -255,11 +296,11 @@ fn check_committed(
     }
     // The catalog has to be the one these cases came with.
     let workspaces = ids_of(&active.value, "workspaces");
-    for id in folders(root, batch)? {
+    for id in folders(root, batch, false)? {
         let directory = root.join(&id);
         reject_links(&directory)?;
         let marker = backup::read_json(&directory.join("import.json")).map_err(|_| UNCLEAR)?;
-        let project = backup::read_json(&directory.join("project.json")).unwrap_or_default();
+        let project = checked_project(&directory, &id)?;
         let workspace = project["workspaceId"].as_str().unwrap_or_default();
         if !ids.contains(&id)
             || marker != batch
@@ -273,9 +314,10 @@ fn check_committed(
     if !previous.try_exists().map_err(err)? {
         return Ok(true);
     }
-    Ok(catalog(&previous).ok().flatten().is_some_and(|previous| {
-        ids_of(&previous.value, "profiles").is_subset(&ids_of(&active.value, "profiles"))
-    }))
+    Ok(catalog(&previous)
+        .ok()
+        .flatten()
+        .is_some_and(|previous| extends(&active.value, &previous.value)))
 }
 
 /// No commit marker: return to the previous state. All evidence is read and
@@ -300,9 +342,9 @@ fn undo_or_finish(
     // full restore. That replaces all cases and the catalog, but not this
     // journal: nothing here belongs to the import any more.
     let incoming = stage.join("incoming/Vorgaenge");
-    let waiting = folders(&incoming, &batch)?;
+    let waiting = folders(&incoming, &batch, true)?;
     let mut unfinished = prepared.is_some() || !waiting.is_empty() || journal.ids.is_empty();
-    let arrived = folders(root, &batch)?;
+    let arrived = folders(root, &batch, false)?;
     for id in &arrived {
         let marker = root.join(id).join("import.json");
         reject_links(&marker)?;
@@ -312,6 +354,10 @@ fn undo_or_finish(
     let active = catalog(&profiles)?;
     if !unfinished && active.is_some() {
         return Ok(false);
+    }
+    // Every rollback needs this directory before the catalog may be moved.
+    if !incoming.is_dir() {
+        return Err(UNCLEAR.into());
     }
     // Each list has to be sound by itself. Only then may they complement each
     // other and the folders on disk, which are independent of both.
@@ -346,11 +392,7 @@ fn undo_or_finish(
         if marker != batch {
             return Err(UNCLEAR.into());
         }
-        projects.push(
-            backup::read_json(&directory.join("project.json"))
-                .ok()
-                .filter(|project| validate_project(project, id).is_ok()),
-        );
+        projects.push(checked_project(directory, id)?);
         if arrived {
             published.push((live, staged));
         }
@@ -408,13 +450,13 @@ fn undo_or_finish(
 fn outcome(
     journal: &Journal,
     [active, previous, next, aborted]: [Option<Catalog>; 4],
-    projects: &[Option<Value>],
+    projects: &[Value],
     everything_arrived: bool,
 ) -> Result<Outcome, String> {
     let batch = journal.batch.as_str();
     let used = |field: &str| -> HashSet<&str> {
-        let projects = projects.iter().flatten();
         projects
+            .iter()
             .filter_map(|project| match field {
                 "profiles" => project["case"]["reportProfileId"].as_str(),
                 _ => project["workspaceId"].as_str(),
@@ -469,11 +511,8 @@ fn outcome(
         (Some(new), None, None, None) if started_empty(new) => Some(Outcome::Remove),
         (Some(new), None, None, None) => {
             let known = |list: &str| used(list).is_subset(&ids_of(&new.value, list));
-            (everything_arrived
-                && projects.iter().all(Option::is_some)
-                && known("profiles")
-                && known("workspaces"))
-            .then_some(Outcome::Finish)
+            (everything_arrived && known("profiles") && known("workspaces"))
+                .then_some(Outcome::Finish)
         }
         (None, None, Some(new), None) | (None, None, None, Some(new)) => {
             started_empty(new).then_some(Outcome::Remove)
@@ -720,8 +759,11 @@ pub(super) fn publish_import(
         Ok(journal) => journal,
         Err(error) => {
             // An I/O error during an atomic journal write can follow its rename.
-            recover(base)?;
-            let _ = fs::remove_dir_all(&stage);
+            if base.join(JOURNAL).try_exists().map_err(err)? {
+                recover(base)?;
+            } else {
+                let _ = fs::remove_dir_all(&stage);
+            }
             return Err(error);
         }
     };
@@ -1181,6 +1223,11 @@ mod tests {
             let staged_case = stage.join("incoming/Vorgaenge").join(&id);
             fs::create_dir_all(&staged_case)?;
             write(&staged_case.join("import.json"), &batch).unwrap();
+            write(
+                &staged_case.join("project.json"),
+                &json!({"id":id,"version":6,"case":{},"modules":[]}),
+            )
+            .unwrap();
             write(&stage.join("next-profiles.json"), &{
                 let mut next = before.clone();
                 next["workspaces"] =
@@ -1768,5 +1815,111 @@ mod tests {
         assert!(!current.0.join(JOURNAL).exists());
         assert_eq!(backup::read_json(&profiles).unwrap(), changed);
         assert!(stage.join("previous-profiles.json").is_file());
+    }
+
+    #[test]
+    fn cleanup_preserves_unexpected_content_beside_staged_cases() {
+        let store = Store::new();
+        let zip = archive(12);
+        fixture(&store, "Bestehend");
+        assert!(with_power(16, || open_zip(&store, &zip)).is_err());
+        let journal = journal_of(&store);
+        let stage = transaction(&store.0, &journal.batch);
+        let misplaced = stage.join("incoming/recovered");
+        fs::rename(store.root().join(&journal.ids[5]), &misplaced).unwrap();
+        let before = snapshot(&misplaced);
+        for _ in 0..2 {
+            recover(&store.0).unwrap();
+            assert_eq!(snapshot(&misplaced), before);
+        }
+    }
+
+    #[test]
+    fn recovery_preserves_earlier_profile_contents() {
+        let zip = archive(12);
+        for legacy in [false, true] {
+            let store = Store::new();
+            let (_, before) = fixture(&store, "Bestehend");
+            assert!(with_power(16, || open_zip(&store, &zip)).is_err());
+            if legacy {
+                without_checksums(&store);
+            }
+            let stage = transaction(&store.0, &journal_of(&store).batch);
+            let path = store.0.join("profiles.json");
+            let mut active = backup::read_json(&path).unwrap();
+            active["profiles"][0]["values"] = json!({});
+            write(&path, &active).unwrap();
+            for _ in 0..2 {
+                recover(&store.0).unwrap();
+                assert_eq!(backup::read_json(&path).unwrap(), active);
+                assert_eq!(
+                    backup::read_json(&stage.join("previous-profiles.json")).unwrap(),
+                    before
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn recovery_checks_case_contents_and_destination_before_renaming() {
+        let zip = archive(12);
+        let source = Store::new();
+        fixture(&source, "Bestehend");
+        assert!(with_power(15, || open_zip(&source, &zip)).is_err());
+        for legacy in [false, true] {
+            for fault in [
+                "directory",
+                "short",
+                "foreign",
+                "renamed",
+                "committed",
+                "staged",
+            ] {
+                let store = copy_store(&source);
+                if legacy {
+                    without_checksums(&store);
+                }
+                let mut journal = journal_of(&store);
+                let stage = transaction(&store.0, &journal.batch);
+                let incoming = stage.join("incoming/Vorgaenge");
+                let live = store.root().join(&journal.ids[5]);
+                match fault {
+                    "directory" | "short" => {
+                        fs::remove_dir(&incoming).unwrap();
+                        if fault == "short" {
+                            journal.ids.pop();
+                            write(&store.0.join(JOURNAL), &journal).unwrap();
+                        }
+                    }
+                    "foreign" | "staged" => {
+                        let path = live.join("project.json");
+                        let mut project = backup::read_json(&path).unwrap();
+                        project["id"] = json!("foreign");
+                        write(&path, &project).unwrap();
+                        if fault == "staged" {
+                            fs::rename(live, incoming.join(&journal.ids[5])).unwrap();
+                        }
+                    }
+                    _ => {
+                        fs::rename(live, incoming.join("recovered")).unwrap();
+                        if fault == "committed" {
+                            fs::rename(
+                                stage.join("commit.json"),
+                                cases(&store.root(), &journal.batch),
+                            )
+                            .unwrap();
+                        } else {
+                            write(&incoming.join("recovered/import.json"), &"import-wrong")
+                                .unwrap();
+                        }
+                    }
+                }
+                let before = snapshot(&store.0);
+                for _ in 0..2 {
+                    assert!(recover(&store.0).is_err(), "{fault}");
+                    assert!(before == snapshot(&store.0), "{fault}");
+                }
+            }
+        }
     }
 }
