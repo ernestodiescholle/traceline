@@ -6,11 +6,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const argument = name => { const index = process.argv.indexOf(name); return index < 0 ? '' : process.argv[index + 1]; };
 const here = path.resolve(import.meta.dirname, '..'), root = path.resolve(argument('--root') || here);
-const { readAppSource } = await import(path.join(root, 'scripts/app-source.mjs'));
+const { readAppSource } = await import(pathToFileURL(path.join(root, 'scripts/app-source.mjs')).href);
 const context = vm.createContext({ console, TextEncoder });
 for (const file of ['report-workspace.js', 'report-text.js', 'local-llm-provider.js']) vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context);
 const app = readAppSource();
