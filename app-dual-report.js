@@ -1,0 +1,1442 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Ernst Schollenberger
+// This file is part of TraceLine by Scholle.
+// Full dual-monitor report window: the main window stays the single authoritative
+// owner of caseStore, project, undo/redo, persistence and native IPC. The second
+// window loads the exact same report editor UI with persistence disabled and
+// exchanges compact, binary-free, revision-checked diffs over BroadcastChannel.
+const DualReport = (() => {
+  const params = new URLSearchParams(location.search);
+  const clientChannel = params.get("dual") === "report" ? params.get("channel") || "" : "";
+  const isClient = /^[a-f0-9]{32}$/.test(clientChannel);
+  const DELETE_MARK = { __tlDelete: true };
+  const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+  const SELECTION_SYNC_KEY = "traceline.dual-selection-sync.v1";
+
+  let host = null;
+  let client = null;
+  let suppressSelectBroadcast = false;
+  let suppressLocalSync = false;
+
+  function loadSelectionSync() {
+    try {
+      const saved = localStorage.getItem(SELECTION_SYNC_KEY);
+      return saved === null ? true : saved === "true";
+    } catch { return true; }
+  }
+
+  function saveSelectionSync(value) {
+    try { localStorage.setItem(SELECTION_SYNC_KEY, String(Boolean(value))); } catch {}
+  }
+
+  function isPlainObject(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+
+  function isDeleteMark(value) {
+    return isPlainObject(value) && value.__tlDelete === true && Object.keys(value).length === 1;
+  }
+
+  function deepClone(value) {
+    return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+  }
+
+  function sameValue(a, b) {
+    if (a === b) return true;
+    if (typeof a !== typeof b || a === null || b === null || typeof a !== "object") return false;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a)) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
+      return true;
+    }
+    const keysA = Object.keys(a).filter((k) => a[k] !== undefined);
+    const keysB = Object.keys(b).filter((k) => b[k] !== undefined);
+    if (keysA.length !== keysB.length) return false;
+    for (const key of keysA) if (!Object.hasOwn(b, key) || !sameValue(a[key], b[key])) return false;
+    return true;
+  }
+
+  function stripBinaries(item) {
+    return JSON.parse(serializeWithoutBinaries(item));
+  }
+
+  function diffObject(base, next) {
+    if (sameValue(base, next)) return undefined;
+    if (!isPlainObject(base) || !isPlainObject(next)) return deepClone(next);
+    const patch = {};
+    let changed = false;
+    for (const key of Object.keys(base)) {
+      if (UNSAFE_KEYS.has(key)) continue;
+      if (!Object.hasOwn(next, key) || next[key] === undefined) {
+        patch[key] = { ...DELETE_MARK };
+        changed = true;
+      }
+    }
+    for (const key of Object.keys(next)) {
+      if (UNSAFE_KEYS.has(key) || next[key] === undefined) continue;
+      if (!Object.hasOwn(base, key) || base[key] === undefined) {
+        patch[key] = deepClone(next[key]);
+        changed = true;
+      } else {
+        const sub = diffObject(base[key], next[key]);
+        if (sub !== undefined) {
+          patch[key] = sub;
+          changed = true;
+        }
+      }
+    }
+    return changed ? patch : undefined;
+  }
+
+  function applyObjectPatch(target, patch) {
+    if (!isPlainObject(target) || !isPlainObject(patch)) return;
+    for (const [key, value] of Object.entries(patch)) {
+      if (UNSAFE_KEYS.has(key)) continue;
+      if (isDeleteMark(value)) delete target[key];
+      else if (isPlainObject(value) && isPlainObject(target[key])) applyObjectPatch(target[key], value);
+      else target[key] = deepClone(value);
+    }
+  }
+
+  function projectToPatchShape(snap) {
+    const modules = {};
+    const order = [];
+    for (const mod of Array.isArray(snap.modules) ? snap.modules : []) {
+      modules[mod.id] = mod;
+      order.push(mod.id);
+    }
+    return {
+      case: snap.case || {},
+      report: snap.report || {},
+      canvas: snap.canvas || { positions: {}, connections: [], groups: [] },
+      moduleOrder: order,
+      modules,
+    };
+  }
+
+  function buildProjectDelta(baseSnap, nextSnap) {
+    const base = projectToPatchShape(baseSnap);
+    const next = projectToPatchShape(nextSnap);
+    const delta = {};
+    const touchedPaths = [];
+    const labels = new Map();
+
+    const casePatch = diffObject(base.case, next.case);
+    if (casePatch) {
+      delta.case = casePatch;
+      for (const key of Object.keys(casePatch)) {
+        const path = `case:${key}`;
+        touchedPaths.push(path);
+        labels.set(path, `Falldaten (${key})`);
+      }
+    }
+
+    const reportPatch = diffObject(base.report, next.report);
+    if (reportPatch) {
+      delta.report = reportPatch;
+      for (const key of Object.keys(reportPatch)) {
+        if (key === "graph" && isPlainObject(reportPatch.graph?.sections)) {
+          for (const secId of Object.keys(reportPatch.graph.sections)) {
+            const path = `report:graph:${secId}`;
+            touchedPaths.push(path);
+            labels.set(path, `Berichtsstand (${secId})`);
+          }
+        } else if (key === "formats" && isPlainObject(reportPatch.formats)) {
+          for (const fKey of Object.keys(reportPatch.formats)) {
+            const path = `report:formats:${fKey}`;
+            touchedPaths.push(path);
+            labels.set(path, `Formatierung (${fKey})`);
+          }
+        } else {
+          const path = `report:${key}`;
+          touchedPaths.push(path);
+          labels.set(path, `Bericht (${key})`);
+        }
+      }
+    }
+
+    const canvasPatch = diffObject(base.canvas, next.canvas);
+    if (canvasPatch) {
+      delta.canvas = canvasPatch;
+      for (const key of Object.keys(canvasPatch)) {
+        const path = `canvas:${key}`;
+        touchedPaths.push(path);
+        labels.set(path, `Canvas (${key})`);
+      }
+    }
+
+    if (!sameValue(base.moduleOrder, next.moduleOrder)) {
+      delta.moduleOrder = next.moduleOrder;
+      touchedPaths.push("moduleOrder");
+      labels.set("moduleOrder", "Reihenfolge der Abschnitte");
+    }
+
+    const modPatches = {};
+    const allIds = new Set([...Object.keys(base.modules), ...Object.keys(next.modules)]);
+    for (const id of allIds) {
+      const oldMod = base.modules[id];
+      const newMod = next.modules[id];
+      if (!newMod) {
+        modPatches[id] = { ...DELETE_MARK };
+        const path = `module:${id}:__deleted`;
+        touchedPaths.push(path);
+        labels.set(path, `Entität entfernt (${oldMod?.values?.reportHeading || oldMod?.type || id})`);
+        continue;
+      }
+      if (!oldMod) {
+        modPatches[id] = { __added: true, module: deepClone(newMod) };
+        const path = `module:${id}:__added`;
+        touchedPaths.push(path);
+        labels.set(path, `Entität hinzugefügt (${newMod.values?.reportHeading || newMod.type || id})`);
+        continue;
+      }
+      const modDiff = diffObject(oldMod, newMod);
+      if (!modDiff) continue;
+      modPatches[id] = modDiff;
+      const displayName = newMod.values?.reportHeading || oldMod.values?.reportHeading || newMod.values?.email || newMod.values?.title || newMod.type || id;
+      for (const key of Object.keys(modDiff)) {
+        if (key === "values" && isPlainObject(modDiff.values)) {
+          for (const vKey of Object.keys(modDiff.values)) {
+            const path = `module:${id}:values:${vKey}`;
+            touchedPaths.push(path);
+            labels.set(path, `${displayName} · ${vKey}`);
+          }
+        } else {
+          const path = `module:${id}:${key}`;
+          touchedPaths.push(path);
+          labels.set(path, `${displayName} · ${key}`);
+        }
+      }
+    }
+    if (Object.keys(modPatches).length) delta.modules = modPatches;
+    return { delta, touchedPaths, labels, hasChanges: touchedPaths.length > 0 };
+  }
+
+  function getValueAtPath(target, path) {
+    const parts = path.split(":");
+    if (parts[0] === "case") return target.case?.[parts[1]];
+    if (parts[0] === "report") {
+      if (parts[1] === "graph") return target.report?.graph?.sections?.[parts[2]];
+      if (parts[1] === "formats") return target.report?.formats?.[parts.slice(2).join(":")];
+      return target.report?.[parts[1]];
+    }
+    if (parts[0] === "canvas") return target.canvas?.[parts[1]];
+    if (parts[0] === "moduleOrder") return target.modules.map((m) => m.id);
+    if (parts[0] === "module") {
+      const mod = target.modules.find((m) => m.id === parts[1]);
+      if (!mod) return undefined;
+      if (parts[2] === "__deleted" || parts[2] === "__added") return mod;
+      if (parts[2] === "values") return mod.values?.[parts[3]];
+      return mod[parts[2]];
+    }
+    return undefined;
+  }
+
+  function extractPatchValueForPath(delta, path) {
+    const parts = path.split(":");
+    if (parts[0] === "case") return delta.case?.[parts[1]];
+    if (parts[0] === "report") {
+      if (parts[1] === "graph") return delta.report?.graph?.sections?.[parts[2]];
+      if (parts[1] === "formats") return delta.report?.formats?.[parts.slice(2).join(":")];
+      return delta.report?.[parts[1]];
+    }
+    if (parts[0] === "canvas") return delta.canvas?.[parts[1]];
+    if (parts[0] === "moduleOrder") return delta.moduleOrder;
+    if (parts[0] === "module") {
+      const mp = delta.modules?.[parts[1]];
+      if (!mp) return undefined;
+      if (isDeleteMark(mp)) return { ...DELETE_MARK };
+      if (mp.__added) return mp.module;
+      if (parts[2] === "values") return mp.values?.[parts[3]];
+      return mp[parts[2]];
+    }
+    return undefined;
+  }
+
+  function mergeAssetBinaries(targetAssets, existingMap) {
+    if (!Array.isArray(targetAssets)) return [];
+    return targetAssets.map((asset) => {
+      const prev = existingMap.get(asset.id);
+      const next = deepClone(asset);
+      if (prev?.dataUrl && !next.dataUrl) next.dataUrl = prev.dataUrl;
+      if (!next.storageRef && prev?.storageRef) next.storageRef = prev.storageRef;
+      return next;
+    });
+  }
+
+  function assetLookup(proj) {
+    const map = new Map();
+    if (!proj?.modules) return map;
+    for (const mod of proj.modules) {
+      for (const a of [...(mod.images || []), ...(mod.attachments || [])]) {
+        if (a?.id) map.set(a.id, a);
+      }
+    }
+    return map;
+  }
+
+  function applyProjectDelta(target, delta, { preservedAssets = assetLookup(target), keepModuleIds = null } = {}) {
+    if (!delta || !target) return { removedIds: [], addedIds: [], changedIds: [] };
+    const removedIds = [];
+    const addedIds = [];
+    const changedIds = [];
+    if (delta.case) applyObjectPatch(target.case, delta.case);
+    if (delta.report) {
+      target.report ||= normalizeReportDocument({});
+      if (isPlainObject(delta.report.graph?.sections)) {
+        target.report.graph ||= { version: 1, sections: Object.create(null) };
+        target.report.graph.sections ||= Object.create(null);
+      }
+      applyObjectPatch(target.report, delta.report);
+    }
+    if (delta.canvas) applyObjectPatch(target.canvas, delta.canvas);
+    if (delta.modules) {
+      for (const [id, modPatch] of Object.entries(delta.modules)) {
+        if (UNSAFE_KEYS.has(id)) continue;
+        if (isDeleteMark(modPatch)) {
+          const idx = target.modules.findIndex((m) => m.id === id);
+          if (idx >= 0) { target.modules.splice(idx, 1); removedIds.push(id); }
+          continue;
+        }
+        if (modPatch?.__added && isPlainObject(modPatch.module)) {
+          if (!target.modules.some((m) => m.id === id)) {
+            const added = deepClone(modPatch.module);
+            added.images = mergeAssetBinaries(added.images, preservedAssets);
+            added.attachments = mergeAssetBinaries(added.attachments, preservedAssets);
+            target.modules.push(added);
+            addedIds.push(id);
+          }
+          continue;
+        }
+        if (keepModuleIds?.has(id)) continue;
+        const mod = target.modules.find((m) => m.id === id);
+        if (!mod) continue;
+        const oldImages = Array.isArray(modPatch.images) ? mergeAssetBinaries(modPatch.images, preservedAssets) : null;
+        const oldAttachments = Array.isArray(modPatch.attachments) ? mergeAssetBinaries(modPatch.attachments, preservedAssets) : null;
+        const copy = { ...modPatch };
+        delete copy.images;
+        delete copy.attachments;
+        applyObjectPatch(mod, copy);
+        if (oldImages) mod.images = oldImages;
+        if (oldAttachments) mod.attachments = oldAttachments;
+        changedIds.push(id);
+      }
+    }
+    if (Array.isArray(delta.moduleOrder)) {
+      const byId = new Map(target.modules.map((m) => [m.id, m]));
+      const ordered = [];
+      for (const id of delta.moduleOrder) {
+        const mod = byId.get(id);
+        if (mod) { ordered.push(mod); byId.delete(id); }
+      }
+      for (const rest of byId.values()) ordered.push(rest);
+      target.modules = ordered;
+    }
+    return { removedIds, addedIds, changedIds };
+  }
+
+  function preserveActiveField(target, delta, activeField) {
+    if (!activeField || !delta?.modules?.[activeField.id]) return delta;
+    const copy = deepClone(delta);
+    const mp = copy.modules[activeField.id];
+    if (!isPlainObject(mp) || isDeleteMark(mp) || mp.__added) return copy;
+    if (activeField.key === "narrative") delete mp.narrative;
+    else if (activeField.key === "reportHeading" && mp.values) {
+      delete mp.values.reportHeading;
+      if (!Object.keys(mp.values).length) delete mp.values;
+    }
+    if (!Object.keys(mp).length) delete copy.modules[activeField.id];
+    if (!Object.keys(copy.modules).length) delete copy.modules;
+    return copy;
+  }
+  function removePathFromDelta(delta, path) {
+    const parts = path.split(":");
+    if (parts[0] === "case" && delta.case) { delete delta.case[parts[1]]; if (!Object.keys(delta.case).length) delete delta.case; }
+    else if (parts[0] === "report" && delta.report) {
+      if (parts[1] === "graph" && delta.report.graph?.sections) {
+        delete delta.report.graph.sections[parts[2]];
+        if (!Object.keys(delta.report.graph.sections).length) delete delta.report.graph;
+      } else if (parts[1] === "formats" && delta.report.formats) {
+        delete delta.report.formats[parts.slice(2).join(":")];
+        if (!Object.keys(delta.report.formats).length) delete delta.report.formats;
+      } else {
+        delete delta.report[parts[1]];
+      }
+      if (!Object.keys(delta.report).length) delete delta.report;
+    } else if (parts[0] === "canvas" && delta.canvas) { delete delta.canvas[parts[1]]; if (!Object.keys(delta.canvas).length) delete delta.canvas; }
+    else if (parts[0] === "moduleOrder") delete delta.moduleOrder;
+    else if (parts[0] === "module" && delta.modules) {
+      const mp = delta.modules[parts[1]];
+      if (!mp) return;
+      if (parts[2] === "__deleted" || parts[2] === "__added" || isDeleteMark(mp) || mp.__added) {
+        delete delta.modules[parts[1]];
+      } else if (parts[2] === "values" && mp.values) {
+        delete mp.values[parts[3]];
+        if (!Object.keys(mp.values).length) delete mp.values;
+      } else {
+        delete mp[parts[2]];
+      }
+      if (mp && !Object.keys(mp).length) delete delta.modules[parts[1]];
+      if (!Object.keys(delta.modules).length) delete delta.modules;
+    }
+  }
+
+  function updateHostButtons() {
+    const btn = document.getElementById("dualReportButton");
+    if (btn) {
+      const open = Boolean(host);
+      btn.hidden = isClient || !hasOsintReport() || typeof BroadcastChannel === "undefined";
+      btn.textContent = open ? "Berichtsfenster zeigen" : "Bericht in eigenem Fenster öffnen";
+      btn.title = open ? "Geöffnetes Berichtsfenster in den Vordergrund holen" : "Vollständigen Berichtseditor in eigenem Fenster öffnen";
+      btn.setAttribute("aria-pressed", String(open));
+    }
+  }
+
+  function applyDualHostUI(open) {
+    document.body.classList.toggle("dual-host-active", Boolean(open));
+    updateHostButtons();
+  }
+
+  // ==================== HOST (MAIN WINDOW) ====================
+  async function openHost({ focusId = null } = {}) {
+    if (isClient || !hasOsintReport() || typeof BroadcastChannel === "undefined") return false;
+    if (host) {
+      if (isDesktopApp) await desktopInvoke("companion_report_focus").catch(() => {});
+      else host.popup?.focus?.();
+      if (focusId) selectFromCanvas(focusId);
+      return true;
+    }
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+    const bus = new BroadcastChannel("tl-report-" + key);
+    const snapshot = stripBinaries(project);
+    const state = {
+      key,
+      bus,
+      caseId: project.id,
+      revision: 1,
+      baseSnap: snapshot,
+      fieldVersions: new Map(),
+      selectionSync: loadSelectionSync(),
+      popup: null,
+      tick: null,
+      flushWaiters: [],
+      pendingFocusId: focusId || selectedModuleId || null,
+      closed: false,
+      lastSeen: Date.now(),
+    };
+    host = state;
+    applyDualHostUI(true);
+
+    // Return main window to full Canvas if report overlay was open.
+    if (!elements.previewOverlay.hidden) {
+      closePreview({ restoreFocus: false });
+    }
+    if (workView !== "canvas") setWorkView("canvas", false);
+    renderCanvas();
+
+    function send(message) {
+      if (host !== state || state.closed) return;
+      try { state.bus.postMessage({ sessionId: state.key, ...message }); } catch (e) { console.error("DualReport host send failed:", e); }
+    }
+
+    function sendSnapshot(reason, extra = {}) {
+      state.caseId = project?.id || "";
+      state.baseSnap = project ? stripBinaries(project) : null;
+      send({
+        type: "snapshot",
+        reason,
+        caseId: state.caseId,
+        revision: state.revision,
+        snapshot: state.baseSnap,
+        selectionSync: state.selectionSync,
+        focusId: state.pendingFocusId,
+        ...extra,
+      });
+      state.pendingFocusId = null;
+    }
+
+    function recordFieldVersions(paths, rev) {
+      for (const p of paths) state.fieldVersions.set(p, rev);
+    }
+
+    function handleClientPatch(data) {
+      if (data.caseId !== project?.id) {
+        send({
+          type: "case-mismatch",
+          opId: data.opId,
+          rejectedCaseId: data.caseId,
+          expectedCaseId: project?.id || "",
+          revision: state.revision,
+        });
+        return;
+      }
+      const patch = data.changes;
+      if (!isPlainObject(patch)) {
+        send({ type: "ack", opId: data.opId, revision: state.revision, applied: false });
+        return;
+      }
+      const baseRevision = Number.isInteger(data.baseRevision) ? data.baseRevision : 0;
+      const force = data.force === true;
+      const { delta: workingDelta } = { delta: deepClone(patch) };
+      const conflicts = [];
+
+      // Collect all candidate paths in this patch.
+      const paths = [];
+      if (isPlainObject(workingDelta.case)) {
+        for (const k of Object.keys(workingDelta.case)) paths.push({ path: `case:${k}`, label: `Falldaten (${k})` });
+      }
+      if (isPlainObject(workingDelta.report)) {
+        for (const k of Object.keys(workingDelta.report)) {
+          if (k === "graph" && isPlainObject(workingDelta.report.graph?.sections)) {
+            for (const sid of Object.keys(workingDelta.report.graph.sections)) paths.push({ path: `report:graph:${sid}`, label: `Berichtsstand (${sid})` });
+          } else if (k === "formats" && isPlainObject(workingDelta.report.formats)) {
+            for (const fk of Object.keys(workingDelta.report.formats)) paths.push({ path: `report:formats:${fk}`, label: `Formatierung (${fk})` });
+          } else {
+            paths.push({ path: `report:${k}`, label: `Bericht (${k})` });
+          }
+        }
+      }
+      if (isPlainObject(workingDelta.canvas)) {
+        for (const k of Object.keys(workingDelta.canvas)) paths.push({ path: `canvas:${k}`, label: `Canvas (${k})` });
+      }
+      if (Array.isArray(workingDelta.moduleOrder)) {
+        paths.push({ path: "moduleOrder", label: "Reihenfolge der Abschnitte" });
+      }
+      if (isPlainObject(workingDelta.modules)) {
+        for (const [id, mp] of Object.entries(workingDelta.modules)) {
+          const mod = project.modules.find((m) => m.id === id);
+          const name = mod ? (moduleTitle(mod) || moduleDisplayLabel(mod)) : id;
+          if (isDeleteMark(mp)) { paths.push({ path: `module:${id}:__deleted`, label: `${name} (entfernt)` }); continue; }
+          if (mp?.__added) { paths.push({ path: `module:${id}:__added`, label: `${name} (neu)` }); continue; }
+          if (!mod) {
+            // Entity was deleted on host while report edited it. Protect deletion and inform report!
+            conflicts.push({
+              path: `module:${id}:__deleted`,
+              kind: "deleted",
+              label: `Entität „${id}“ wurde im Canvas entfernt`,
+              localValue: null,
+              remoteValue: mp,
+            });
+            delete workingDelta.modules[id];
+            continue;
+          }
+          for (const key of Object.keys(mp)) {
+            if (key === "values" && isPlainObject(mp.values)) {
+              for (const vKey of Object.keys(mp.values)) paths.push({ path: `module:${id}:values:${vKey}`, label: `${name} · ${vKey}` });
+            } else {
+              paths.push({ path: `module:${id}:${key}`, label: `${name} · ${key}` });
+            }
+          }
+        }
+      }
+
+      if (!force) {
+        for (const { path, label } of paths) {
+          // Ignore graph metadata conflicts when text/source itself didn't conflict.
+          if (path.startsWith("report:graph:")) continue;
+          const lastRev = state.fieldVersions.get(path) || 0;
+          if (lastRev > baseRevision) {
+            const localValue = getValueAtPath(project, path);
+            const remoteValue = extractPatchValueForPath(workingDelta, path);
+            if (!sameValue(localValue, remoteValue)) {
+              conflicts.push({ path, kind: "modified", label, localValue: deepClone(localValue), remoteValue: deepClone(remoteValue) });
+              removePathFromDelta(workingDelta, path);
+            }
+          }
+        }
+      }
+
+      const backup = stripBinaries(project);
+      const preserved = assetLookup(project);
+      const touched = [];
+      let applied = false;
+      try {
+        const hasRemaining = Object.keys(workingDelta).some((k) => {
+          const v = workingDelta[k];
+          return Array.isArray(v) ? true : (isPlainObject(v) ? Object.keys(v).length > 0 : v !== undefined);
+        });
+        if (hasRemaining) {
+          applyProjectDelta(project, workingDelta, { preservedAssets: preserved });
+          // Normalize report graph sections null-prototype safely.
+          validatePersistedProject(project);
+          const nextSnap = stripBinaries(project);
+          const diffInfo = buildProjectDelta(state.baseSnap, nextSnap);
+          if (diffInfo.hasChanges) {
+            applied = true;
+            state.revision++;
+            recordFieldVersions(diffInfo.touchedPaths, state.revision);
+            state.baseSnap = nextSnap;
+            touched.push(...diffInfo.touchedPaths);
+            suppressLocalSync = true;
+            try {
+              scheduleSave();
+            } finally {
+              suppressLocalSync = false;
+            }
+            // Refresh main canvas / inspector without losing canvas typing focus.
+            const canvasEditing = elements.caseForm?.contains(document.activeElement)
+              || elements.inspector?.contains(document.activeElement);
+            renderCaseForm?.();
+            renderModules?.();
+            if (!canvasEditing && selectedModuleId && project.modules.some((m) => m.id === selectedModuleId)) {
+              renderInspector?.();
+            } else if (selectedModuleId && !project.modules.some((m) => m.id === selectedModuleId)) {
+              selectedModuleId = null;
+              renderInspector?.();
+            }
+          }
+        }
+      } catch (error) {
+        // Roll back invalid patch cleanly without losing existing assets.
+        const restored = mergeHydratedAssets(normalizeProject(backup), project);
+        project = restored;
+        send({ type: "error", opId: data.opId, message: errorText(error, "Änderung konnte nicht übernommen werden."), revision: state.revision });
+        return;
+      }
+
+      if (applied) {
+        // Notify report of committed revision (and any normalized fields like graph).
+        send({
+          type: "ack",
+          opId: data.opId,
+          revision: state.revision,
+          applied: true,
+          snapshotSync: touched.some((p) => p.startsWith("report:graph:")),
+        });
+        // Re-sync report graph entry back if main updated it.
+        const afterSnap = stripBinaries(project);
+        const postDiff = buildProjectDelta(state.baseSnap, afterSnap);
+        if (postDiff.hasChanges) {
+          state.baseSnap = afterSnap;
+          send({ type: "delta", caseId: project.id, revision: state.revision, originOpId: data.opId, changes: postDiff.delta });
+        }
+      } else {
+        send({ type: "ack", opId: data.opId, revision: state.revision, applied: false });
+      }
+
+      if (conflicts.length) {
+        send({
+          type: "conflict",
+          opId: data.opId,
+          caseId: project.id,
+          revision: state.revision,
+          conflicts,
+        });
+      }
+    }
+
+    async function handleRpc(data) {
+      const reply = (result) => send({ ...result, type: "rpc-result", requestId: data.requestId });
+      try {
+        switch (data.method) {
+          case "getAsset": {
+            const target = project?.modules?.flatMap((m) => [...(m.images || []), ...(m.attachments || [])]).find((a) => a.id === data.assetId);
+            if (!target) return reply({ ok: false, error: "Beleg nicht gefunden." });
+            if (!target.dataUrl) await hydrateProjectAssets(project);
+            if (!target.dataUrl) return reply({ ok: false, error: "Belegdaten nicht verfügbar." });
+            return reply({ ok: true, dataUrl: target.dataUrl, mimeType: target.type || "", name: target.name || "" });
+          }
+          case "exportPdf": {
+            if (data.caseId !== project?.id) return reply({ ok: false, error: "Vorgang wurde gewechselt." });
+            if (data.changes) handleClientPatch({ sessionId: state.key, caseId: data.caseId, baseRevision: data.baseRevision ?? state.revision, opId: data.opId || createId(), changes: data.changes });
+            await exportPdfReport();
+            return reply({ ok: true });
+          }
+          case "exportDocx": {
+            if (data.caseId !== project?.id) return reply({ ok: false, error: "Vorgang wurde gewechselt." });
+            if (data.changes) handleClientPatch({ sessionId: state.key, caseId: data.caseId, baseRevision: data.baseRevision ?? state.revision, opId: data.opId || createId(), changes: data.changes });
+            await exportDocxReport();
+            return reply({ ok: true });
+          }
+          case "saveProfiles": {
+            if (!isPlainObject(data.store) || !Array.isArray(data.store.profiles)) return reply({ ok: false, error: "Ungültiger Profilbestand." });
+            profileStore = ProfileStore.normalizeStore(data.store, createId);
+            await persistProfiles(profileStore);
+            send({ type: "profiles-updated", profileStore: deepClone(profileStore) });
+            return reply({ ok: true });
+          }
+          case "openProfileManager": {
+            openProfileManager();
+            return reply({ ok: true });
+          }
+          case "llmStatus": {
+            if (isDesktopApp) await refreshLocalLlmStatus();
+            return reply({ ok: true, settings: deepClone(textGenerationSettings), available: Boolean(isDesktopApp) });
+          }
+          case "llmGenerate": {
+            if (!isDesktopApp) return reply({ ok: false, error: "Lokales Sprachmodell nur in der Desktop-App verfügbar." });
+            const output = await desktopInvoke("local_llm_generate", {
+              ...data.payload,
+              slot: typeof isDocumentationCase === "function" && isDocumentationCase() ? "documentation" : "default",
+            });
+            return reply({ ok: true, output });
+          }
+          case "llmCancel": {
+            if (isDesktopApp) await desktopInvoke("local_llm_cancel").catch(() => {});
+            return reply({ ok: true });
+          }
+          case "openUrl": {
+            if (isDesktopApp && typeof data.url === "string") {
+              await desktopInvoke("open_checklist_url", { url: data.url });
+              return reply({ ok: true });
+            }
+            return reply({ ok: false, error: "Nur in der Desktop-App verfügbar." });
+          }
+          default:
+            return reply({ ok: false, error: "Unbekannte Anfrage." });
+        }
+      } catch (error) {
+        return reply({ ok: false, error: errorText(error) });
+      }
+    }
+
+    bus.onmessage = async ({ data }) => {
+      try {
+      if (!data || host !== state || state.closed) return;
+      state.lastSeen = Date.now();
+      if (data.type === "client-ready") {
+        if (!project || !hasOsintReport()) {
+          send({ type: "case-closed" });
+          return;
+        }
+        send({
+          type: "init",
+          caseId: project.id,
+          revision: state.revision,
+          snapshot: stripBinaries(project),
+          profileStore: deepClone(profileStore),
+          selectionSync: state.selectionSync,
+          isDesktopHost: Boolean(isDesktopApp),
+          textGenerationSettings: deepClone(textGenerationSettings),
+          focusId: state.pendingFocusId,
+        });
+        state.pendingFocusId = null;
+        return;
+      }
+      if (data.sessionId !== state.key) return;
+      switch (data.type) {
+        case "ping":
+          send({ type: "pong", revision: state.revision, caseId: project?.id || "" });
+          break;
+        case "patch":
+          handleClientPatch(data);
+          break;
+        case "flushed": {
+          if (data.changes) handleClientPatch({ ...data, opId: data.opId || createId() });
+          const waiters = state.flushWaiters.splice(0);
+          waiters.forEach((resolve) => resolve());
+          break;
+        }
+        case "history": {
+          if (data.caseId !== project?.id) {
+            send({ type: "case-mismatch", expectedCaseId: project?.id || "", rejectedCaseId: data.caseId, revision: state.revision });
+            return;
+          }
+          if (applyingHistory) return;
+          if (data.action === "undo") await undoProject();
+          else if (data.action === "redo") await redoProject();
+          state.revision++;
+          state.fieldVersions.clear();
+          sendSnapshot("history");
+          break;
+        }
+        case "select": {
+          state.selectionSync = data.selectionSync !== false;
+          saveSelectionSync(state.selectionSync);
+          if (state.selectionSync && data.caseId === project?.id && data.id) {
+            const exists = project.modules.some((m) => m.id === data.id && !isDocumentBlock(m));
+            if (exists) {
+              suppressSelectBroadcast = true;
+              try {
+                if (typeof showReportCardOnCanvas === "function") showReportCardOnCanvas(data.id);
+              } finally {
+                suppressSelectBroadcast = false;
+              }
+            }
+          }
+          break;
+        }
+        case "selection-sync":
+          state.selectionSync = Boolean(data.enabled);
+          saveSelectionSync(state.selectionSync);
+          break;
+        case "rpc":
+          await handleRpc(data);
+          break;
+        case "client-closing":
+          if (data.changes) handleClientPatch({ ...data, opId: data.opId || createId() });
+          if (saveTimer || noteSaveTimer) saveDraft();
+          closeHost(false);
+          break;
+        case "client-closed":
+          closeHost(false);
+          break;
+        default:
+          break;
+      }
+      } catch (error) {
+        console.error("DualReport host message error:", error);
+        showToast("Fehler bei der Synchronisierung: " + errorText(error));
+      }
+    };
+
+    window.addEventListener("pagehide", handleMainPageHide);
+    try {
+      if (isDesktopApp) {
+        await desktopInvoke("companion_report", { channel: key });
+      } else {
+        const popup = window.open("index.html?dual=report&channel=" + key, "traceline-report", "popup,width=1360,height=900");
+        if (!popup) throw new Error("Zweites Fenster bitte im Browser erlauben.");
+        state.popup = popup;
+        state.tick = setInterval(() => {
+          if (popup.closed) closeHost(false);
+        }, 500);
+      }
+    } catch (error) {
+      closeHost(false);
+      showToast(errorText(error));
+      return false;
+    }
+    return true;
+  }
+
+  function handleMainPageHide() {
+    closeHost(true);
+  }
+
+  function closeHost(notify = true) {
+    if (!host) return;
+    const state = host;
+    host = null;
+    state.closed = true;
+    clearInterval(state.tick);
+    window.removeEventListener("pagehide", handleMainPageHide);
+    const waiters = state.flushWaiters.splice(0);
+    waiters.forEach((resolve) => resolve());
+    if (notify) {
+      try { state.bus.postMessage({ type: "host-closing", sessionId: state.key }); } catch {}
+      if (isDesktopApp) desktopInvoke("companion_report", { channel: "" }).catch(() => {});
+      else try { state.popup?.close(); } catch {}
+    }
+    try { state.bus.close(); } catch {}
+    applyDualHostUI(false);
+  }
+
+  function notifyHostSaved() {
+    if (!host || suppressLocalSync || isClient || !project) return;
+    if (project.id !== host.caseId) return;
+    const nextSnap = stripBinaries(project);
+    const { delta, touchedPaths, hasChanges } = buildProjectDelta(host.baseSnap, nextSnap);
+    if (!hasChanges) return;
+    host.revision++;
+    for (const p of touchedPaths) host.fieldVersions.set(p, host.revision);
+    host.baseSnap = nextSnap;
+    try {
+      host.bus.postMessage({
+        type: "delta",
+        sessionId: host.key,
+        caseId: project.id,
+        revision: host.revision,
+        changes: delta,
+      });
+    } catch {}
+  }
+
+  function notifyHostHistoryRestored() {
+    if (!host || isClient || !project) return;
+    host.caseId = project.id;
+    host.revision++;
+    host.fieldVersions.clear();
+    host.baseSnap = stripBinaries(project);
+    try {
+      host.bus.postMessage({
+        type: "snapshot",
+        reason: "history",
+        sessionId: host.key,
+        caseId: project.id,
+        revision: host.revision,
+        snapshot: host.baseSnap,
+        selectionSync: host.selectionSync,
+      });
+    } catch {}
+  }
+
+  async function requestClientFlush(timeoutMs = 450) {
+    if (!host || isClient) return;
+    await new Promise((resolve) => {
+      const done = () => { clearTimeout(timer); resolve(); };
+      const timer = setTimeout(done, timeoutMs);
+      host.flushWaiters.push(done);
+      try { host.bus.postMessage({ type: "request-flush", sessionId: host.key }); } catch { done(); }
+    });
+  }
+
+  function notifyHostCaseSwitched() {
+    if (!host || isClient) return;
+    if (!project || !hasOsintReport()) {
+      host.caseId = "";
+      host.baseSnap = null;
+      host.fieldVersions.clear();
+      try { host.bus.postMessage({ type: "case-closed", sessionId: host.key }); } catch {}
+      return;
+    }
+    host.caseId = project.id;
+    host.revision++;
+    host.fieldVersions.clear();
+    host.baseSnap = stripBinaries(project);
+    try {
+      host.bus.postMessage({
+        type: "case-switched",
+        sessionId: host.key,
+        caseId: project.id,
+        revision: host.revision,
+        snapshot: host.baseSnap,
+        selectionSync: host.selectionSync,
+      });
+    } catch {}
+  }
+
+  function notifyHostProfilesUpdated() {
+    if (!host || isClient) return;
+    try {
+      host.bus.postMessage({
+        type: "profiles-updated",
+        sessionId: host.key,
+        profileStore: deepClone(profileStore),
+      });
+    } catch {}
+  }
+
+  function selectFromCanvas(id) {
+    if (!host || isClient || suppressSelectBroadcast || !host.selectionSync || !id || !project) return;
+    try {
+      host.bus.postMessage({ type: "select", origin: "canvas", sessionId: host.key, caseId: project.id, id });
+    } catch {}
+  }
+
+  // ==================== CLIENT (REPORT WINDOW) ====================
+  function showClientBanner(text, isError = false) {
+    let banner = document.getElementById("dualClientBanner");
+    if (!text) { banner?.remove(); return; }
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.id = "dualClientBanner";
+      banner.setAttribute("role", "status");
+      document.body.prepend(banner);
+    }
+    banner.classList.toggle("error", isError);
+    banner.textContent = text;
+  }
+
+  function showConflictDialog(conflicts, revision) {
+    document.getElementById("dualConflictDialog")?.remove();
+    const dialog = document.createElement("dialog");
+    dialog.id = "dualConflictDialog";
+    dialog.className = "dual-conflict-dialog";
+    const heading = document.createElement("h3");
+    heading.textContent = "Gleichzeitige Änderung erkannt";
+    const intro = document.createElement("p");
+    intro.textContent = "Mindestens ein Feld wurde sowohl im Canvas als auch im Bericht geändert. Beide Fassungen sind geschützt – bitte wählen, welche Fassung übernommen werden soll.";
+    dialog.append(heading, intro);
+
+    const list = document.createElement("div");
+    list.className = "dual-conflict-list";
+    const stringify = (v) => v === undefined ? "(leer)" : typeof v === "string" ? (v || "(leer)") : JSON.stringify(v, null, 2);
+    for (const c of conflicts) {
+      const card = document.createElement("section");
+      card.className = "dual-conflict-item";
+      const title = document.createElement("strong");
+      title.textContent = c.label || c.path;
+      card.append(title);
+      if (c.kind === "deleted") {
+        const msg = document.createElement("p");
+        msg.textContent = "Diese Entität wurde im Canvas entfernt und wird nicht automatisch wiederhergestellt.";
+        card.append(msg);
+      } else {
+        const cols = document.createElement("div");
+        cols.className = "dual-conflict-cols";
+        const left = document.createElement("div");
+        left.innerHTML = `<small>Aktuell im Canvas (gespeichert)</small><pre></pre>`;
+        left.querySelector("pre").textContent = stringify(c.localValue);
+        const right = document.createElement("div");
+        right.innerHTML = `<small>Deine Fassung im Bericht</small><pre></pre>`;
+        right.querySelector("pre").textContent = stringify(c.remoteValue);
+        cols.append(left, right);
+        card.append(cols);
+        const actions = document.createElement("div");
+        actions.className = "dual-conflict-actions";
+        const keepCanvas = document.createElement("button");
+        keepCanvas.type = "button";
+        keepCanvas.className = "button secondary small";
+        keepCanvas.textContent = "Canvas-Fassung behalten";
+        keepCanvas.onclick = () => {
+          applyPathToProject(project, c.path, c.localValue);
+          client.baseSnap = stripBinaries(project);
+          card.remove();
+          DocumentEditor.syncRemote?.();
+          if (!list.children.length) dialog.close();
+        };
+        const takeReport = document.createElement("button");
+        takeReport.type = "button";
+        takeReport.className = "button primary small";
+        takeReport.textContent = "Berichtsfassung übernehmen";
+        takeReport.onclick = () => {
+          const forceDelta = buildSinglePathDelta(c.path, c.remoteValue);
+          sendPatchImmediate(forceDelta, { force: true, baseRevision: revision });
+          card.remove();
+          if (!list.children.length) dialog.close();
+        };
+        actions.append(keepCanvas, takeReport);
+        card.append(actions);
+      }
+      list.append(card);
+    }
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "button secondary";
+    closeBtn.textContent = "Schließen";
+    closeBtn.onclick = () => dialog.close();
+    dialog.append(list, closeBtn);
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
+  function applyPathToProject(target, path, value) {
+    const parts = path.split(":");
+    if (parts[0] === "case") {
+      if (value === undefined) delete target.case[parts[1]];
+      else target.case[parts[1]] = deepClone(value);
+    } else if (parts[0] === "report") {
+      if (parts[1] === "graph") {
+        target.report.graph ||= { version: 1, sections: Object.create(null) };
+        if (value === undefined) delete target.report.graph.sections[parts[2]];
+        else target.report.graph.sections[parts[2]] = deepClone(value);
+      } else if (parts[1] === "formats") {
+        target.report.formats ||= {};
+        const key = parts.slice(2).join(":");
+        if (value === undefined) delete target.report.formats[key];
+        else target.report.formats[key] = deepClone(value);
+      } else {
+        if (value === undefined) delete target.report[parts[1]];
+        else target.report[parts[1]] = deepClone(value);
+      }
+    } else if (parts[0] === "canvas") {
+      if (value === undefined) delete target.canvas[parts[1]];
+      else target.canvas[parts[1]] = deepClone(value);
+    } else if (parts[0] === "moduleOrder" && Array.isArray(value)) {
+      applyProjectDelta(target, { moduleOrder: value });
+    } else if (parts[0] === "module") {
+      const mod = target.modules.find((m) => m.id === parts[1]);
+      if (!mod) return;
+      if (parts[2] === "values") {
+        if (value === undefined) delete mod.values[parts[3]];
+        else mod.values[parts[3]] = deepClone(value);
+      } else {
+        if (value === undefined) delete mod[parts[2]];
+        else mod[parts[2]] = deepClone(value);
+      }
+    }
+  }
+
+  function buildSinglePathDelta(path, value) {
+    const parts = path.split(":");
+    const v = value === undefined ? { ...DELETE_MARK } : deepClone(value);
+    if (parts[0] === "case") return { case: { [parts[1]]: v } };
+    if (parts[0] === "report") {
+      if (parts[1] === "graph") return { report: { graph: { sections: { [parts[2]]: v } } } };
+      if (parts[1] === "formats") return { report: { formats: { [parts.slice(2).join(":")]: v } } };
+      return { report: { [parts[1]]: v } };
+    }
+    if (parts[0] === "canvas") return { canvas: { [parts[1]]: v } };
+    if (parts[0] === "moduleOrder") return { moduleOrder: v };
+    if (parts[0] === "module") {
+      if (parts[2] === "values") return { modules: { [parts[1]]: { values: { [parts[3]]: v } } } };
+      return { modules: { [parts[1]]: { [parts[2]]: v } } };
+    }
+    return {};
+  }
+
+  function sendPatchImmediate(delta, { force = false, baseRevision = client?.revision } = {}) {
+    if (!client || !project) return;
+    const opId = createId();
+    client.inFlightOp = opId;
+    try {
+      client.bus.postMessage({
+        type: "patch",
+        sessionId: client.key,
+        caseId: project.id,
+        baseRevision: baseRevision ?? client.revision,
+        opId,
+        force,
+        changes: delta,
+      });
+    } catch {}
+  }
+
+  function startClient() {
+    if (!isClient) return;
+    document.body.classList.add("dual-report-client");
+    document.title = "TraceLine · Bericht";
+    elements.previewOverlay.hidden = false;
+    elements.previewContent.textContent = "Verbindung zum Hauptfenster wird hergestellt …";
+    elements.saveStatus.textContent = "Mit Hauptfenster verbunden";
+
+    const bus = new BroadcastChannel("tl-report-" + clientChannel);
+    client = {
+      key: clientChannel,
+      bus,
+      caseId: "",
+      revision: 0,
+      baseSnap: null,
+      inFlightOp: null,
+      pendingFlush: false,
+      patchTimer: null,
+      assetCache: new Map(),
+      rpcWaiters: new Map(),
+      selectionSync: loadSelectionSync(),
+      isDesktopHost: false,
+      lastPong: Date.now(),
+      pingTimer: null,
+    };
+
+    function send(msg) {
+      try { client.bus.postMessage({ sessionId: client.key, ...msg }); } catch (e) { console.error("DualReport client send failed:", e); }
+    }
+
+    function sendQueuedPatch() {
+      if (!client || !project || !client.baseSnap || project.id !== client.caseId) return;
+      clearTimeout(client.patchTimer);
+      client.patchTimer = null;
+      if (client.inFlightOp) {
+        client.pendingFlush = true;
+        return;
+      }
+      const nextSnap = stripBinaries(project);
+      const { delta, hasChanges } = buildProjectDelta(client.baseSnap, nextSnap);
+      if (!hasChanges) {
+        client.pendingFlush = false;
+        return;
+      }
+      client.pendingFlush = false;
+      client.optimisticSnap = nextSnap;
+      const opId = createId();
+      client.inFlightOp = opId;
+      send({
+        type: "patch",
+        caseId: client.caseId,
+        baseRevision: client.revision,
+        opId,
+        changes: delta,
+      });
+    }
+
+    client.queuePatch = (immediate = false) => {
+      clearTimeout(client.patchTimer);
+      if (immediate) sendQueuedPatch();
+      else client.patchTimer = setTimeout(sendQueuedPatch, 80);
+    };
+
+    client.flushNow = () => {
+      clearTimeout(client.patchTimer);
+      client.patchTimer = null;
+      sendQueuedPatch();
+    };
+
+    client.rpc = (method, payload = {}) => new Promise((resolve, reject) => {
+      const requestId = createId();
+      const extra = {};
+      if ((method === "exportPdf" || method === "exportDocx") && project && client.baseSnap && project.id === client.caseId) {
+        const diff = buildProjectDelta(client.baseSnap, stripBinaries(project));
+        if (diff.hasChanges) {
+          extra.changes = diff.delta;
+          extra.baseRevision = client.revision;
+          extra.opId = createId();
+        }
+      }
+      const timer = setTimeout(() => {
+        client.rpcWaiters.delete(requestId);
+        reject(new Error("Zeitüberschreitung bei der Antwort vom Hauptfenster."));
+      }, method === "llmGenerate" ? 180000 : method === "exportPdf" || method === "exportDocx" ? 120000 : 15000);
+      client.rpcWaiters.set(requestId, { resolve, reject, timer });
+      send({ type: "rpc", requestId, method, ...payload, ...extra });
+    });
+
+    client.hydrateAssets = async (owner = project) => {
+      if (!owner?.modules || owner.id !== client.caseId) return;
+      const missing = [];
+      for (const mod of owner.modules) {
+        for (const asset of [...(mod.images || []), ...(mod.attachments || [])]) {
+          if (!asset?.id) continue;
+          const cacheKey = `${owner.id}:${asset.id}:${asset.sha256 || ""}`;
+          if (!asset.dataUrl && client.assetCache.has(cacheKey)) {
+            asset.dataUrl = client.assetCache.get(cacheKey);
+          }
+          if (!asset.dataUrl && !asset.missing) missing.push({ asset, cacheKey });
+        }
+      }
+      await Promise.all(missing.map(async ({ asset, cacheKey }) => {
+        try {
+          const result = await client.rpc("getAsset", { assetId: asset.id });
+          if (result?.dataUrl && project === owner) {
+            asset.dataUrl = result.dataUrl;
+            client.assetCache.set(cacheKey, result.dataUrl);
+          }
+        } catch { /* Asset stays unavailable without breaking the report. */ }
+      }));
+    };
+
+    async function loadSnapshotIntoEditor(snapshot, caseId, revision, { focusId = null, reason = "init" } = {}) {
+      showClientBanner("");
+      if (snapshot?.profiles) profileStore = ProfileStore.normalizeStore(snapshot.profiles, createId);
+      const prevAssets = assetLookup(project);
+      project = mergeHydratedAssets(normalizeProject(snapshot), project || { modules: [] });
+      for (const a of [...project.modules.flatMap((m) => [...(m.images || []), ...(m.attachments || [])])]) {
+        const cacheKey = `${caseId}:${a.id}:${a.sha256 || ""}`;
+        if (!a.dataUrl && client.assetCache.has(cacheKey)) a.dataUrl = client.assetCache.get(cacheKey);
+        if (!a.dataUrl && prevAssets.get(a.id)?.dataUrl) a.dataUrl = prevAssets.get(a.id).dataUrl;
+      }
+      caseStore = { version: 6, activeCaseId: project.id, cases: [project] };
+      client.caseId = project.id;
+      client.revision = revision;
+      client.baseSnap = stripBinaries(project);
+      client.inFlightOp = null;
+      client.pendingFlush = false;
+      client.optimisticSnap = null;
+      await client.hydrateAssets(project);
+      if (reason === "history" && DocumentEditor.direct()) {
+        DocumentEditor.syncOwner?.(project);
+        return;
+      }
+      await loadReportPreview(focusId, true);
+    }
+
+    bus.onmessage = async ({ data }) => {
+      try {
+      if (!data || !client) return;
+      if (data.sessionId && data.sessionId !== client.key) return;
+      client.lastPong = Date.now();
+      switch (data.type) {
+        case "init":
+          if (data.profileStore) profileStore = ProfileStore.normalizeStore(data.profileStore, createId);
+          client.isDesktopHost = Boolean(data.isDesktopHost);
+          if (data.textGenerationSettings) textGenerationSettings = data.textGenerationSettings;
+          if (typeof data.selectionSync === "boolean") {
+            client.selectionSync = data.selectionSync;
+            saveSelectionSync(data.selectionSync);
+          }
+          await loadSnapshotIntoEditor(data.snapshot, data.caseId, data.revision, { focusId: data.focusId, reason: "init" });
+          break;
+        case "case-switched":
+          await loadSnapshotIntoEditor(data.snapshot, data.caseId, data.revision, { reason: "switch" });
+          showToast("Vorgang im Hauptfenster gewechselt.");
+          break;
+        case "case-closed":
+          project = null;
+          client.caseId = "";
+          client.baseSnap = null;
+          DocumentEditor.close();
+          elements.previewOverlay.hidden = false;
+          elements.previewContent.textContent = "Im Hauptfenster ist derzeit kein OSINT-Vorgang geöffnet.";
+          break;
+        case "snapshot":
+          await loadSnapshotIntoEditor(data.snapshot, data.caseId, data.revision, { reason: data.reason || "snapshot" });
+          break;
+        case "ack":
+          if (data.opId === client.inFlightOp) {
+            client.inFlightOp = null;
+            if (data.applied && client.optimisticSnap) {
+              client.baseSnap = client.optimisticSnap;
+            }
+            client.optimisticSnap = null;
+            client.revision = Math.max(client.revision, data.revision || client.revision);
+            if (client.pendingFlush) sendQueuedPatch();
+          }
+          break;
+        case "delta": {
+          if (data.caseId !== client.caseId || !project) return;
+          client.revision = Math.max(client.revision, data.revision || client.revision);
+          const preserved = assetLookup(project);
+          const activeField = data.originOpId !== client.inFlightOp ? DocumentEditor.activeEditField?.() : null;
+          const safeDelta = activeField ? preserveActiveField(project, data.changes, activeField) : data.changes;
+          const result = applyProjectDelta(project, safeDelta, { preservedAssets: preserved });
+          // Update baseSnap with the full committed server delta only where client is not actively typing.
+          if (client.baseSnap && !client.optimisticSnap) {
+            const baseHolder = { case: client.baseSnap.case || {}, report: client.baseSnap.report || {}, canvas: client.baseSnap.canvas || {}, modules: client.baseSnap.modules || [] };
+            applyProjectDelta(baseHolder, safeDelta);
+            client.baseSnap.case = baseHolder.case;
+            client.baseSnap.report = baseHolder.report;
+            client.baseSnap.canvas = baseHolder.canvas;
+            client.baseSnap.modules = baseHolder.modules;
+          }
+          await client.hydrateAssets(project);
+          syncReportGraph({ notify: false });
+          if (result.removedIds.length) DocumentEditor.handleRemovedModules?.(result.removedIds);
+          if (data.originOpId !== undefined) return;
+          DocumentEditor.syncRemote?.(result);
+          break;
+        }
+        case "conflict":
+          client.inFlightOp = null;
+          client.optimisticSnap = null;
+          client.revision = Math.max(client.revision, data.revision || client.revision);
+          if (Array.isArray(data.conflicts) && data.conflicts.length) {
+            showConflictDialog(data.conflicts, data.revision);
+          }
+          break;
+        case "case-mismatch":
+          client.inFlightOp = null;
+          client.optimisticSnap = null;
+          showToast("Der Vorgang wurde im Hauptfenster gewechselt. Ungesicherte Änderung wurde nicht auf den falschen Vorgang angewendet.");
+          send({ type: "client-ready" });
+          break;
+        case "request-flush": {
+          clearTimeout(client.patchTimer);
+          client.patchTimer = null;
+          const snap = project && client.baseSnap && project.id === client.caseId ? stripBinaries(project) : null;
+          const diff = snap ? buildProjectDelta(client.baseSnap, snap) : { hasChanges: false };
+          send({
+            type: "flushed",
+            caseId: client.caseId,
+            baseRevision: client.revision,
+            changes: diff.hasChanges ? diff.delta : null,
+          });
+          if (diff.hasChanges) client.baseSnap = snap;
+          break;
+        }
+        case "profiles-updated":
+          if (data.profileStore) {
+            profileStore = ProfileStore.normalizeStore(data.profileStore, createId);
+            DocumentEditor.syncRemote?.();
+          }
+          break;
+        case "select":
+          if (client.selectionSync && data.origin === "canvas" && data.caseId === client.caseId && data.id) {
+            suppressSelectBroadcast = true;
+            try {
+              DocumentEditor.selectFromHost?.(data.id);
+            } finally {
+              suppressSelectBroadcast = false;
+            }
+          }
+          break;
+        case "pong":
+          showClientBanner("");
+          break;
+        case "host-closing":
+          showClientBanner("Das Hauptfenster wurde geschlossen. Änderungen können nicht mehr gespeichert werden.", true);
+          break;
+        case "rpc-result": {
+          const waiter = client.rpcWaiters.get(data.requestId);
+          if (!waiter) return;
+          clearTimeout(waiter.timer);
+          client.rpcWaiters.delete(data.requestId);
+          if (data.ok) waiter.resolve(data);
+          else waiter.reject(new Error(data.error || "Anfrage im Hauptfenster fehlgeschlagen."));
+          break;
+        }
+        case "error":
+          client.inFlightOp = null;
+          client.optimisticSnap = null;
+          showToast(data.message || "Fehler bei der Synchronisierung.");
+          break;
+        default:
+          break;
+      }
+      } catch (error) {
+        console.error("DualReport client message error:", error);
+        showClientBanner("Fehler bei der Synchronisierung: " + errorText(error), true);
+      }
+    };
+
+    client.pingTimer = setInterval(() => {
+      if (!client) return;
+      send({ type: "ping" });
+      if (Date.now() - client.lastPong > 12000) {
+        showClientBanner("Verbindung zum Hauptfenster unterbrochen – bitte Hauptfenster prüfen.", true);
+      }
+    }, 3000);
+
+    window.addEventListener("pagehide", () => {
+      if (!client) return;
+      clearInterval(client.pingTimer);
+      clearTimeout(client.patchTimer);
+      const snap = project && client.baseSnap && project.id === client.caseId ? stripBinaries(project) : null;
+      const diff = snap ? buildProjectDelta(client.baseSnap, snap) : { hasChanges: false };
+      send({
+        type: "client-closing",
+        caseId: client.caseId,
+        baseRevision: client.revision,
+        changes: diff.hasChanges ? diff.delta : null,
+      });
+      try { client.bus.close(); } catch {}
+    });
+
+    send({ type: "client-ready" });
+  }
+
+  function selectFromReport(id) {
+    if (!client || suppressSelectBroadcast || !client.selectionSync || !id || !project) return;
+    try {
+      client.bus.postMessage({
+        type: "select",
+        origin: "report",
+        sessionId: client.key,
+        caseId: project.id,
+        id,
+        selectionSync: client.selectionSync,
+      });
+    } catch {}
+  }
+
+  function setSelectionSync(enabled) {
+    const value = Boolean(enabled);
+    saveSelectionSync(value);
+    if (client) {
+      client.selectionSync = value;
+      try { client.bus.postMessage({ type: "selection-sync", sessionId: client.key, enabled: value }); } catch {}
+    } else if (host) {
+      host.selectionSync = value;
+    }
+  }
+
+  function requestHistory(redo) {
+    if (!client || !project) return;
+    client.flushNow();
+    try {
+      client.bus.postMessage({
+        type: "history",
+        action: redo ? "redo" : "undo",
+        sessionId: client.key,
+        caseId: project.id,
+        baseRevision: client.revision,
+      });
+    } catch {}
+  }
+
+  return {
+    isClient,
+    isHostOpen: () => Boolean(host),
+    isDesktopHost: () => Boolean(client?.isDesktopHost),
+    canUseLocalLlm: () => Boolean(isDesktopApp || client?.isDesktopHost),
+    openHost,
+    closeHost,
+    startClient,
+    queuePatch: (immediate = false) => client?.queuePatch?.(immediate),
+    flushNow: () => client?.flushNow?.(),
+    hydrateAssets: (owner) => client?.hydrateAssets?.(owner),
+    rpc: (method, payload) => client ? client.rpc(method, payload) : Promise.reject(new Error("Kein Hauptfenster verbunden.")),
+    notifyHostSaved,
+    notifyHostHistoryRestored,
+    notifyHostCaseSwitched,
+    notifyHostProfilesUpdated,
+    requestClientFlush,
+    selectFromCanvas,
+    selectFromReport,
+    getSelectionSync: () => client ? client.selectionSync : (host ? host.selectionSync : loadSelectionSync()),
+    setSelectionSync,
+    requestHistory,
+    updateHostButtons,
+  };
+})();

@@ -21,6 +21,7 @@ function errorText(error, fallback = "unbekannter Fehler") {
 }
 
 function writeCaseStore() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) return;
   assertStorageWritable();
   localStorage.setItem(CASE_STORE_KEY, serializeWithoutBinaries(caseStore));
 }
@@ -1619,6 +1620,10 @@ async function persistProjectAssets(item, assetPrefix = "") {
 }
 
 async function hydrateProjectAssets(item) {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    await DualReport.hydrateAssets(item);
+    return item;
+  }
   for (const { asset } of projectAssets(item)) {
     await hydrateAsset(asset, item.id);
   }
@@ -1649,6 +1654,7 @@ function releasePersistedAssetData(item) {
 }
 
 async function persistProjectData(item, assetPrefix = "") {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) return;
   assertStorageWritable();
   await persistProjectAssets(item, assetPrefix);
   assertStorageWritable();
@@ -1658,6 +1664,9 @@ async function persistProjectData(item, assetPrefix = "") {
 }
 
 function loadProfileStore() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    return { version: 2, defaultProfileId: "", profiles: [], phrases: [] };
+  }
   try {
     const parsed = JSON.parse(localStorage.getItem(PROFILE_STORE_KEY) || "null");
     if (parsed && Array.isArray(parsed.profiles)) return ProfileStore.normalizeStore(parsed, createId);
@@ -1671,6 +1680,10 @@ let selectedProfileId = profileStore.defaultProfileId || profileStore.profiles[0
 let profileSaveQueue = Promise.resolve();
 
 async function persistProfiles(store = profileStore) {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    await DualReport.rpc("saveProfiles", { store: JSON.parse(JSON.stringify(store)) });
+    return;
+  }
   assertStorageWritable();
   const snapshot = JSON.stringify(store);
   const save = profileSaveQueue.catch(() => {}).then(async () => {
@@ -1682,8 +1695,10 @@ async function persistProfiles(store = profileStore) {
       showToast("Profil nativ gespeichert; der lokale Übersichtscache konnte nicht aktualisiert werden.");
     }
   });
+  // Also notify an open dual report window when profiles change in the main window.
+  const finishProfiles = () => { if (typeof DualReport !== "undefined") DualReport.notifyHostProfilesUpdated(); };
   profileSaveQueue = save;
-  try { await save; }
+  try { await save; finishProfiles(); }
   catch (error) {
     elements.saveStatus.textContent = "Profil nicht gespeichert";
     showToast(`Profil konnte nicht gespeichert werden: ${errorText(error)}. Bitte erneut speichern.`);
@@ -1947,6 +1962,9 @@ systemThemeMedia.addEventListener?.("change", () => {
 });
 
 function loadCaseStore() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    return { version: 6, activeCaseId: "", cases: [] };
+  }
   try {
     const savedStore = localStorage.getItem(CASE_STORE_KEY);
     if (savedStore) {
@@ -3611,6 +3629,13 @@ async function deleteCase(id) {
 let caseNavigationToken = 0;
 
 async function showDashboard() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    window.close();
+    return;
+  }
+  if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) {
+    await DualReport.requestClientFlush();
+  }
   const token = ++caseNavigationToken;
   previewLoadToken++;
   if (reportRedactionSession?.active) reportRedactionSession.cancelRequested = true;
@@ -3626,6 +3651,9 @@ async function showDashboard() {
   document.documentElement.classList.remove("work-report-root", "canvas-fullscreen-root");
   elements.caseDashboard.hidden = false;
   elements.caseWorkarea.hidden = true;
+  if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) {
+    DualReport.notifyHostCaseSwitched();
+  }
   renderDashboard();
 }
 
@@ -3643,6 +3671,9 @@ function showWorkarea() {
 }
 
 async function openCase(id) {
+  if (typeof DualReport !== "undefined" && DualReport.isHostOpen() && project?.id !== id) {
+    await DualReport.requestClientFlush();
+  }
   const token = ++caseNavigationToken;
   const workspaceId = activeWorkspaceId;
   const stillRequested = () => token === caseNavigationToken && workspaceId === activeWorkspaceId;
@@ -3664,6 +3695,9 @@ async function openCase(id) {
   inspectorTab = "data";
   persistCaseStore();
   showWorkarea();
+  if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) {
+    DualReport.notifyHostCaseSwitched();
+  }
   readPendingCardContents();
   return true;
 }
@@ -4722,7 +4756,8 @@ function hasOsintReport(item = project) {
 }
 
 function applyCaseMode() {
-  document.getElementById('dualReportButton').hidden = !isDesktopApp || !hasOsintReport() || typeof BroadcastChannel === 'undefined';
+  if (typeof DualReport !== "undefined") DualReport.updateHostButtons();
+  else document.getElementById('dualReportButton').hidden = true;
   document.body.classList.toggle("case-mode-documentation", isDocumentationCase());
   elements.canvasQuickAddButton.title = isDocumentationCase() ? "Kärtchen, Notiz, Checkliste, Person oder Datei hinzufügen" : "Entität, Notiz, Checkliste oder Datei hinzufügen";
   const overviewName = isDocumentationCase() ? "Vorgangsübersicht" : "Rechercheübersicht";
@@ -5132,10 +5167,8 @@ elements.canvasTextSmallerButton.addEventListener("click", () => stepCanvasTextS
 elements.canvasTextSizeButton.addEventListener("click", () => setCanvasTextScale(1));
 elements.canvasTextLargerButton.addEventListener("click", () => stepCanvasTextScale(1));
 document.getElementById('dualReportButton').onclick = async () => {
-  if (!hasOsintReport() || !elements.previewOverlay.hidden) return;
-  const owner = project;
-  await openLiveReport();
-  if (owner === project && DocumentEditor.direct()) document.getElementById('openCompanionCanvas')?.click();
+  if (!hasOsintReport()) return;
+  await DualReport.openHost({ focusId: DocumentEditor.direct() ? DocumentEditor.selectedId() : selectedModuleId });
 };
 
 function openLiveReport() {
@@ -5454,11 +5487,15 @@ window.addEventListener("blur", () => {
   nativeCanvasGestureActive = false;
   endCanvasWheelInteraction();
 });
-if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+if ("serviceWorker" in navigator && location.protocol.startsWith("http") && !(typeof DualReport !== "undefined" && DualReport.isClient)) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 
 async function initializePersistentStorage() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    DualReport.startClient();
+    return;
+  }
   document.body.inert = true;
   try {
     if (!isDesktopApp) {

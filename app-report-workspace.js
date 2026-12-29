@@ -148,7 +148,8 @@ function retireLegacyReportTransitions() {
 }
 
 function reportLlmUnavailableReason() {
-  if (!isDesktopApp) return "Die lokale Redaktionshilfe ist in der Desktop-App verfügbar.";
+  const available = isDesktopApp || (typeof DualReport !== "undefined" && DualReport.canUseLocalLlm());
+  if (!available) return "Die lokale Redaktionshilfe ist in der Desktop-App verfügbar.";
   if (textGenerationSettings.provider !== "localLlm") return "Regelbasierter Modus aktiv. Für diese Redaktionshilfe in den Einstellungen „Lokales Sprachmodell“ wählen. Vorhandene Texte bleiben erhalten.";
   if (!textGenerationSettings.model || !["available", "ready"].includes(textGenerationSettings.status) || !textGenerationSettings.runtimeAvailable) return "Bitte zuerst ein lokales Modell in den Einstellungen einrichten und testen.";
   return "";
@@ -185,7 +186,13 @@ async function requestLocalLlmText(messages, maxTokens) {
   if (localLlmGenerationActive) throw new Error("Das lokale Modell bearbeitet bereits einen Auftrag. Bitte warte, bis dieser abgeschlossen ist.");
   localLlmGenerationActive = true;
   // Documentation cases use the optional documentation model when one is chosen.
-  try { return await desktopInvoke("local_llm_generate", { ...messages, maxTokens, slot: typeof isDocumentationCase === "function" && isDocumentationCase() ? "documentation" : "default" }); }
+  try {
+    if (typeof DualReport !== "undefined" && DualReport.isClient) {
+      const result = await DualReport.rpc("llmGenerate", { payload: { ...messages, maxTokens } });
+      return result.output;
+    }
+    return await desktopInvoke("local_llm_generate", { ...messages, maxTokens, slot: typeof isDocumentationCase === "function" && isDocumentationCase() ? "documentation" : "default" });
+  }
   finally { localLlmGenerationActive = false; }
 }
 
@@ -737,7 +744,8 @@ function bindReportRedactionActions(container = elements.reportCanvas) {
     reportRedactionSession.cancelRequested = true;
     button.disabled = true;
     button.textContent = "Wird abgebrochen …";
-    desktopInvoke?.("local_llm_cancel").catch(() => showToast("Abbruch konnte nicht bestätigt werden; der Auftrag bleibt verworfen."));
+    if (typeof DualReport !== "undefined" && DualReport.isClient) DualReport.rpc("llmCancel").catch(() => showToast("Abbruch konnte nicht bestätigt werden; der Auftrag bleibt verworfen."));
+    else desktopInvoke?.("local_llm_cancel").catch(() => showToast("Abbruch konnte nicht bestätigt werden; der Auftrag bleibt verworfen."));
   }));
   container.querySelectorAll("[data-accept-redaction]").forEach((button) => button.addEventListener("click", () => acceptReportRedaction(button.dataset.acceptRedaction)));
   container.querySelectorAll("[data-discard-redaction-proposal]").forEach(button => button.addEventListener("click", () => {

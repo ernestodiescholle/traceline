@@ -1,9 +1,11 @@
 # Änderungen
 
-## 0.27.0 · Testfassung
+## 0.27.0 · Testfassung (v309)
 
+- Quellenangaben: Keine leeren oder nur aus Leerzeichen bestehenden Quellenzeilen mehr; jede Entität mit Quelle bietet „Quelle im Bericht anzeigen“, um dokumentierte Quellen gezielt im Bericht und PDF auszublenden. Bei offenen Rechercheänderungen erklärt ein Hinweis, warum eine zuvor angenommene Quelle noch angezeigt wird, mit direktem Wechsel zur Änderungsprüfung oder Ausblendung.
+- Vollständiger Dual-Monitor-Modus: Über „Bericht in eigenem Fenster öffnen“ (im Canvas oder im Bericht) wird der vollständige Berichtseditor als zweites Fenster ausgelagert, während der vollständige Recherche-Canvas im Hauptfenster aktiv bleibt. Die vereinfachte Canvas-Ansicht aus v308 entfällt.
+- Das Hauptfenster bleibt alleinige Datenhaltung und Speicherinstanz; Änderungen werden live und revisionsgeprüft synchronisiert, Konflikte auf demselben Feld schützen beide Fassungen, und „Auswahl synchronisieren“ ist optional schaltbar.
 - Änderungen in den Entitätsdetails erscheinen direkt im Bericht. Offene Vorschläge bleiben prüfbar.
-- Das zweite Canvas-Fenster unterstützt verschiebbare Karten, Verbindungen und eine optionale gemeinsame Auswahl.
 - In der Kopfzeile lassen sich Profile verwalten und anlegen. Berichtsbilder können skaliert und in bis zu drei Spalten angeordnet werden.
 
 ## 0.26.0 · 23.12.2026 · macOS und Windows

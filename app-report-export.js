@@ -818,6 +818,12 @@ async function availableReportLogo(caseData) {
 }
 
 async function exportDocxReport() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    DualReport.flushNow();
+    try { await DualReport.rpc("exportDocx", { caseId: project?.id || "" }); }
+    catch (error) { showExportError(errorText(error)); }
+    return;
+  }
   if (fullBackupActive) return;
   activeReportExports++;
   const label = "Microsoft-Word-Datei";
@@ -895,6 +901,10 @@ async function loadReportPreview(focusId, direct = false) {
 }
 
 function closePreview({ restoreFocus = true } = {}) {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    window.close();
+    return;
+  }
   previewLoadToken++;
   DocumentEditor.close();
   elements.previewOverlay.hidden = true;
@@ -926,6 +936,20 @@ function keepPdfSectionLeadsTogether(paper) {
 }
 
 async function exportPdfReport() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    DualReport.flushNow();
+    const button = document.querySelector("#systemPrintButton");
+    if (button) { button.disabled = true; button.textContent = "PDF wird erstellt …"; }
+    try {
+      await DualReport.rpc("exportPdf", { caseId: project?.id || "" });
+      showToast("PDF-Export im Hauptfenster ausgeführt");
+    } catch (error) {
+      showExportError(errorText(error));
+    } finally {
+      if (button) { button.disabled = false; button.textContent = "PDF speichern (.pdf)"; }
+    }
+    return;
+  }
   if (fullBackupActive) return;
   activeReportExports++;
   const button = document.querySelector("#systemPrintButton");

@@ -1132,6 +1132,7 @@ function renderCanvas() {
         openCaseDetails();
       } else {
         selectedModuleId = targetId;
+        if (typeof DualReport !== "undefined") DualReport.selectFromCanvas(targetId);
         renderInspector();
         if (wasSelected && event.detail > 1) {
           openModuleDetails(targetId);

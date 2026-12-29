@@ -1881,30 +1881,48 @@ async fn local_llm_test(app: AppHandle, slot: Option<String>) -> Result<String, 
 }
 
 #[tauri::command]
-async fn companion_canvas(window: tauri::WebviewWindow, channel: String) -> Result<(), String> {
+async fn companion_report(window: tauri::WebviewWindow, channel: String) -> Result<(), String> {
     if window.label() != "main" {
         return Err("Nur im Hauptfenster verfügbar".into());
     }
     let app = window.app_handle();
-    if let Some(old) = app.get_webview_window("companion") {
-        old.destroy().map_err(|e| e.to_string())?;
-    }
     if channel.is_empty() {
+        if let Some(old) = app.get_webview_window("report-window") {
+            old.destroy().map_err(|e| e.to_string())?;
+        }
         return Ok(());
     }
     if channel.len() != 32 || !channel.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Ungültige Fensterkennung".into());
     }
+    if let Some(existing) = app.get_webview_window("report-window") {
+        let _ = existing.unminimize();
+        existing.set_focus().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
     tauri::WebviewWindowBuilder::new(
         app,
-        "companion",
-        tauri::WebviewUrl::App(format!("dual.html?channel={channel}").into()),
+        "report-window",
+        tauri::WebviewUrl::App(format!("index.html?dual=report&channel={channel}").into()),
     )
-    .title("TraceLine · Recherche-Canvas")
-    .inner_size(1150.0, 800.0)
+    .title("TraceLine · Bericht")
+    .inner_size(1360.0, 900.0)
+    .min_inner_size(900.0, 600.0)
     .disable_drag_drop_handler()
     .build()
     .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn companion_report_focus(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Nur im Hauptfenster verfügbar".into());
+    }
+    if let Some(existing) = window.app_handle().get_webview_window("report-window") {
+        let _ = existing.unminimize();
+        existing.set_focus().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -1919,7 +1937,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                if let Some(child) = window.app_handle().get_webview_window("companion") {
+                if let Some(child) = window.app_handle().get_webview_window("report-window") {
                     let _ = child.destroy();
                 }
             }
@@ -1947,7 +1965,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            companion_canvas,
+            companion_report,
+            companion_report_focus,
             desktop_storage_info,
             desktop_storage_generation,
             create_full_backup,

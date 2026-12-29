@@ -542,6 +542,10 @@ function inspectorLinkSelectionStart(control) {
 }
 
 function openInspectorWebLink(url) {
+  if (typeof DualReport !== "undefined" && DualReport.isClient && DualReport.isDesktopHost()) {
+    void DualReport.rpc("openUrl", { url: url.href }).catch(() => showToast("Die Webseite konnte nicht geöffnet werden."));
+    return;
+  }
   if (isDesktopApp) {
     void desktopInvoke("open_checklist_url", { url: url.href })
       .catch(() => showToast("Die Webseite konnte nicht geöffnet werden."));
@@ -1077,6 +1081,7 @@ function renderInspector() {
     renderInspector();
     if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();
     scheduleSave();
+    if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.(true);
   });
 
   relationPanel.querySelector('[data-confirm-account-holder]')?.addEventListener('click', () => {
@@ -1095,6 +1100,7 @@ function renderInspector() {
     renderInspector();
     if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();
     scheduleSave();
+    if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.(true);
   });
 
   const reportCheckboxes = [
@@ -1118,6 +1124,7 @@ function renderInspector() {
     updateSourceVisibilityControl(module);
     if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();
     scheduleSave();
+    if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.(true);
   });
   elements.inspector.querySelector("[data-review-pending-source]")?.addEventListener("click", () => {
     if (typeof DocumentEditor !== "undefined" && DocumentEditor.direct()) DocumentEditor.reviewChange(module.id);
@@ -1157,6 +1164,7 @@ function renderInspector() {
     syncReportGraph({ notify: true });
     if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();
     scheduleSave();
+    if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.(true);
   });
   elements.inspector.querySelector("#disconnectExtraRelationButton")?.addEventListener("click", () => removeExtraCanvasConnection(selectedExtraConnectionId));
   elements.inspector.querySelector('#editPersonAssessmentButton')?.addEventListener('click', () => {
@@ -1181,6 +1189,7 @@ function renderInspector() {
     renderInspector();
     if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();
     scheduleSave();
+    if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.(true);
     elements.inspector.querySelector("#derivedFromSelect")?.focus();
   });
 
@@ -1197,6 +1206,7 @@ function renderInspector() {
     renderInspector();
     if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();
     scheduleSave();
+    if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.(true);
   });
   elements.inspector.querySelector("#relationTypeSelect")?.addEventListener("change", (event) => {
     module.values.relationType = event.target.value;
@@ -1204,6 +1214,7 @@ function renderInspector() {
     renderInspector();
     if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();
     scheduleSave();
+    if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.(true);
   });
   elements.inspector.querySelector("#connectionLabelInput")?.addEventListener("input", (event) => {
     module.values.connectionLabel = event.target.value;
@@ -1380,6 +1391,7 @@ function renderInspector() {
     renderInspector();
     if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();
     scheduleSave();
+    if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.(true);
     showToast(proposal.operation === "noteMerge" ? "Notiz wurde in den Berichtstext eingearbeitet" : proposal.operation === "ruleBasedFallback" ? "Regelbasierte Fassung übernommen" : "Vorschlag übernommen");
   });
   elements.inspector.querySelector("#discardNarrativeProposalButton")?.addEventListener("click", () => {

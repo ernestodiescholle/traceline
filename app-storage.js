@@ -72,6 +72,7 @@ async function restoreHistory(snapshot, actionLabel) {
     historySnapshot = projectHistorySnapshot();
     renderAll();
     await persistCaseStore().catch(() => {});
+    if (typeof DualReport !== "undefined") DualReport.notifyHostHistoryRestored();
     showToast(actionLabel);
   } finally {
     applyingHistory = false;
@@ -96,12 +97,21 @@ async function redoProject() {
 }
 
 function scheduleNoteSave() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    elements.saveStatus.textContent = "Übertrage an Hauptfenster …";
+    DualReport.queuePatch(false);
+    return;
+  }
   elements.saveStatus.textContent = 'Ungesicherte Änderung …';
   clearTimeout(noteSaveTimer);
   noteSaveTimer = setTimeout(flushNoteSave, 300);
 }
 
 function flushNoteSave() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    DualReport.flushNow();
+    return;
+  }
   if (!noteSaveTimer) return;
   clearTimeout(noteSaveTimer);
   noteSaveTimer = null;
@@ -109,11 +119,18 @@ function flushNoteSave() {
 }
 
 function scheduleSave() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    syncReportGraph({ notify: false });
+    if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.();
+    DualReport.queuePatch(false);
+    return;
+  }
   clearTimeout(noteSaveTimer);
   noteSaveTimer = null;
   syncReportGraph({ notify: true });
   recordHistoryChange();
   if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.();
+  if (typeof DualReport !== "undefined") DualReport.notifyHostSaved();
   elements.saveStatus.textContent = "Ungesicherte Änderung …";
   updateCaseContext();
   if (!projectIsDetached) {
@@ -128,6 +145,7 @@ function scheduleSave() {
 }
 
 async function persistCaseStore() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) return;
   assertStorageWritable();
   if (!projectIsDetached) {
     caseStore.activeCaseId = project.id;
@@ -140,6 +158,10 @@ async function persistCaseStore() {
 }
 
 function saveDraft() {
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    DualReport.flushNow();
+    return Promise.resolve(true);
+  }
   if (caseArchiveInFlight) return Promise.resolve(false);
   flushNoteSave();
   clearTimeout(saveTimer);

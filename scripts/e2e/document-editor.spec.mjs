@@ -706,22 +706,169 @@ test('live details update images, layout survives transfer without touching orig
   await expect(block.locator('figure')).toHaveCount(3);
 });
 
-test('second canvas selects the same case and closes with the editor',async ({page})=>{
-  await openEditor(page);
-  const popup=page.waitForEvent('popup');
-  await page.getByText('Canvas-Fenster öffnen',{exact:true}).click();
-  const canvas=await popup;
-  await expect(canvas.locator('article.active')).toHaveCount(1);
-  await canvas.locator('#details').click();
-  await expect(page.locator('#liveReportTools')).toBeVisible();
-  await canvas.locator('#sync').uncheck();
-  const before=await canvas.locator('article').count();
-  await canvas.locator('select').selectOption('email');
-  await canvas.locator('#add').click();
-  await expect(canvas.locator('article')).toHaveCount(before+1);
-  await expect(page.locator('#inspector [data-field=email]').first()).toBeVisible();
-  await page.getByText('Canvas-Fenster schließen',{exact:true}).click();
-  await expect.poll(()=>canvas.isClosed()).toBe(true);
+test('full dual-monitor report window shares the authoritative case, syncs live, handles conflicts and preserves canvas',async ({page})=>{
+  const dataUrl = `data:image/png;base64,${(await readFile('assets/qa.png')).toString('base64')}`;
+  await openSyntheticOsint(page, data=>{
+    data.case.authority = 'QA Dual Unit';
+    const offer = data.modules.find(item=>item.id==='syn-offer');
+    if (offer) offer.images = [{id:'dual-pic-1',name:'beleg.png',type:'image/png',dataUrl,caption:'Dual Beleg',includeInReport:true}];
+    const mail = data.modules.find(item=>item.id==='syn-email');
+    if (mail) { mail.values.includeInReport=true; mail.narrative='Mail manuell.'; mail.autoText=false; }
+  });
+  // Main window stays on the full original Canvas.
+  await expect(page.locator('#graphNodes [data-graph-node]').first()).toBeVisible();
+  const openBtn = page.locator('#dualReportButton');
+  await expect(openBtn).toBeVisible();
+  const popupPromise = page.waitForEvent('popup');
+  await openBtn.click();
+  const report = await popupPromise;
+  await report.waitForLoadState('domcontentloaded');
+  await expect(report.locator('#previewContent .module-report').first()).toBeVisible({ timeout: 10000 });
+  await expect(report.locator('#documentActions')).toBeVisible();
+  await expect(report.locator('#dualSelectionSync')).toBeChecked();
+
+  // Main window still shows full original Canvas (no simplified dual canvas).
+  await expect(page.locator('#graphNodes [data-graph-node="syn-offer"]')).toBeVisible();
+  await expect(page.locator('#previewOverlay')).toBeHidden();
+
+  // Report -> Main: editing prose persists in authoritative main window.
+  const mailBlock = report.locator('[data-live-id=syn-email]');
+  await mailBlock.locator('[data-edit-label="Absatz bearbeiten"]').fill('Mail live im zweiten Fenster.');
+  await mailBlock.locator('[data-edit-label="Absatz bearbeiten"]').blur();
+  await expect.poll(()=>page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-email').narrative"))).toBe('Mail live im zweiten Fenster.');
+
+  // Main -> Report: unchecking an image removes it live in the report window.
+  await expect(report.locator('[data-live-id=syn-offer] figure')).toHaveCount(1);
+  await page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-offer').images[0].includeInReport=false; scheduleSave();"));
+  await expect(report.locator('[data-live-id=syn-offer] figure')).toHaveCount(0);
+  await page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-offer').images[0].includeInReport=true; scheduleSave();"));
+  await expect(report.locator('[data-live-id=syn-offer] figure')).toHaveCount(1);
+
+  // Concurrent edits on DIFFERENT entities both succeed without conflict.
+  await page.evaluate(()=>window.eval("(()=>{ const m=project.modules.find(x=>x.id==='syn-offer'); m.values.url=''; m.values.source='Canvas-Quelle'; const e=project.report.graph.sections['syn-offer']; if(e){ e.acceptedSource='Canvas-Quelle'; } scheduleSave(); })()"));
+  await mailBlock.locator('[data-edit-label="Absatz bearbeiten"]').fill('Mail parallel geändert.');
+  await mailBlock.locator('[data-edit-label="Absatz bearbeiten"]').blur();
+  await expect.poll(()=>page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-email').narrative"))).toBe('Mail parallel geändert.');
+  await expect(report.locator('[data-live-id=syn-offer]')).toContainText('Canvas-Quelle');
+  await expect(report.locator('#dualConflictDialog')).toHaveCount(0);
+
+  // Selection sync toggle works in both directions.
+  await report.locator('#dualSelectionSync').uncheck();
+  await report.locator('#dualSelectionSync').check();
+  await page.locator('[data-graph-node="syn-email"]').click();
+  await expect(report.locator('[data-live-id=syn-email]')).toHaveClass(/document-current/);
+
+  // Undo & Redo via report window execute on the authoritative main window.
+  await report.locator('#documentActions button[aria-label="Rückgängig"]').click();
+  await expect.poll(()=>page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-email').narrative"))).not.toBe('Mail parallel geändert.');
+  await report.locator('#documentActions button[aria-label="Wiederholen"]').click();
+  await expect.poll(()=>page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-email').narrative"))).toBe('Mail parallel geändert.');
+
+  // Closing the report window keeps the full Canvas open in main.
+  await report.locator('#closePreviewButton').click();
+  await expect.poll(()=>report.isClosed()).toBe(true);
+  await expect(page.locator('#graphNodes [data-graph-node="syn-offer"]')).toBeVisible();
+  await expect(openBtn).toHaveText('Bericht in eigenem Fenster öffnen');
+
+  // Re-open from inside the Report tab directly.
+  await page.locator('#liveReportButton').click();
+  await expect(page.locator('#openDualReportWindow')).toBeVisible();
+  const secondPopupPromise = page.waitForEvent('popup');
+  await page.locator('#openDualReportWindow').click();
+  const report2 = await secondPopupPromise;
+  await expect(report2.locator('#previewContent .module-report').first()).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('#previewOverlay')).toBeHidden();
+  await expect(page.locator('#graphNodes [data-graph-node="syn-offer"]')).toBeVisible();
+  await report2.close();
+});
+
+test('dual-monitor protects conflicts, entity deletion, case switch, cursor and single-store writes',async ({page})=>{
+  await openSyntheticOsint(page, data=>{
+    const mail = data.modules.find(item=>item.id==='syn-email');
+    if (mail) { mail.values.includeInReport=true; mail.narrative='Starttext Mail.'; mail.autoText=false; }
+  });
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-email]')).toBeVisible({ timeout: 10000 });
+
+  // Track localStorage writes in the report client: case store must never be written there.
+  await report.evaluate(()=>{
+    window.__tlStoreWrites = 0;
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, val) {
+      if (String(key).includes('cases.v2')) window.__tlStoreWrites++;
+      return orig.call(this, key, val);
+    };
+  });
+
+  // Focus preservation: typing in syn-email stays focused while Canvas updates syn-offer.
+  const mailField = report.locator('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+  await mailField.click();
+  await page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-offer').narrative='Geändert im Canvas.'; project.modules.find(m=>m.id==='syn-offer').autoText=false; scheduleSave();"));
+  await expect(report.locator('[data-live-id=syn-offer]')).toContainText('Geändert im Canvas.');
+  await expect(mailField).toBeFocused();
+
+  // Conflict protection: send a stale patch for the SAME field modified on main.
+  const channelKey = new URL(report.url()).searchParams.get('channel');
+  await page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-email').narrative='Canvas-Fassung.'; scheduleSave();"));
+  await report.evaluate(k=>{
+    const ch = new BroadcastChannel('tl-report-' + k);
+    ch.postMessage({
+      type: 'patch',
+      sessionId: k,
+      caseId: 'syn-osint',
+      baseRevision: 1,
+      opId: 'stale-conflict-op',
+      changes: { modules: { 'syn-email': { narrative: 'Bericht-Konfliktfassung.' } } }
+    });
+    ch.close();
+  }, channelKey);
+  await expect(report.locator('#dualConflictDialog')).toBeVisible();
+  await expect(report.locator('#dualConflictDialog')).toContainText('Canvas-Fassung.');
+  await expect(report.locator('#dualConflictDialog')).toContainText('Bericht-Konfliktfassung.');
+  await report.locator('#dualConflictDialog').getByRole('button',{name:'Berichtsfassung übernehmen'}).click();
+  await expect.poll(()=>page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-email').narrative"))).toBe('Bericht-Konfliktfassung.');
+
+  // Entity deletion in Canvas while Details side panel is open in Report closes panel safely.
+  await report.evaluate(()=>window.eval("DocumentEditor.openReview(project.modules.find(m=>m.id==='syn-email'),true)"));
+  await expect(report.locator('#liveReportTools')).toBeVisible();
+  await page.evaluate(()=>window.eval("deleteCanvasModule('syn-email')"));
+  await expect(report.locator('#liveReportTools')).toBeHidden();
+  await expect(report.locator('[data-live-id=syn-email]')).toHaveCount(0);
+
+  // Stale patch carrying wrong caseId is strictly rejected and never corrupts active case.
+  const beforeOffer = await page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-offer').narrative"));
+  await report.evaluate(k=>{
+    const ch = new BroadcastChannel('tl-report-' + k);
+    ch.postMessage({
+      type: 'patch',
+      sessionId: k,
+      caseId: 'wrong-old-case-id',
+      baseRevision: 1,
+      opId: 'wrong-case-op',
+      changes: { modules: { 'syn-offer': { narrative: 'DARF NICHT LANDEN' } } }
+    });
+    ch.close();
+  }, channelKey);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-offer').narrative"))).toBe(beforeOffer);
+
+  // Verify zero direct case store writes happened in the report client.
+  expect(await report.evaluate(()=>window.__tlStoreWrites)).toBe(0);
+
+  // Second click on dual button never opens a duplicate report window.
+  await expect(page.locator('#dualReportButton')).toHaveText('Berichtsfenster zeigen');
+  await page.locator('#dualReportButton').click();
+  expect(page.context().pages()).toHaveLength(2);
+
+  // Closing report window + reload keeps authoritative edits.
+  await report.close();
+  expect(await page.evaluate(()=>window.eval('saveDraft()'))).toBe(true);
+  await page.reload();
+  await page.locator('[data-open-case]').first().click();
+  await expect(page.locator('#graphNodes [data-graph-node="syn-offer"]')).toBeVisible();
+  expect(await page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-offer').narrative"))).toBe('Geändert im Canvas.');
 });
 
 test('header profile management returns to draft',async ({page})=>{
@@ -795,6 +942,7 @@ test('source visibility, empty gmail source, whitespace, figures and stale accep
     entry.status='CURRENT';
     delete entry.proposal;
     scheduleSave();
+    DocumentEditor.saved(true);
   })()`));
   await expect(block.locator('figure .source-line')).toContainText('Quelle: Google Mail');
   await expect(block.locator('.pending-source')).toHaveCount(0);
@@ -845,6 +993,7 @@ test('source visibility, empty gmail source, whitespace, figures and stale accep
     m.values.accessed='2026-12-01T10:15';
     delete m.values.includeSource;
     scheduleSave();
+    DocumentEditor.saved(true);
   })()`));
   await expect(block.locator('.pending-source')).toContainText('Bisherige Quelle „Google Mail“');
   await expect(block.locator('.pending-source')).toContainText('entfernt (leer)');
@@ -865,6 +1014,7 @@ test('source visibility, empty gmail source, whitespace, figures and stale accep
     m.values.includeAccessed=false;
     delete m.values.includeSource;
     scheduleSave();
+    DocumentEditor.saved(true);
   })()`));
   await expect(block.locator('.source-line')).toHaveCount(0);
 });
