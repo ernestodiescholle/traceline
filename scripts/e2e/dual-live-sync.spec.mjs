@@ -666,3 +666,106 @@ test('v317: a report that never starts cannot block shutdown or a new attempt', 
   expect(report.isClosed()).toBe(false);
   await expect(report.locator('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]')).toContainText('Ungesicherter Berichtstext');
 });
+
+test('v318: section-menu stays above hovered next section and canvas narrative edit syncs live while report is unfocused', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const mail = data.modules.find((m) => m.id === 'syn-email');
+    mail.values.includeInReport = true;
+    mail.narrative = 'Ausgangstext für Simultan-Sync.';
+    mail.autoText = false;
+  });
+
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-offer]')).toBeVisible({ timeout: 10000 });
+  await expect(report.locator('[data-live-id=syn-email]')).toBeVisible();
+
+  // 1. Open "Mehr ▾" menu on syn-offer, keep viewport steady, hover the next section (syn-email), verify menu stays on top.
+  const offerBlock = report.locator('[data-live-id=syn-offer]');
+  await offerBlock.scrollIntoViewIfNeeded();
+  await offerBlock.locator('[data-edit-label="Absatz bearbeiten"]').click();
+  const handle = offerBlock.locator('.section-handle');
+  if (await handle.isVisible()) await handle.click();
+  await offerBlock.getByText('Mehr ▾').click();
+  const menu = offerBlock.locator('.section-menu');
+  await expect(menu).toBeVisible();
+  const menuTarget = await menu.evaluate((menuEl) => {
+    const target = [...menuEl.querySelectorAll('button')].at(-1);
+    const r = target.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, articleZ: getComputedStyle(menuEl.closest('article')).zIndex };
+  });
+  expect(menuTarget.articleZ).toBe('6');
+  // Move pointer directly over the next section's exposed area (no scroll!) so :hover activates on syn-email.
+  const emailBox = await report.locator('[data-live-id=syn-email]').boundingBox();
+  if (emailBox) await report.mouse.move(emailBox.x + 20, Math.min(980, emailBox.y + 10));
+  const hitInsideMenu = await report.evaluate(({ x, y }) => {
+    const menuEl = document.querySelector('[data-live-id=syn-offer] .section-menu');
+    const hit = document.elementFromPoint(x, y);
+    return Boolean(menuEl && !menuEl.hidden && hit && menuEl.contains(hit));
+  }, menuTarget);
+  expect(hitInsideMenu).toBe(true);
+  await report.keyboard.press('Escape');
+
+  // 2. Simultaneous Canvas -> Report narrative sync when Report still has activeElement but lost window focus.
+  const reportField = report.locator('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+  await reportField.click();
+  await expect(reportField).toBeFocused();
+  await report.evaluate(() => {
+    window.__origHasFocus318 = document.hasFocus.bind(document);
+    document.hasFocus = () => false;
+  });
+
+  await page.locator('[data-graph-node="syn-email"]').click();
+  await page.locator('#toggleInspectorPanelButton').click();
+  await page.locator('#inspector [data-inspector-tab="report"]').click();
+  const inspectorText = page.locator('#module-narrative');
+  await expect(inspectorText).toBeVisible();
+  await inspectorText.click();
+  await inspectorText.fill('Direkt aus Canvas-Details aktualisiert.');
+  await expect(reportField).toContainText('Direkt aus Canvas-Details aktualisiert.', { timeout: 5000 });
+
+  // 3. Reverse direction: Report -> open Canvas Details inspector when Canvas lost window focus.
+  await page.evaluate(() => {
+    window.__origHasFocus318 = document.hasFocus.bind(document);
+    document.hasFocus = () => false;
+  });
+  await report.evaluate(() => {
+    document.hasFocus = window.__origHasFocus318;
+    const field = document.querySelector('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+    field.focus();
+    field.textContent = 'Direkt aus Live-Bericht zurück.';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+  await expect(inspectorText).toHaveValue('Direkt aus Live-Bericht zurück.', { timeout: 5000 });
+
+  // 4. "Im Canvas zeigen" from report "Mehr ▾" menu with selection sync disabled focuses host card without closing report!
+  await report.locator('#dualSelectionSync').uncheck();
+  await expect(report.locator('#dualSelectionSync')).not.toBeChecked();
+  await page.evaluate(() => { window.eval("selectedModuleId = null;"); });
+  const offerBlock2 = report.locator('[data-live-id=syn-offer]');
+  await offerBlock2.locator('[data-edit-label="Absatz bearbeiten"]').click();
+  const handle2 = offerBlock2.locator('.section-handle');
+  if (await handle2.isVisible()) await handle2.click();
+  await offerBlock2.getByText('Mehr ▾').click();
+  await offerBlock2.getByRole('button', { name: 'Im Canvas zeigen', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.eval('selectedModuleId')), { timeout: 5000 }).toBe('syn-offer');
+  expect(report.isClosed()).toBe(false);
+
+  // 5. Resync snapshot during active editing in focused report preserves AND re-queues local unsent edit!
+  await report.evaluate(() => {
+    const field = document.querySelector('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+    field.focus();
+    field.textContent = 'Lokaler Text vor Resync.';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    const ch = new URLSearchParams(location.search).get('channel');
+    const bc = new BroadcastChannel('tl-report-' + ch);
+    bc.postMessage({ type: 'ping', sessionId: ch, caseId: window.eval('project.id'), clientRevision: 0, inFlight: false });
+    bc.close();
+  });
+  await expect.poll(() => page.evaluate(() => window.eval("project.modules.find(m => m.id === 'syn-email')?.narrative")), { timeout: 6000 }).toBe('Lokaler Text vor Resync.');
+
+  const closedPromise = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closedPromise;
+});

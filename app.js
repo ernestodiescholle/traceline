@@ -3635,7 +3635,7 @@ let caseNavigationToken = 0;
 
 async function showDashboard() {
   if (typeof DualReport !== "undefined" && DualReport.isClient) {
-    window.close();
+    DualReport.requestCloseFromClient?.();
     return;
   }
   if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) {

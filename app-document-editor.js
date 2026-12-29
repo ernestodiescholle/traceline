@@ -992,7 +992,14 @@ const DocumentEditor = (() => {
     if (isDocumentBlock(m)) group('Bericht',button('Abschnitt ändern',() => changeKind(m)),...moves,button('Absatz entfernen',() => remove(m)));
     else {
       group('Recherche',button('Canvas-Ausschnitt',() => openSide('canvas',m)),
-        button('Im Canvas zeigen',() => { closePreview({restoreFocus:false}); showReportCardOnCanvas(m.id); }));
+        button('Im Canvas zeigen',() => {
+          if (typeof DualReport !== 'undefined' && DualReport.isClient) {
+            DualReport.showInCanvas?.(m.id);
+            return;
+          }
+          closePreview({restoreFocus:false});
+          showReportCardOnCanvas(m.id);
+        }));
       group('Bericht',button('Berichtstext prüfen',() => openSide('graph',m)),button('Entwurf bearbeiten',() => openSide('draft',m)),...moves,
         button('Aus Bericht entfernen',() => { setReportIncluded(m,false); closeSide(); refresh(null); }));
     }
@@ -1959,6 +1966,16 @@ const DocumentEditor = (() => {
           const activeMod = project.modules.find(item => item.id === id);
           if (old && replacement && activeMod) {
             updateActiveBlockNonEditableParts(old, replacement.node, replacement.row, activeMod);
+            if (typeof DualReport !== 'undefined' && DualReport.isClient && !document.hasFocus()) {
+              const headingEl = old.querySelector('.document-heading');
+              const nextHeading = usedReportHeading(activeMod);
+              if (headingEl && headingEl.textContent !== nextHeading) headingEl.textContent = nextHeading;
+              const textEl = old.querySelector(':scope > p[data-edit-label="Absatz bearbeiten"]');
+              if (textEl && textEl.textContent !== replacement.row.text) {
+                setStyled(textEl, replacement.row.text, reportStyles(replacement.row.text, project.report.formats?.['module:' + activeMod.id]));
+              }
+              old._renderKey = renderKey(replacement.row);
+            }
           }
           prevNode = old || prevNode;
           continue;
@@ -2121,6 +2138,7 @@ const DocumentEditor = (() => {
 
   function activeEditField() {
     if (!active() || !editing()) return null;
+    if (typeof DualReport !== 'undefined' && DualReport.isClient && !document.hasFocus()) return null;
     const el = document.activeElement;
     const article = el?.closest?.('article[data-live-id]');
     if (!article?.dataset?.liveId) return null;

@@ -1,13 +1,14 @@
 # Änderungen
 
-## 0.27.0 · Testfassung (v311)
+## 0.27.0 · 29.12.2026 · macOS und Windows
 
-- Nachbesserung Dual-Monitor-Modus (Codex-Prüfung v310):
-  - P1-1 behoben: Das Berichtsfenster sperrt Eingaben während eines laufenden Flush/Vorgangswechsels und erkennt verspätete Eingaben (`flush-dirty`) über automatischen Re-Flush, sodass keine letzte Texteingabe mehr verloren geht.
-  - P1-2 behoben: Rückkehr zur Übersicht (`showDashboard`) und Arbeitsbereichswechsel (`applyWorkspaceSelection`) leeren das Berichtsfenster zuverlässig (`case-closed`), statt den vorherigen Vorgang erneut zu senden oder das Fenster zu schließen.
-  - P2-1 behoben: Beim Vorgangswechsel werden vorherige DOM-Inhalte, Bilder und Vorschauen sofort geleert, bevor neue Belegbytes geladen werden; symmetrische `sha256`-Prüfung im `getAsset`-RPC.
-  - P2-2 behoben: Bilder, Quellen- und Confidence-Bereiche aktualisieren sich auch im aktuell bearbeiteten Absatz live, ohne Fokus, Cursor oder Textauswahl zu verlieren.
-- Beleg-Isolation, Flush-Bestätigung, bidirektionale Live-Synchronisierung, Quellensteuerung („Quelle im Bericht anzeigen“), Kopfzeilenprofile sowie Bildgrößen/-spalten bleiben vollständig erhalten.
+- **Vollständiger Zweimonitorbetrieb („Bericht in eigenem Fenster öffnen“):** Auf macOS und Windows lässt sich der vollständige Live-Berichtseditor in einem zweiten Fenster neben dem unveränderten Recherche-Canvas öffnen. Das Hauptfenster bleibt die einzige maßgebliche Datenhaltung und Speicherstelle. Änderungen werden bidirektional live synchronisiert; die Auswahl-Synchronisierung bleibt optional abschaltbar.
+- **Datenschutz bei Fensterwechsel, Export und Schließen:** Vorgangswechsel, Arbeitsbereichswechsel, Beenden und PDF-/DOCX-Exporte warten auf bestätigte Übertragung aus dem Berichtsfenster, schützen ungesicherte Eingaben bei Verzögerung, Konflikt oder Verbindungsabbruch und trennen Belegdaten eindeutig pro Vorgang, Arbeitsbereich und Prüfsumme.
+- **Windows-WebView2-Kompatibilität:** Das zweite Berichtsfenster übernimmt dieselben Browser-Argumente wie das Hauptfenster, sodass der Zweimonitorbetrieb unter Windows zuverlässig geöffnet bleibt.
+- **Quellensteuerung im Bericht:** Neue Option „Quelle im Bericht anzeigen“ pro Entität (standardmäßig aktiviert für bestehende Bestände). Leere Quellenfelder erzeugen keine automatischen Anbieter-Ersatzquellen mehr; bei offenen Änderungsvorschlägen wird transparent angezeigt, warum eine frühere Quelle noch im Bericht steht und wie sie ausgeblendet werden kann.
+- **Bilder direkt im Berichtsbereich hinzufügen:** Entitäten und freie Berichtsabschnitte bieten in der Aktionsleiste nun „Bild“. Bei Entitäten wird das Bild unter „Belege“ gespeichert; bei freien Berichtsabschnitten bleibt es ausschließlich im Abschnitt und ist in der Beleggalerie als „Nur Bericht“ gekennzeichnet, ohne im Canvas zu erscheinen.
+- **PDF-Export mit internationalen Schriften:** Nicht-lateinische und rechtsläufige Schriften (z. B. Arabisch, Hebräisch, CJK, Emojis) werden ohne Exportabbruch in hoher Auflösung dargestellt, während reguläre Textabschnitte durchsuchbarer Vektor-Text bleiben.
+- **Bedienung & Darstellung:** Offene Detailbereiche und Scrollpositionen bleiben bei Live-Aktualisierungen erhalten, aufgeklappte Abschnittsmenüs („Mehr ▾“) überlagern benachbarte Abschnitte zuverlässig, „Im Canvas zeigen“ fokussiert die Entität im Hauptfenster ohne das Berichtsfenster zu schließen, und lange Exporte oder Speicherdialoge lösen keine vorzeitige Verbindungswarnung mehr aus.
 
 ## 0.26.0 · 23.12.2026 · macOS und Windows
 

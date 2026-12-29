@@ -592,8 +592,8 @@ const DualReport = (() => {
               suppressLocalSync = false;
             }
             // Refresh main canvas / inspector without losing canvas typing focus.
-            const caseFormEditing = elements.caseForm?.contains(document.activeElement);
-            const inspectorEditing = elements.inspector?.contains(document.activeElement);
+            const caseFormEditing = document.hasFocus() && elements.caseForm?.contains(document.activeElement);
+            const inspectorEditing = document.hasFocus() && elements.inspector?.contains(document.activeElement);
             if (workingDelta.case && !caseFormEditing) renderCaseForm?.();
             renderModules?.();
             if (!inspectorEditing && selectedModuleId && project.modules.some((m) => m.id === selectedModuleId)) {
@@ -914,18 +914,22 @@ const DualReport = (() => {
           break;
         }
         case "select": {
-          state.selectionSync = data.selectionSync !== false;
-          saveSelectionSync(state.selectionSync);
-          const canvasEditing = (elements.inspector?.contains(document.activeElement) || elements.caseForm?.contains(document.activeElement))
+          const isForce = data.force === true;
+          if (!isForce) {
+            state.selectionSync = data.selectionSync !== false;
+            saveSelectionSync(state.selectionSync);
+          }
+          const canvasEditing = document.hasFocus()
+            && (elements.inspector?.contains(document.activeElement) || elements.caseForm?.contains(document.activeElement))
             && document.activeElement?.matches("input,textarea,select,[contenteditable]");
-          if (state.selectionSync && !canvasEditing && data.caseId === project?.id && data.id) {
+          if ((isForce || (state.selectionSync && !canvasEditing)) && data.caseId === project?.id && data.id) {
             const exists = project.modules.some((m) => m.id === data.id && !isDocumentBlock(m));
             if (exists) {
               suppressSelectBroadcast = true;
               try {
                 if (workView === "canvas") {
-                  if (selectedModuleId !== data.id && typeof focusCanvasNode === "function") {
-                    focusCanvasNode(data.id, { fitTarget: false });
+                  if ((isForce || selectedModuleId !== data.id) && typeof focusCanvasNode === "function") {
+                    focusCanvasNode(data.id, { fitTarget: isForce });
                   }
                 } else if (typeof showReportCardOnCanvas === "function") {
                   showReportCardOnCanvas(data.id);
@@ -1468,6 +1472,7 @@ const DualReport = (() => {
       revision: 0,
       baseSnap: null,
       inFlightOp: null,
+      inFlightDeltaPaths: null,
       pendingFlush: false,
       pendingFlushRequests: [],
       pendingFlushSnaps: new Map(),
@@ -1490,6 +1495,62 @@ const DualReport = (() => {
       try { client.bus.postMessage({ sessionId: client.key, ...msg }); } catch (e) { console.error("DualReport client send failed:", e); }
     }
 
+    function stripTouchedPaths(rawDelta, excludedPaths) {
+      if (!isPlainObject(rawDelta) || !excludedPaths?.size) return rawDelta;
+      const out = deepClone(rawDelta);
+      if (isPlainObject(out.case)) {
+        for (const k of Object.keys(out.case)) if (excludedPaths.has(`case:${k}`)) delete out.case[k];
+        if (!Object.keys(out.case).length) delete out.case;
+      }
+      if (isPlainObject(out.report)) {
+        for (const k of Object.keys(out.report)) {
+          if (k === "graph" && isPlainObject(out.report.graph?.sections)) {
+            for (const sid of Object.keys(out.report.graph.sections)) {
+              if (excludedPaths.has(`report:graph:${sid}`)) delete out.report.graph.sections[sid];
+            }
+            if (!Object.keys(out.report.graph.sections).length) delete out.report.graph;
+          } else if (k === "formats" && isPlainObject(out.report.formats)) {
+            for (const fk of Object.keys(out.report.formats)) {
+              if (excludedPaths.has(`report:formats:${fk}`)) delete out.report.formats[fk];
+            }
+            if (!Object.keys(out.report.formats).length) delete out.report.formats;
+          } else if (excludedPaths.has(`report:${k}`)) {
+            delete out.report[k];
+          }
+        }
+        if (!Object.keys(out.report).length) delete out.report;
+      }
+      if (isPlainObject(out.canvas)) {
+        for (const k of Object.keys(out.canvas)) if (excludedPaths.has(`canvas:${k}`)) delete out.canvas[k];
+        if (!Object.keys(out.canvas).length) delete out.canvas;
+      }
+      if (Array.isArray(out.moduleOrder) && excludedPaths.has("moduleOrder")) {
+        delete out.moduleOrder;
+      }
+      if (isPlainObject(out.modules)) {
+        for (const [id, modPatch] of Object.entries(out.modules)) {
+          if (excludedPaths.has(`module:${id}:__deleted`) || excludedPaths.has(`module:${id}:__added`)) {
+            delete out.modules[id];
+            continue;
+          }
+          if (!isPlainObject(modPatch) || modPatch.__added || isDeleteMark(modPatch)) continue;
+          for (const key of Object.keys(modPatch)) {
+            if (key === "values" && isPlainObject(modPatch.values)) {
+              for (const vKey of Object.keys(modPatch.values)) {
+                if (excludedPaths.has(`module:${id}:values:${vKey}`)) delete modPatch.values[vKey];
+              }
+              if (!Object.keys(modPatch.values).length) delete modPatch.values;
+            } else if (excludedPaths.has(`module:${id}:${key}`)) {
+              delete modPatch[key];
+            }
+          }
+          if (!Object.keys(modPatch).length) delete out.modules[id];
+        }
+        if (!Object.keys(out.modules).length) delete out.modules;
+      }
+      return out;
+    }
+
     function sendQueuedPatch() {
       if (!client || !project || !client.baseSnap || project.id !== client.caseId) return;
       clearTimeout(client.patchTimer);
@@ -1499,13 +1560,14 @@ const DualReport = (() => {
         return;
       }
       const nextSnap = stripBinaries(project);
-      const { delta, hasChanges } = buildProjectDelta(client.baseSnap, nextSnap);
+      const { delta, touchedPaths, hasChanges } = buildProjectDelta(client.baseSnap, nextSnap);
       if (!hasChanges) {
         client.pendingFlush = false;
         return;
       }
       client.pendingFlush = false;
       client.optimisticSnap = nextSnap;
+      client.inFlightDeltaPaths = new Set(touchedPaths);
       const opId = createId();
       client.inFlightOp = opId;
       send({
@@ -1748,20 +1810,23 @@ const DualReport = (() => {
       if (sameCaseAndWorkspace && reason === "resync" && DocumentEditor.direct()) {
         const expectedGen = client.loadGeneration;
         client.revision = Math.max(client.revision, revision);
-        const diff = buildProjectDelta(stripBinaries(project), stripBinaries(normalized));
+        const serverSnap = stripBinaries(normalized);
+        const diff = buildProjectDelta(stripBinaries(project), serverSnap);
+        client.baseSnap = serverSnap;
         if (diff.hasChanges) {
           const preserved = assetLookup(project);
           const activeField = DocumentEditor.activeEditField?.();
           const safeDelta = activeField ? preserveActiveField(project, diff.delta, activeField) : diff.delta;
           const result = applyProjectDelta(project, safeDelta, { preservedAssets: preserved });
-          client.baseSnap = stripBinaries(project);
           await client.hydrateAssets(project);
           if (client.loadGeneration !== expectedGen) return;
           syncReportGraph({ notify: false });
           if (result.removedIds.length) DocumentEditor.handleRemovedModules?.(result.removedIds);
           DocumentEditor.syncRemote?.(result);
-        } else {
-          client.baseSnap = stripBinaries(project);
+        }
+        // If an active edit (or unsent local change) was preserved, re-queue it against the new server baseSnap.
+        if (client.baseSnap && buildProjectDelta(client.baseSnap, stripBinaries(project)).hasChanges) {
+          client.queuePatch(false);
         }
         return;
       }
@@ -1834,6 +1899,7 @@ const DualReport = (() => {
         case "ack":
           if (data.opId === client.inFlightOp) {
             client.inFlightOp = null;
+            client.inFlightDeltaPaths = null;
             if (data.applied && client.optimisticSnap) {
               client.baseSnap = client.optimisticSnap;
             }
@@ -1850,15 +1916,19 @@ const DualReport = (() => {
           const activeField = data.originOpId !== client.inFlightOp ? DocumentEditor.activeEditField?.() : null;
           const safeDelta = activeField ? preserveActiveField(project, data.changes, activeField) : data.changes;
           const result = applyProjectDelta(project, safeDelta, { preservedAssets: preserved });
-          // Update baseSnap with the full committed server delta only where client is not actively typing.
-          if (client.baseSnap && !client.optimisticSnap) {
-            const baseHolder = { case: client.baseSnap.case || {}, report: client.baseSnap.report || {}, canvas: client.baseSnap.canvas || {}, modules: client.baseSnap.modules || [] };
-            applyProjectDelta(baseHolder, safeDelta);
-            client.baseSnap.case = baseHolder.case;
-            client.baseSnap.report = baseHolder.report;
-            client.baseSnap.canvas = baseHolder.canvas;
-            client.baseSnap.modules = baseHolder.modules;
-          }
+          // Update baseSnap and optimisticSnap for non-overlapping paths so an in-flight ack cannot drop a host delta.
+          const nonInFlightDelta = client.inFlightDeltaPaths?.size ? stripTouchedPaths(safeDelta, client.inFlightDeltaPaths) : safeDelta;
+          const applyToSnap = (snap) => {
+            if (!snap || !isPlainObject(nonInFlightDelta) || !Object.keys(nonInFlightDelta).length) return;
+            const holder = { case: snap.case || {}, report: snap.report || {}, canvas: snap.canvas || {}, modules: snap.modules || [] };
+            applyProjectDelta(holder, nonInFlightDelta);
+            snap.case = holder.case;
+            snap.report = holder.report;
+            snap.canvas = holder.canvas;
+            snap.modules = holder.modules;
+          };
+          applyToSnap(client.baseSnap);
+          applyToSnap(client.optimisticSnap);
           await client.hydrateAssets(project);
           syncReportGraph({ notify: false });
           if (result.removedIds.length) DocumentEditor.handleRemovedModules?.(result.removedIds);
@@ -1872,6 +1942,7 @@ const DualReport = (() => {
         }
         case "conflict":
           client.inFlightOp = null;
+          client.inFlightDeltaPaths = null;
           client.optimisticSnap = null;
           client.revision = Math.max(client.revision, data.revision || client.revision);
           if (Array.isArray(data.conflicts) && data.conflicts.length) {
@@ -1881,6 +1952,7 @@ const DualReport = (() => {
           break;
         case "case-mismatch":
           client.inFlightOp = null;
+          client.inFlightDeltaPaths = null;
           client.optimisticSnap = null;
           client.lastSyncError = "Der Vorgang wurde im Hauptfenster gewechselt.";
           client.pendingFlushRequests.length = 0;
@@ -1958,6 +2030,7 @@ const DualReport = (() => {
         }
         case "error":
           client.inFlightOp = null;
+          client.inFlightDeltaPaths = null;
           client.optimisticSnap = null;
           client.lastSyncError = data.message || "Synchronisierung fehlgeschlagen.";
           showToast(data.message || "Fehler bei der Synchronisierung.");
@@ -2015,6 +2088,21 @@ const DualReport = (() => {
     });
 
     send({ type: "client-ready" });
+  }
+
+  function showInCanvas(id) {
+    if (!client || !id || !project) return;
+    try {
+      client.bus.postMessage({
+        type: "select",
+        origin: "report",
+        force: true,
+        sessionId: client.key,
+        caseId: project.id,
+        id,
+        selectionSync: client.selectionSync,
+      });
+    } catch {}
   }
 
   function selectFromReport(id) {
@@ -2162,6 +2250,7 @@ const DualReport = (() => {
     focusReportWindow,
     selectFromCanvas,
     selectFromReport,
+    showInCanvas,
     getSelectionSync: () => client ? client.selectionSync : (host ? host.selectionSync : loadSelectionSync()),
     setSelectionSync,
     requestHistory,
