@@ -1812,7 +1812,6 @@ const DocumentEditor = (() => {
       control.classList.add('editor-history');
       tools.append(control);
     }
-    tools.append(gap('editor-line'));
 
     // Rarely used settings share one menu.
     const settings = document.createElement('div'), entries = document.createElement('div');

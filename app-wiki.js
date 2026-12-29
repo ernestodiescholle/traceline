@@ -42,7 +42,6 @@
             { control: "Darstellung (◐)", does: "Schaltet die Oberfläche zwischen „System“, „Hell“ und „Dunkel“ um. Die Einstellung gilt sofort und bleibt dauerhaft lokal gespeichert.", hint: "Nur visuell, beeinflusst keine PDF-Ausgabe" },
             { control: "Vorgänge", does: "Wechselt jederzeit zurück zur lokalen Fallablage (Vorgangsübersicht). Ausstehende Änderungen werden vorher sicher gespeichert.", hint: "Im Dual-Client schließt dies sicher ab" },
             { control: "Neuer Vorgang", does: "Öffnet den Anlege-Dialog für einen neuen OSINT-Recherche- oder Dokumentationsvorgang (optional aus einem Profil oder einer Vorlage).", hint: "Wählt den aktuellen Arbeitsbereich" },
-            { control: "? Hilfe", does: "Öffnet dieses Offline-Wiki direkt im passenden Kapitel zur aktuellen Ansicht.", hint: "Tastenkürzel: F1" },
             { control: "Arbeitsbereich-Chip", does: "Zeigt den aktiven Arbeitsbereich (Name, Farbe und optional Bearbeiter) und öffnet den Wechsler für Arbeitsbereiche oder geöffnete Sicherungen.", hint: "Trennt Vorgänge organisatorisch" },
             { control: "Bericht exportieren", does: "Öffnet den Bericht. Dort kannst du noch schreiben und anschließend die PDF speichern.", hint: "Prüfe vor der Weitergabe die fertige Datei." },
           ],
@@ -58,8 +57,24 @@
             { control: "Checklisten-Vorlagen", does: "Verwaltet wiederverwendbare Aufgabenlisten, die du auf jedem Canvas mit wenigen Klicks anlegen oder als JSON importieren/exportieren kannst.", hint: "Checklisten erscheinen nie im Bericht" },
             { control: "Formulierungsbausteine", does: "Öffnet die globale Baustein-Bibliothek. Bausteine stehen in allen Arbeitsbereichen zur Verfügung.", hint: "Platzhalter wie [Datum] selbst ausfüllen" },
             { control: "Einstellungen", does: "Öffnet die lokalen Einstellungen für Textgenerierung (regelbasiert vs. lokales Sprachmodell) und GGUF-Modelldateien.", hint: "Siehe Kapitel 08 & 10" },
+            { control: "Hilfe & Wiki (F1)", does: "Öffnet dieses Offline-Wiki direkt im passenden Kapitel zur aktuellen Ansicht.", hint: "Tastenkürzel: F1" },
             { control: "Über TraceLine", does: "Zeigt Versionsnummer (0.27.0), Urheberhinweis sowie die mitgelieferten Lizenztexte (GPL-3.0, Drittanbieter, Komponenten).", hint: "Vollständig offline lesbar" },
             { control: "Speicherübersicht", does: "Zeigt im Browser-/Desktopbetrieb die genutzte Speichergröße an (wird nur angezeigt, wenn verfügbar).", hint: "Reine Information" },
+          ],
+        },
+      ],
+      uiFigures: [
+        {
+          id: "ui-dashboard-mehr",
+          pathHint: "Kopfleiste → Mehr → Hilfe & Wiki (F1) / Einstellungen",
+          caption: "Hier findest du Menü „Mehr“, Einstellungen, Wiki und Suche",
+          src: "assets/wiki/ui-dashboard-mehr.png",
+          alt: "Übersicht mit geöffnetem Menü Mehr, Einstellungen, Hilfe & Wiki (F1) und Suchfeld (synthetische Ansicht)",
+          pins: [
+            { n: 1, x: 85.5, y: 5, title: "Menü „Mehr“", label: "Bündelt Einstellungen, Bausteine, Vorlagen und das Offline-Wiki." },
+            { n: 2, x: 84.6, y: 55.4, title: "Einstellungen", label: "Schaltet zwischen regelbasiertem Modus und lokalem Sprachmodell um." },
+            { n: 3, x: 84.6, y: 63.1, title: "Hilfe & Wiki (F1)", label: "Öffnet dieses Handbuch kontextsensitiv zur aktuellen Ansicht." },
+            { n: 4, x: 50.5, y: 74, title: "Globale Suche", label: "Durchsucht Vorgänge, Karten, Werte, URLs und angehängte Belege." },
           ],
         },
       ],
@@ -137,6 +152,21 @@
           ["photo", "Als PNG speichern", "Prüfe die Zusammenstellung und speichere den Steckbrief als Bild."]
         ],
       },
+      uiFigures: [
+        {
+          id: "ui-canvas-uebersichten",
+          pathHint: "Vorgang öffnen → Recherche-Canvas → Übersichten …",
+          caption: "Original-Oberfläche: Kontextleiste, Gruppen und Menü „Übersichten …“",
+          src: "assets/wiki/ui-canvas-uebersichten.png",
+          alt: "Synthetischer Recherche-Canvas mit Kontextleiste, Gruppen und Auswahlmenü Übersichten",
+          pins: [
+            { n: 1, x: 49.9, y: 5, title: "Falldaten", label: "Öffnet links Aktenzeichen, Gegen, Auftrag und Profil." },
+            { n: 2, x: 56, y: 5, title: "Details", label: "Öffnet rechts die vollständigen Angaben der gewählten Karte." },
+            { n: 3, x: 73.9, y: 5, title: "Bericht", label: "Wechselt direkt in den Live-Berichtseditor." },
+            { n: 4, x: 68.8, y: 28, title: "Übersichten …", label: "Startet Rechercheübersicht, Personenübersicht (Steckbrief) und HTML-Export." },
+          ],
+        },
+      ],
       sections: [
         {
           id: "steckbrief",
@@ -240,6 +270,21 @@
           ["eye", "Ausgabe prüfen", "Prüfe „Quelle im Bericht anzeigen“ und die Quellenzeile im fertigen Dokument."]
         ],
       },
+      uiFigures: [
+        {
+          id: "ui-details-quelle",
+          pathHint: "Karte anklicken → Details → Reiter „Daten“",
+          caption: "Wo stelle ich Quelle und Sichtbarkeit im Bericht ein?",
+          src: "assets/wiki/ui-details-quelle.png",
+          alt: "Detailansicht einer synthetischen E-Mail-Karte mit Feld Quelle und Option Quelle im Bericht anzeigen",
+          pins: [
+            { n: 1, x: 16.4, y: 24.5, title: "Reiter „Daten“", label: "Hier stehen Fachfelder, Quelle und eigene Zusatzfelder." },
+            { n: 2, x: 70.8, y: 24.5, title: "Reiter „Belege“", label: "Steuert Abrufdatum, Bilder und Berichtsausgabe pro Beleg." },
+            { n: 3, x: 93.5, y: 51.4, title: "Quelle", label: "Leer = keine Ersatzquelle. Trage nur dokumentierte Quellen ein." },
+            { n: 4, x: 93.5, y: 88.4, title: "Quelle im Bericht anzeigen", label: "Blendet eine dokumentierte Quelle aus, ohne sie intern zu löschen." },
+          ],
+        },
+      ],
       sections: [
         {
           id: "inspector-tabs",
@@ -301,6 +346,21 @@
           ["pdf", "PDF prüfen", "Prüfe den Absatz und das Anlagenverzeichnis. Eine bereits gespeicherte PDF musst du neu erstellen."]
         ],
       },
+      uiFigures: [
+        {
+          id: "ui-beleggalerie",
+          pathHint: "Vorgangsstruktur links → Beleggalerie öffnen",
+          caption: "Original-Oberfläche: Beleggalerie mit Filter und SHA-256-Nachweis",
+          src: "assets/wiki/ui-beleggalerie.png",
+          alt: "Beleggalerie mit Suchfeld, Dateitypfilter, Kacheln und SHA-256-Detailansicht",
+          pins: [
+            { n: 1, x: 60.2, y: 20.4, title: "Suche", label: "Filtert Belege sofort nach Dateiname, Karte oder Quelle." },
+            { n: 2, x: 90.8, y: 20.4, title: "Dateityp", label: "Grenzt die Galerie auf Bilder, PDFs oder weitere Dateitypen ein." },
+            { n: 3, x: 17.5, y: 28.8, title: "Belegkachel", label: "Klick zeigt Details; Doppelklick öffnet die Dateivorschau." },
+            { n: 4, x: 97, y: 26.5, title: "Belegdetails & SHA-256", label: "Zeigt Herkunft, Prüfsumme und den Sprung zur Karte oder zum Absatz." },
+          ],
+        },
+      ],
       callouts: [
         {
           kind: "rule",
@@ -345,6 +405,21 @@
           ["check", "Fassung prüfen", "Vergleiche offene Änderungen, prüfe die Quellen und öffne vor dem Speichern die Exportprüfung."]
         ],
       },
+      uiFigures: [
+        {
+          id: "ui-exporteinstellungen",
+          pathHint: "Bericht → Einstellungen ▾ → Exporteinstellungen",
+          caption: "Original-Oberfläche: Werkzeugleiste und Exporteinstellungen im Bericht",
+          src: "assets/wiki/ui-exporteinstellungen.png",
+          alt: "Live-Berichtseditor mit oberer Werkzeugleiste und geöffneter Seitenleiste Exporteinstellungen",
+          pins: [
+            { n: 1, x: 61.3, y: 9.9, title: "Änderungen", label: "Bündelt Text-, Quellen- und Beschriftungsfreigaben." },
+            { n: 2, x: 76.9, y: 9.9, title: "Exportprüfung", label: "Prüft vor dem PDF-Export auf offene Hinweise und fehlende Angaben." },
+            { n: 3, x: 97, y: 24.1, title: "Exporteinstellungen", label: "Steuert Confidence, Änderungsprüfung, Nummerierung und Anlagenverzeichnis." },
+            { n: 4, x: 97, y: 5, title: "PDF speichern (.pdf)", label: "Erzeugt die fertige PDF mit exakt diesem Stand." },
+          ],
+        },
+      ],
       sections: [
         {
           id: "bericht-toolbar",
@@ -415,6 +490,21 @@
           ["sync", "Auswahl koppeln", "Mit „Auswahl synchronisieren“ folgt die andere Ansicht deiner Auswahl. Ohne Haken bleiben die Inhalte synchron."]
         ],
       },
+      uiFigures: [
+        {
+          id: "ui-dual-monitor",
+          pathHint: "Canvas / Bericht → Bericht in eigenem Fenster öffnen",
+          caption: "Original-Oberfläche: Ausgelagertes Berichtsfenster für den zweiten Monitor",
+          src: "assets/wiki/ui-dual-monitor.png",
+          alt: "Ausgelagertes Berichtsfenster mit Auswahl synchronisieren, Änderungen, Exportprüfung und PDF speichern",
+          pins: [
+            { n: 1, x: 11.9, y: 5.7, title: "Fenster schließen", label: "Bestätigt offene Änderungen und schließt nur das Berichtsfenster." },
+            { n: 2, x: 23.6, y: 5.7, title: "Auswahl synchronisieren", label: "Koppelt Navigation; Daten bleiben auch ohne Haken immer live synchron." },
+            { n: 3, x: 55.7, y: 16, title: "Änderungen", label: "Offene Rechercheänderungen erscheinen live auf dem zweiten Monitor." },
+            { n: 4, x: 97, y: 7.1, title: "PDF speichern (.pdf)", label: "Wartet vor dem Export auf die bestätigte Synchronisierung." },
+          ],
+        },
+      ],
       callouts: [
         {
           kind: "safety",
@@ -465,6 +555,32 @@
           ["folder", "Vorlage", "Über „Mehr“ und „Als Vorlage speichern …“ kannst du eine wiederkehrende Struktur vorbereiten."]
         ],
       },
+      uiFigures: [
+        {
+          id: "ui-einstellungen",
+          pathHint: "Kopfleiste → Mehr → Einstellungen",
+          caption: "Original-Oberfläche: Lokale Einstellungen & KI-Modellverwaltung",
+          src: "assets/wiki/ui-einstellungen.png",
+          alt: "Dialog Einstellungen mit Textgenerierung, Modell auswählen, Modell testen und Dokumentationsmodell",
+          pins: [
+            { n: 1, x: 93.3, y: 27, title: "Textgenerierung", label: "Schaltet zwischen „Regelbasiert“ und „Lokales Sprachmodell“ um." },
+            { n: 2, x: 24.5, y: 79.8, title: "Modell auswählen", label: "Bindet eine lokale GGUF-Datei vollständig offline ein." },
+            { n: 3, x: 42.2, y: 79.8, title: "Modell testen", label: "Prüft Erreichbarkeit und Antwortzeit des lokalen Workers." },
+          ],
+        },
+        {
+          id: "ui-profile",
+          pathHint: "Vorgänge → Verwalten → Profile verwalten",
+          caption: "Original-Oberfläche: Briefkopf- und Bearbeiterprofile verwalten",
+          src: "assets/wiki/ui-profile.png",
+          alt: "Dialog Profile verwalten mit synthetischem Profil Referat Beispiel und Profilangaben",
+          pins: [
+            { n: 1, x: 25.3, y: 15.5, title: "Profil-Liste", label: "Wählt ein gespeichertes Profil für Briefkopf und Bearbeiterdaten." },
+            { n: 2, x: 96.6, y: 20.3, title: "Profilangaben", label: "Name, Organisation, Bearbeiter, Briefkopfzeilen und weiter unten das Logo pflegen." },
+            { n: 3, x: 12.9, y: 19.6, title: "Export / Import", label: "Sichert oder übernimmt Profile auf einen anderen Arbeitsplatz." },
+          ],
+        },
+      ],
       sections: [
         {
           id: "einstellungen-dialog",
@@ -512,6 +628,21 @@
           ["check", "Ausgabe festlegen", "Prüfe „Im Bericht ausgeben“ für jedes Kärtchen und kontrolliere den Verlauf in der Vorgangsübersicht."]
         ],
       },
+      uiFigures: [
+        {
+          id: "ui-dokumentation",
+          pathHint: "Neuer Vorgang → Dokumentation → Kärtchen & Details",
+          caption: "Original-Oberfläche: Dokumentations-Kärtchen, Verbindung und Details",
+          src: "assets/wiki/ui-dokumentation.png",
+          alt: "Synthetischer Dokumentationsvorgang mit zwei verbundenen Kärtchen und Details-Seitenleiste",
+          pins: [
+            { n: 1, x: 66.9, y: 25.2, title: "Vorgangsübersicht", label: "Öffnet den zeitlichen Verlauf und den PNG-Export." },
+            { n: 2, x: 38.5, y: 50.3, title: "Erstes Kärtchen", label: "Trägt Datum, Notiz und angehängte Originaldateien (Anlagennummer)." },
+            { n: 3, x: 60.2, y: 50.3, title: "Folgekärtchen", label: "Über „führte zu“ bzw. einen eigenen Pfeiltext mit dem Vorgänger verknüpft." },
+            { n: 4, x: 97, y: 11.7, title: "Kärtchen-Details", label: "Steuert Datum, Kategorie, Blöcke und „Im Bericht ausgeben“." },
+          ],
+        },
+      ],
       sections: [
         {
           id: "doku-ablauf",
@@ -612,6 +743,20 @@
           kind: "rule",
           title: "Was kann der Empfänger einer HTML-Datei sehen?",
           text: "Eine exportierte HTML-Datei zeigt die Karten, Verbindungen, Gruppen, eingebettete skalierte Bildvorschauen und Hinweise auf Dateianlagen (keine herunterladbaren Originaldateien). Standardmäßig bleiben interne Notizen, Notizzettel und interne eigene Datenfelder ausgeschlossen – erst mit „Interne Notizen und Notizzettel einschließen“ landen sie in der Datei.",
+        },
+      ],
+      uiFigures: [
+        {
+          id: "ui-html-export",
+          pathHint: "Recherche-Canvas → Übersichten … → Canvas als HTML exportieren …",
+          caption: "Original-Oberfläche: Dialog „Canvas als HTML exportieren“",
+          src: "assets/wiki/ui-html-export.png",
+          alt: "Dialog Canvas als HTML exportieren mit Optionen für interne Notizen und Berichtsentitäten",
+          pins: [
+            { n: 1, x: 12.1, y: 52.3, title: "Interne Notizen einschließen", label: "Standardmäßig aus. Erst aktiviert landen Notizzettel & interne Felder im HTML." },
+            { n: 2, x: 12.1, y: 69.2, title: "Nur Entitäten aus dem Bericht", label: "Beschränkt den Export auf Karten, die für den Bericht aktiviert sind." },
+            { n: 3, x: 17.9, y: 85.8, title: "Exportieren", label: "Erzeugt eine einzelne offline lesbare HTML-Datei ohne Originaldateien." },
+          ],
         },
       ],
       sections: [
@@ -720,7 +865,7 @@
     query: "",
     activePin: null,
     returnFocus: null,
-    lightboxPin: null,
+    lightboxFigureId: null,
   };
 
   function wikiElements() {
@@ -744,7 +889,10 @@
   function chapterSearchText(chapter) {
     const parts = [chapter.title, chapter.summary];
     if (chapter.figure) {
-      parts.push(chapter.figure.caption, chapter.figure.alt, ...chapter.figure.pins.map((p) => p.label));
+      parts.push(chapter.figure.caption, chapter.figure.alt, ...chapter.figure.pins.map((p) => `${p.title} ${p.label}`));
+    }
+    for (const uiFig of chapter.uiFigures || []) {
+      parts.push(uiFig.pathHint || "", uiFig.caption, uiFig.alt, ...(uiFig.pins || []).map((p) => `${p.title} ${p.label}`));
     }
     for (const c of chapter.callouts || []) parts.push(c.title, c.text);
     for (const s of chapter.sections || []) {
@@ -763,6 +911,9 @@
       if (terms.every((t) => low.includes(t))) hits += 1;
     };
     check(`${chapter.title} ${chapter.summary}`);
+    for (const uiFig of chapter.uiFigures || []) {
+      check(`${uiFig.pathHint || ""} ${uiFig.caption} ${(uiFig.pins || []).map((p) => `${p.title} ${p.label}`).join(" ")}`);
+    }
     for (const s of chapter.sections || []) {
       for (const r of s.rows || []) check(`${s.title} ${r.control} ${r.does} ${r.hint || ""}`);
     }
@@ -825,19 +976,24 @@
     ).join("")}</nav>`;
   }
 
-  function renderFigure(figure, interactive = true) {
+  function renderFigure(figure, interactive = true, figureId = "workflow") {
     if (!figure) return "";
+    const isActive = (n) => interactive && wikiState.activePin?.figureId === figureId && wikiState.activePin?.n === n;
     const pins = (figure.pins || []).map((pin) => {
-      const active = interactive && wikiState.activePin === pin.n ? " is-active" : "";
-      return `<button type="button" class="wiki-pin${active}" data-wiki-pin="${pin.n}" style="left:${pin.x}%;top:${pin.y}%;" title="${escapeWiki(`${pin.n}: ${pin.label}`)}" aria-label="${escapeWiki(`Nummer ${pin.n}: ${pin.label}`)}">${pin.n}</button>`;
+      const active = isActive(pin.n) ? " is-active" : "";
+      return `<button type="button" class="wiki-pin${active}" data-wiki-figure-ref="${escapeWiki(figureId)}" data-wiki-pin="${pin.n}" style="left:${pin.x}%;top:${pin.y}%;" title="${escapeWiki(`${pin.n}: ${pin.label}`)}" aria-label="${escapeWiki(`Nummer ${pin.n}: ${pin.label}`)}">${pin.n}</button>`;
     }).join("");
     const legend = interactive && figure.pins?.length
-      ? `<ol class="wiki-legend">${figure.pins.map((pin) => `<li><button type="button" class="wiki-legend-item${wikiState.activePin === pin.n ? " is-active" : ""}" data-wiki-legend="${pin.n}"><span class="wiki-legend-num">${pin.n}</span><span><strong>${escapeWiki(pin.title)}</strong>${escapeWiki(pin.label)}</span></button></li>`).join("")}</ol>`
+      ? `<ol class="wiki-legend">${figure.pins.map((pin) => `<li><button type="button" class="wiki-legend-item${isActive(pin.n) ? " is-active" : ""}" data-wiki-figure-ref="${escapeWiki(figureId)}" data-wiki-legend="${pin.n}"><span class="wiki-legend-num">${pin.n}</span><span><strong>${escapeWiki(pin.title)}</strong>${escapeWiki(pin.label)}</span></button></li>`).join("")}</ol>`
       : "";
-    return `<figure class="wiki-figure">
+    const pathBar = figure.pathHint
+      ? `<div class="wiki-figure-path"><span>Pfad im Programm:</span> <strong>${escapeWiki(figure.pathHint)}</strong></div>`
+      : "";
+    return `<figure class="wiki-figure${figure.pathHint ? " wiki-ui-figure" : ""}" data-wiki-figure-id="${escapeWiki(figureId)}">
       <figcaption>${escapeWiki(figure.caption)}
-        <button type="button" class="wiki-zoom-button" data-wiki-zoom aria-label="Beispielbild vergrößern">⤢ Vergrößern</button>
+        <button type="button" class="wiki-zoom-button" data-wiki-zoom="${escapeWiki(figureId)}" aria-label="Beispielbild vergrößern">⤢ Vergrößern</button>
       </figcaption>
+      ${pathBar}
       <div class="wiki-figure-stage">
         <img src="${escapeWiki(figure.src)}" alt="${escapeWiki(figure.alt)}" loading="lazy" />
         ${pins}
@@ -934,6 +1090,8 @@
       ${next ? `<button type="button" class="button primary" data-wiki-chapter="${escapeWiki(next.id)}">${escapeWiki(next.num)} ${escapeWiki(next.title)} →</button>` : "<span></span>"}
     </footer>`;
 
+    const uiFiguresHtml = (chapter.uiFigures || []).map((fig) => renderFigure(fig, true, fig.id)).join("");
+
     els.content.innerHTML = `${searchBanner}
       <header class="wiki-chapter-header">
         <span class="eyebrow">Kapitel ${escapeWiki(chapter.num)} von ${WIKI_CHAPTERS.length}</span>
@@ -941,7 +1099,8 @@
         <p class="wiki-summary">${escapeWiki(chapter.summary)}</p>
       </header>
       ${q ? "" : renderTopics(chapter)}
-      ${renderFigure(chapter.figure, true)}
+      ${renderFigure(chapter.figure, true, "workflow")}
+      ${uiFiguresHtml}
       ${callouts}
       ${sections}
       ${pager}`;
@@ -958,28 +1117,40 @@
     els.content.scrollTop = 0;
   }
 
-  function highlightPin(num) {
-    wikiState.activePin = wikiState.activePin === num ? null : num;
+  function resolveChapterFigure(chapter, figureId) {
+    if (!chapter) return null;
+    if (!figureId || figureId === "workflow") return chapter.figure || null;
+    return (chapter.uiFigures || []).find((f) => f.id === figureId) || chapter.figure || null;
+  }
+
+  function highlightPin(figureId, num) {
+    const same = wikiState.activePin?.figureId === figureId && wikiState.activePin?.n === num;
+    wikiState.activePin = same ? null : { figureId, n: num };
     const els = wikiElements();
     for (const pin of els.content.querySelectorAll("[data-wiki-pin]")) {
-      pin.classList.toggle("is-active", Number(pin.dataset.wikiPin) === wikiState.activePin);
+      const match = wikiState.activePin && pin.dataset.wikiFigureRef === wikiState.activePin.figureId && Number(pin.dataset.wikiPin) === wikiState.activePin.n;
+      pin.classList.toggle("is-active", Boolean(match));
     }
     for (const item of els.content.querySelectorAll("[data-wiki-legend]")) {
-      item.classList.toggle("is-active", Number(item.dataset.wikiLegend) === wikiState.activePin);
+      const match = wikiState.activePin && item.dataset.wikiFigureRef === wikiState.activePin.figureId && Number(item.dataset.wikiLegend) === wikiState.activePin.n;
+      item.classList.toggle("is-active", Boolean(match));
     }
   }
 
-  function openLightbox() {
+  function openLightbox(figureId = "workflow") {
     const chapter = WIKI_CHAPTERS.find((c) => c.id === wikiState.chapterId);
+    const figure = resolveChapterFigure(chapter, figureId);
     const els = wikiElements();
-    if (!chapter?.figure || !els.lightbox || !els.lightboxFrame) return;
-    const pins = (chapter.figure.pins || []).map((pin) => `<span class="wiki-pin wiki-pin-static${wikiState.activePin === pin.n ? " is-active" : ""}" style="left:${pin.x}%;top:${pin.y}%;" title="${escapeWiki(`${pin.n}: ${pin.label}`)}">${pin.n}</span>`).join("");
-    els.lightboxCaption.textContent = chapter.figure.caption;
+    if (!figure || !els.lightbox || !els.lightboxFrame) return;
+    wikiState.lightboxFigureId = figureId;
+    const isActive = (n) => wikiState.activePin?.figureId === figureId && wikiState.activePin?.n === n;
+    const pins = (figure.pins || []).map((pin) => `<span class="wiki-pin wiki-pin-static${isActive(pin.n) ? " is-active" : ""}" style="left:${pin.x}%;top:${pin.y}%;" title="${escapeWiki(`${pin.n}: ${pin.label}`)}">${pin.n}</span>`).join("");
+    els.lightboxCaption.textContent = figure.pathHint ? `${figure.caption} · ${figure.pathHint}` : figure.caption;
     els.lightboxFrame.innerHTML = `<div class="wiki-figure-stage wiki-lightbox-img-wrap">
-      <img src="${escapeWiki(chapter.figure.src)}" alt="${escapeWiki(chapter.figure.alt)}" />
+      <img src="${escapeWiki(figure.src)}" alt="${escapeWiki(figure.alt)}" />
       ${pins}
     </div>
-    <ol class="wiki-legend wiki-lightbox-legend">${(chapter.figure.pins || []).map((p) => `<li><span class="wiki-legend-num">${p.n}</span><span>${escapeWiki(p.label)}</span></li>`).join("")}</ol>`;
+    <ol class="wiki-legend wiki-lightbox-legend">${(figure.pins || []).map((p) => `<li><span class="wiki-legend-num">${p.n}</span><span><strong>${escapeWiki(p.title)}:</strong> ${escapeWiki(p.label)}</span></li>`).join("")}</ol>`;
     els.lightbox.hidden = false;
     els.closeLightbox?.focus({ preventScroll: true });
   }
@@ -987,9 +1158,12 @@
   function closeLightbox() {
     const els = wikiElements();
     if (!els.lightbox || els.lightbox.hidden) return false;
+    const targetId = wikiState.lightboxFigureId;
     els.lightbox.hidden = true;
     els.lightboxFrame.innerHTML = "";
-    els.content?.querySelector("[data-wiki-zoom]")?.focus({ preventScroll: true });
+    wikiState.lightboxFigureId = null;
+    const btn = targetId ? els.content?.querySelector(`[data-wiki-zoom="${CSS.escape(targetId)}"]`) : els.content?.querySelector("[data-wiki-zoom]");
+    btn?.focus({ preventScroll: true });
     return true;
   }
 
@@ -1043,7 +1217,7 @@
     els.overlay.hidden = true;
     if (typeof syncOverlayInert === "function") syncOverlayInert();
     if (typeof unlockBackgroundAfterOverlay === "function") unlockBackgroundAfterOverlay();
-    const fallback = document.getElementById("openWikiButton");
+    const fallback = document.querySelector(".topbar-more > summary") || document.getElementById("openWikiButton");
     if (typeof restoreOverlayFocus === "function") {
       restoreOverlayFocus(wikiState.returnFocus, fallback, { immediate: true });
     }
@@ -1077,8 +1251,9 @@
     if (!els.overlay) return;
 
     document.getElementById("openWikiButton")?.addEventListener("click", (event) => {
+      const returnTarget = event.currentTarget.closest(".topbar-more")?.querySelector("summary") || event.currentTarget;
       openWikiForCurrentContext();
-      wikiState.returnFocus = event.currentTarget;
+      wikiState.returnFocus = returnTarget;
     });
 
     document.addEventListener("click", (event) => {
@@ -1098,7 +1273,7 @@
       if (typeof syncOverlayInert === "function") syncOverlayInert();
       if (typeof unlockBackgroundAfterOverlay === "function") unlockBackgroundAfterOverlay();
       if (typeof restoreOverlayFocus === "function") {
-        restoreOverlayFocus(wikiState.returnFocus, document.getElementById("openWikiButton"), { immediate: true });
+        restoreOverlayFocus(wikiState.returnFocus, document.querySelector(".topbar-more > summary") || document.getElementById("openWikiButton"), { immediate: true });
       }
     });
 
@@ -1132,18 +1307,26 @@
       }
       const pinBtn = event.target.closest("[data-wiki-pin]");
       if (pinBtn) {
-        highlightPin(Number(pinBtn.dataset.wikiPin));
-        const item = els.content.querySelector(`[data-wiki-legend="${Number(pinBtn.dataset.wikiPin)}"]`);
+        const figId = pinBtn.dataset.wikiFigureRef || "workflow";
+        const num = Number(pinBtn.dataset.wikiPin);
+        highlightPin(figId, num);
+        const item = els.content.querySelector(`[data-wiki-figure-ref="${CSS.escape(figId)}"][data-wiki-legend="${num}"]`);
         item?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         return;
       }
       const legendBtn = event.target.closest("[data-wiki-legend]");
       if (legendBtn) {
-        highlightPin(Number(legendBtn.dataset.wikiLegend));
+        highlightPin(legendBtn.dataset.wikiFigureRef || "workflow", Number(legendBtn.dataset.wikiLegend));
         return;
       }
-      if (event.target.closest("[data-wiki-zoom]") || (event.target.tagName === "IMG" && event.target.closest(".wiki-figure-stage") && !event.target.closest(".wiki-lightbox"))) {
-        openLightbox();
+      const zoomBtn = event.target.closest("[data-wiki-zoom]");
+      if (zoomBtn) {
+        openLightbox(zoomBtn.dataset.wikiZoom || "workflow");
+        return;
+      }
+      if (event.target.tagName === "IMG" && event.target.closest(".wiki-figure-stage") && !event.target.closest(".wiki-lightbox")) {
+        const figId = event.target.closest("[data-wiki-figure-id]")?.dataset.wikiFigureId || "workflow";
+        openLightbox(figId);
       }
     });
 

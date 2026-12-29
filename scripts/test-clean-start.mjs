@@ -12,6 +12,9 @@ assert.deepEqual((await readdir(new URL('assets/', root))).sort(), ['app-icon.sv
 assert.deepEqual((await readdir(new URL('assets/wiki/', root))).sort(), [
   '01-dashboard.png', '02-workspaces.png', '03-canvas.png', '04-inspector.png',
   '05-evidence-gallery.png', '06-report-editor.png', '07-dual-monitor.png', '08-settings.png', '09-documentation.png',
+  'ui-beleggalerie.png', 'ui-canvas-uebersichten.png', 'ui-dashboard-mehr.png', 'ui-details-quelle.png',
+  'ui-dokumentation.png', 'ui-dual-monitor.png', 'ui-einstellungen.png', 'ui-exporteinstellungen.png',
+  'ui-html-export.png', 'ui-profile.png',
 ]);
 assert.doesNotMatch(await read('index.html'), /sampleMenu|dashboard(?:Doc|ExampleProject)Button|Musterfälle/);
 assert.doesNotMatch(await read('src-tauri/src/lib.rs'), /save_packaged_osint_example/);

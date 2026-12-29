@@ -985,3 +985,93 @@ test('v320: deleted source stays visible and releasable in all 3 text-confirmati
   expect(pdfAfter3).toContain('Korrigierter Text nach Blur.');
   expect(pdfAfter3).toContain('neu@example.org');
 });
+
+test('v321: report toolbar never clips, Aktionen stays single-line, and manual edits stay out of rule-based proposal', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const email = data.modules.find((m) => m.id === 'syn-email');
+    email.values.includeInReport = true;
+    email.narrative = 'Ausgangstext zur E-Mail-Adresse.';
+  });
+  await page.evaluate(() => {
+    window.eval("syncReportGraph(); project.modules.find(m => m.id === 'syn-email').values.email = 'anders@example.org'; renderModules();");
+  });
+
+  const assertToolbarHealthy = async (targetPage, label) => {
+    for (const [width, height] of [[760, 760], [960, 760], [1240, 800], [1440, 900]]) {
+      await targetPage.setViewportSize({ width, height });
+      await targetPage.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const stats = await targetPage.evaluate(() => {
+        const toolbar = document.querySelector('.preview-toolbar');
+        const shell = document.querySelector('.document-shell');
+        const tRect = toolbar.getBoundingClientRect();
+        const sRect = shell.getBoundingClientRect();
+        const buttons = [...toolbar.querySelectorAll('button')].filter((b) => b.getClientRects().length > 0 && !b.closest('[hidden]'));
+        const maxBottom = Math.max(...buttons.map((b) => b.getBoundingClientRect().bottom));
+        const endGroup = toolbar.querySelector('.editor-end-group');
+        const trailingLine = Boolean(endGroup?.previousElementSibling?.classList.contains('editor-line'));
+        return {
+          maxBottom,
+          toolbarBottom: tRect.bottom,
+          shellTop: sRect.top,
+          overflowX: toolbar.scrollWidth > toolbar.clientWidth + 1,
+          trailingLine,
+        };
+      });
+      expect(stats.maxBottom, `${label} ${width}x${height}: button clipped`).toBeLessThanOrEqual(stats.toolbarBottom + 1);
+      expect(stats.toolbarBottom, `${label} ${width}x${height}: toolbar overlaps shell`).toBeLessThanOrEqual(stats.shellTop + 1);
+      expect(stats.overflowX, `${label} ${width}x${height}: horizontal overflow`).toBe(false);
+      expect(stats.trailingLine, `${label} ${width}x${height}: trailing divider`).toBe(false);
+    }
+  };
+
+  // Check regular live report editor
+  await page.locator('#liveReportButton').click();
+  await expect(page.locator('#previewOverlay')).toBeVisible();
+  await assertToolbarHealthy(page, 'live-report');
+
+  // Check Dual-Monitor Report window toolbar too
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#openDualReportWindow').click();
+  const report = await popupPromise;
+  await expect(report.locator('#dualSelectionSync')).toBeVisible({ timeout: 10000 });
+  await assertToolbarHealthy(report, 'dual-report');
+  const closedPromise = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closedPromise;
+
+  // Back in live report editor: open Änderungen, type manual text, verify Aktionen stays single-line
+  // and manual words do NOT appear inside .graph-proposal-text (only in collapsed <details class="graph-proposal-diff">).
+  await page.setViewportSize({ width: 1120, height: 780 });
+  await page.locator('#liveReportButton').click();
+  await page.locator('#documentActions [data-side="changes"]').click();
+  const mailBlock = page.locator('[data-live-id="syn-email"]');
+  const reviewMark = mailBlock.locator(':scope > .live-review');
+  await reviewMark.scrollIntoViewIfNeeded();
+  await reviewMark.click();
+  const field = mailBlock.locator('[data-edit-label="Absatz bearbeiten"]');
+  await field.click();
+  await page.keyboard.type(' ManuellGetipptXYZ');
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+  const handle = mailBlock.locator('.section-handle');
+  await expect(handle).toBeVisible();
+  const hBox = await handle.boundingBox();
+  expect(hBox.height).toBeLessThanOrEqual(36);
+  expect(hBox.width).toBeGreaterThanOrEqual(48);
+
+  const proposal = page.locator('#liveReportTools .graph-proposal-text');
+  await expect(proposal).toBeVisible();
+  await expect(proposal).not.toContainText('ManuellGetipptXYZ');
+
+  // Even after the manual text is stored in narrative and the proposal panel re-renders,
+  // .graph-proposal-text shows ONLY the pure rule-based proposal; the diff lives in collapsed <details>.
+  await page.evaluate(() => {
+    window.eval("const m = project.modules.find(x => x.id === 'syn-email'); m.narrative = 'Ausgangstext ManuellGetipptXYZ.'; refreshReportGraphPanels();");
+  });
+  await expect(proposal).not.toContainText('ManuellGetipptXYZ');
+  const diffDetails = page.locator('#liveReportTools details.graph-proposal-diff');
+  await expect(diffDetails).toHaveCount(1);
+  expect(await diffDetails.evaluate((el) => el.open)).toBe(false);
+  await diffDetails.evaluate((el) => { el.open = true; });
+  await expect(diffDetails).toContainText('ManuellGetipptXYZ');
+});

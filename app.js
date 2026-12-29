@@ -2766,7 +2766,9 @@ function reportGraphPanel(module, { compact = false, compare = false } = {}) {
     ${compact ? renderGraphManualDraft(module, entry) : ""}
     ${entry.proposal ? `<strong data-graph-proposal-status>${entry.proposal.provider === 'localLlm' ? escapeHtml(InvestigationReport.AI_STATUS.fresh) : 'Geprüfter regelbasierter Vorschlag'}</strong>${compact && entry.proposal.provider === 'localLlm'
       ? renderOsintProposedVersion({ text: reportModuleText(module) }, { text: entry.proposal.text }, "")
-      : `<p class="graph-proposal-text">${compare && entry.proposal.text && reportModuleText(module).trim() ? investigationWordDiff(reportModuleText(module), entry.proposal.text) : escapeHtml(entry.proposal.text || "Dieser Abschnitt ist nicht mehr für den Bericht vorgesehen.")}</p>`}
+      : `<p class="graph-proposal-text">${escapeHtml(entry.proposal.text || "Dieser Abschnitt ist nicht mehr für den Bericht vorgesehen.")}</p>${compare && entry.proposal.provider !== "localLlm" && entry.proposal.text && reportModuleText(module).trim() && reportModuleText(module).trim() !== entry.proposal.text.trim()
+        ? `<details class="graph-proposal-diff"><summary>Unterschiede zum aktuellen Text anzeigen</summary><p class="investigation-reading">${investigationWordDiff(reportModuleText(module), entry.proposal.text)}</p></details>`
+        : ""}`}
       <details><summary>Warum wurde dieser Vorschlag erzeugt?</summary><ul>${(entry.proposal.changeReasons || []).map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}</ul></details>
       <div class="inspector-actions">
         <button type="button" class="button primary small" data-graph-accept>Vorschlag übernehmen</button>
