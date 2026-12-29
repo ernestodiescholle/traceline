@@ -298,6 +298,7 @@
         ctx.font = `${item.italic ? 'italic ' : ''}${item.bold ? '700 ' : '400 '}${item.size}px ${item.fontFamily || '"Report Sans", sans-serif'}`;
         ctx.fillStyle = `rgb(${item.color.join(',')})`;
         ctx.textBaseline = 'alphabetic';
+        ctx.textAlign = 'left';
         if ('direction' in ctx) ctx.direction = item.direction || 'ltr';
         const measured = ctx.measureText(item.value).width;
         const scaleX = measured > 0.5 && item.w > 0.5 ? Math.min(1.15, Math.max(0.75, item.w / measured)) : 1;

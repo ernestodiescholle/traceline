@@ -902,6 +902,7 @@ const DualReport = (() => {
           break;
         }
         case "request-close-window":
+          send({ type: "close-ack" });
           void handleNativeReportCloseRequest();
           break;
         case "selection-sync":
@@ -1720,6 +1721,8 @@ const DualReport = (() => {
           send({ type: "client-ready" });
           break;
         case "request-flush": {
+          clearTimeout(client.closeFallbackTimer);
+          client.closeFallbackTimer = null;
           clearTimeout(client.patchTimer);
           client.patchTimer = null;
           setClientFlushLock(true, data.flushId || "");
@@ -1727,7 +1730,13 @@ const DualReport = (() => {
           if (!client.inFlightOp) fulfillPendingFlushRequests();
           break;
         }
+        case "close-ack":
+          clearTimeout(client.closeFallbackTimer);
+          client.closeFallbackTimer = null;
+          break;
         case "flush-confirmed": {
+          clearTimeout(client.closeFallbackTimer);
+          client.closeFallbackTimer = null;
           const confirmedSnap = data.flushId ? client.pendingFlushSnaps.get(data.flushId) : null;
           if (data.flushId) client.pendingFlushSnaps.delete(data.flushId);
           if (confirmedSnap && data.caseId === client.caseId) {
@@ -1738,6 +1747,8 @@ const DualReport = (() => {
           break;
         }
         case "flush-aborted": {
+          clearTimeout(client.closeFallbackTimer);
+          client.closeFallbackTimer = null;
           setClientFlushLock(false);
           break;
         }
@@ -1873,6 +1884,8 @@ const DualReport = (() => {
     }
     clearTimeout(client.patchTimer);
     client.patchTimer = null;
+    clearTimeout(client.closeFallbackTimer);
+    client.closeFallbackTimer = null;
     try {
       client.bus.postMessage({
         type: "request-close-window",
@@ -1880,31 +1893,68 @@ const DualReport = (() => {
         caseId: client.caseId,
       });
     } catch {}
-    // Fallback if host is unreachable or already gone (e.g. after host-closing).
-    setTimeout(() => {
-      if (!window.closed) {
-        try { window.__TAURI__?.window?.getCurrentWindow?.()?.close?.(); } catch {}
-        try { window.close(); } catch {}
+    // Fallback ONLY if host never responds (unreachable/dead); preserve unsaved draft.
+    client.closeFallbackTimer = setTimeout(() => {
+      client.closeFallbackTimer = null;
+      if (window.closed) return;
+      const hasUnsaved = Boolean(
+        project && client?.baseSnap && project.id === client.caseId
+        && buildProjectDelta(client.baseSnap, stripBinaries(project)).hasChanges
+      );
+      if (hasUnsaved) {
+        showClientBanner("Das Hauptfenster reagiert nicht. Das Berichtsfenster bleibt geöffnet, damit ungesicherte Eingaben erhalten bleiben.", true);
+        return;
       }
+      try { window.__TAURI__?.window?.getCurrentWindow?.()?.close?.(); } catch {}
+      try { window.close(); } catch {}
     }, 1500);
   }
 
   async function addModuleAssets(module, { images = [], attachments = [] } = {}) {
     if (!client || !project || !module) throw new Error("Kein Hauptfenster verbunden.");
-    const workspaceId = String(project.workspaceId || "");
+    const expectedCaseId = project.id;
+    const expectedWorkspaceId = String(project.workspaceId || "");
+    const expectedGen = client.loadGeneration;
     for (const a of [...images, ...attachments]) {
-      const key = assetCacheKey(project.id, workspaceId, a);
+      const key = assetCacheKey(expectedCaseId, expectedWorkspaceId, a);
       if (key && a.dataUrl) client.assetCache.set(key, a.dataUrl);
     }
+    const stripped = stripBinaries({
+      case: {},
+      report: {},
+      canvas: { positions: {}, connections: [], groups: [] },
+      modules: [{ id: module.id, images: deepClone(images), attachments: deepClone(attachments) }],
+    }).modules[0];
     const res = await client.rpc("addModuleAssets", {
-      caseId: project.id,
-      workspaceId,
+      caseId: expectedCaseId,
+      workspaceId: expectedWorkspaceId,
       moduleId: module.id,
       images,
       attachments,
     });
+    if (
+      !client || !project
+      || project.id !== expectedCaseId
+      || String(project.workspaceId || "") !== expectedWorkspaceId
+      || client.loadGeneration !== expectedGen
+    ) {
+      return res;
+    }
     if (res?.revision) client.revision = Math.max(client.revision, res.revision);
-    client.baseSnap = stripBinaries(project);
+    // Merge ONLY the confirmed assets into baseSnap so concurrent unsent text edits stay dirty!
+    const baseMod = client.baseSnap?.modules?.find((m) => m.id === module.id);
+    if (baseMod && stripped) {
+      baseMod.images ||= [];
+      baseMod.attachments ||= [];
+      const seenImg = new Set(baseMod.images.map((i) => i.id));
+      const seenAtt = new Set(baseMod.attachments.map((a) => a.id));
+      for (const img of stripped.images || []) if (!seenImg.has(img.id)) baseMod.images.push(img);
+      for (const att of stripped.attachments || []) if (!seenAtt.has(att.id)) baseMod.attachments.push(att);
+    }
+    // If the user typed concurrently while the image RPC was in flight, ensure those edits get queued.
+    if (client.baseSnap && buildProjectDelta(client.baseSnap, stripBinaries(project)).hasChanges) {
+      client.queuePatch(false);
+    }
     return res;
   }
 

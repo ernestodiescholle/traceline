@@ -180,3 +180,162 @@ test('dual-monitor: adding images in report window syncs entity & report-only im
   await report.locator('#closePreviewButton').click();
   await closedPromise;
 });
+
+test('v314 P1 regression: concurrent typing while image RPC is in flight survives close and reload', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const mail = data.modules.find((m) => m.id === 'syn-email');
+    mail.values.includeInReport = true;
+    mail.narrative = 'E-Mail-Abschnitt im Dual-Monitor-Modus.';
+    mail.autoText = false;
+    data.modules.push({
+      id: 'doc-free-dual',
+      type: 'freeText',
+      autoText: false,
+      narrative: 'Freier Abschnitt im Dual-Monitor-Modus.',
+      values: {
+        documentOnly: true,
+        documentKind: 'plain',
+        includeInReport: true,
+        text: 'Freier Abschnitt im Dual-Monitor-Modus.',
+        heading: 'Dual-Abschnitt',
+        reportHeading: 'Dual-Abschnitt',
+        narrativeProvider: 'manual',
+      },
+      images: [],
+      attachments: [],
+    });
+  });
+
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=doc-free-dual]')).toBeVisible({ timeout: 10000 });
+
+  // Hold back outgoing rpc-result with added > 0 on the host
+  await page.evaluate(() => {
+    const orig = BroadcastChannel.prototype.postMessage;
+    window.__origPost314 = orig;
+    window.__heldImageReply = null;
+    BroadcastChannel.prototype.postMessage = function(msg) {
+      if (msg?.type === 'rpc-result' && msg?.added > 0 && !window.__heldImageReply) {
+        window.__heldImageReply = { ctx: this, msg };
+        return;
+      }
+      return orig.call(this, msg);
+    };
+  });
+
+  const c1 = report.waitForEvent('filechooser');
+  await sectionTool(report, 'doc-free-dual', 'Bild hinzufügen');
+  await (await c1).setFiles('assets/qa.png');
+  await expect.poll(() => page.evaluate(() => Boolean(window.__heldImageReply)), { timeout: 5000 }).toBe(true);
+
+  // Type into syn-email and release image RPC reply before the 80ms debounce timer fires
+  await report.evaluate(() => {
+    const field = document.querySelector('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+    field.textContent = 'Text nach Bild';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+  await page.evaluate(() => {
+    const { ctx, msg } = window.__heldImageReply;
+    BroadcastChannel.prototype.postMessage = window.__origPost314;
+    window.__origPost314.call(ctx, msg);
+  });
+
+  // Close report cleanly and verify both image AND text persist across full reload
+  const closedPromise = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closedPromise;
+
+  await expect.poll(() => page.evaluate(() => window.eval("project.modules.find(m => m.id === 'syn-email').narrative")), { timeout: 5000 }).toBe('Text nach Bild');
+  await page.reload();
+  await page.waitForFunction(() => Boolean(window.eval("typeof caseStore !== 'undefined' && Array.isArray(caseStore?.cases) && caseStore.cases.some(c => c.id === 'syn-osint')")), { timeout: 10000 });
+  await page.evaluate(() => window.eval("openCase('syn-osint')"));
+  await expect(page.locator('#caseWorkarea')).toBeVisible({ timeout: 10000 });
+  const persisted = await page.evaluate(() => window.eval(`({
+    text: project.modules.find(m => m.id === 'syn-email')?.narrative,
+    imgCount: project.modules.find(m => m.id === 'doc-free-dual')?.images?.length,
+  })`));
+  expect(persisted).toEqual({ text: 'Text nach Bild', imgCount: 1 });
+});
+
+test('v314 P2 regression: canceling close recovery dialog on save failure keeps report window open', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const mail = data.modules.find((m) => m.id === 'syn-email');
+    mail.values.includeInReport = true;
+    mail.narrative = 'Ausgangstext.';
+    mail.autoText = false;
+  });
+
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-email]')).toBeVisible({ timeout: 10000 });
+
+  // Simulate saveDraft failure on host
+  await page.evaluate(() => {
+    window.__origSaveDraft314 = window.eval('saveDraft');
+    window.eval('saveDraft = async () => false;');
+  });
+
+  await report.locator('#closePreviewButton').click();
+  const dialog = page.locator('#dualFlushDialog');
+  await expect(dialog).toBeVisible({ timeout: 5000 });
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(dialog).toBeHidden();
+
+  // Wait well beyond the 1.5s fallback timer -> report window MUST remain open and usable!
+  await page.waitForTimeout(2200);
+  expect(report.isClosed()).toBe(false);
+  expect(await report.evaluate(() => Boolean(document.querySelector('#previewOverlay')?.inert))).toBe(false);
+
+  // Restore saveDraft and close cleanly
+  await page.evaluate(() => { window.eval('saveDraft = window.__origSaveDraft314;'); });
+  const closedPromise = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closedPromise;
+});
+
+test('v314 P2 regression: explicit dir="rtl" Arabic paragraph renders visible pixels in PDF', async ({ page }) => {
+  await openSyntheticOsint(page);
+  await page.locator('[data-work-view="report"]').click();
+  await expect(page.locator('#previewOverlay')).toBeVisible({ timeout: 10000 });
+
+  const inkPixels = await page.evaluate(async () => {
+    const src = document.createElement('article');
+    src.className = 'preview-paper';
+    src.innerHTML = `
+      <section class="report-section">
+        <p>RTL-Test</p>
+        <p dir="rtl" style="font-size:16px;margin:12px 0;">سلام عليكم ورحمة الله وبركاته</p>
+        <p>Ende</p>
+      </section>`;
+    const blob = await window.ReportPdf.create(src, window.eval('REPORT_LAYOUT'));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const pdfjs = await window.eval('loadPdfJs()');
+    const doc = await pdfjs.getDocument({ data: bytes }).promise;
+    const pg = await doc.getPage(1);
+    const vp = pg.getViewport({ scale: 2 });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(vp.width);
+    canvas.height = Math.ceil(vp.height);
+    const ctx = canvas.getContext('2d');
+    await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+    // Locate vertical band between "RTL-Test" and "Ende" using PDF text items
+    const tc = await pg.getTextContent();
+    const topItem = tc.items.find((i) => i.str.includes('RTL-Test'));
+    const botItem = tc.items.find((i) => i.str.includes('Ende'));
+    if (!topItem || !botItem) return -1;
+    const yTop = Math.floor((vp.height / 2 - topItem.transform[5]) * 2) + 6;
+    const yBot = Math.ceil((vp.height / 2 - botItem.transform[5]) * 2) - 18;
+    const h = Math.max(1, yBot - yTop);
+    const imgData = ctx.getImageData(0, yTop, canvas.width, h).data;
+    let dark = 0;
+    for (let i = 0; i < imgData.length; i += 4) {
+      if (imgData[i] < 200 || imgData[i + 1] < 200 || imgData[i + 2] < 200) dark++;
+    }
+    return dark;
+  });
+
+  expect(inkPixels).toBeGreaterThan(200);
+});
