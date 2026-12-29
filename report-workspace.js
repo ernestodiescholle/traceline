@@ -482,6 +482,7 @@
     }
     if ([...prior.keys()].some(id => !after.has(id))) reasons.push("Relation entfernt");
     if (canonical(before.facts) !== canonical(nextPlan.facts)) reasons.push("Berichtsrelevante Angaben geändert");
+    if (canonical(before.sources) !== canonical(nextPlan.sources)) reasons.push("Quelle oder Abrufzeitpunkt geändert");
     return [...new Set(reasons.length ? reasons : ["Berichtsumfang geändert"])];
   }
 

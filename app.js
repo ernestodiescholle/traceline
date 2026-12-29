@@ -2049,6 +2049,7 @@ function validatePersistedProject(candidate) {
     if (module.type === 'contentEntry' && module.values?.links != null && (!Array.isArray(module.values.links) || !module.values.links.every(link => record(link) && typeof link.url === 'string' && textFields(link, ['label'])))) throw new Error('Ungültige Linkliste. Originaldaten bleiben unverändert.');
     if (module.values?.reportTextProvenance != null && (!record(module.values.reportTextProvenance) || !textFields(module.values.reportTextProvenance, ['lastChange', 'manualSourceText', 'llmSourceText', 'operation', 'noteSourceText', 'reportSourceText']))) throw new Error('Ungültige Berichtstext-Herkunft. Originaldaten bleiben unverändert.');
     if (module.values?.reportManualFacts != null && (!Array.isArray(module.values.reportManualFacts) || !module.values.reportManualFacts.every(value => typeof value === 'string'))) throw new Error('Ungültige freigegebene Berichtsinformationen. Originaldaten bleiben unverändert.');
+    if (module.values?.includeSource != null && typeof module.values.includeSource !== 'boolean') throw new Error('Ungültige Sichtbarkeit der Quelle. Originaldaten bleiben unverändert.');
     for (const field of ["images", "attachments"]) {
       if (module[field] != null && !Array.isArray(module[field])) throw new Error("Ungültige Anlagenliste.");
       for (const asset of module[field] || []) {
@@ -2606,7 +2607,8 @@ function syncReportGraph({ notify = false } = {}) {
     if (entry?.acceptedInputFingerprint && entry.acceptedInputFingerprint === entry.currentInputFingerprint && !isDocumentBlock(module)) {
       entry.acceptedHeading = reportFactFromModule(module).heading;
       entry.acceptedTitle = moduleTitle(module);
-      if (typeof reportSourceText === 'function') entry.acceptedSource = reportSourceText(module);
+      if (typeof rawReportSourceText === 'function') entry.acceptedSource = rawReportSourceText(module);
+      else if (typeof reportSourceText === 'function') entry.acceptedSource = reportSourceText(module);
       entry.acceptedLevel = confidenceAssessment(module).level;
       entry.acceptedLabels = [...module.images,...(module.attachments || [])].map(file => [file.id,file.caption || '',file.name]);
     }

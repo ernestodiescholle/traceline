@@ -222,6 +222,68 @@ function renderCanvasAppearanceControls(module) {
   </div>`;
 }
 
+function pendingSourceState(module) {
+  const entry = project.report?.graph?.sections?.[module.id];
+  const pending = Boolean(entry && entry.acceptedInputFingerprint !== entry.currentInputFingerprint);
+  const accepted = pending && typeof entry.acceptedSource === "string" ? entry.acceptedSource.trim() : null;
+  const current = typeof rawReportSourceText === "function"
+    ? rawReportSourceText({ ...module, printSource: undefined })
+    : String(module.values?.url || "").trim() || String(module.values?.source || "").trim();
+  const differs = accepted !== null && accepted !== current;
+  return { pending, accepted, current, differs };
+}
+
+function moduleHasSourceCapability(module) {
+  if (!module || !moduleTypes[module.type]) return false;
+  if (module.type === "contentEntry") return true;
+  return moduleDataFields(module).some((field) => field.key === "source" || field.key === "url");
+}
+
+function pendingSourceHintText(accepted, current) {
+  if (accepted && !current) {
+    return `Im Bericht steht wegen einer offenen Änderung weiterhin die bisherige Quelle „${accepted}“ (aktuelles Feld ist leer).`;
+  }
+  if (accepted && current) {
+    return `Im Bericht steht wegen einer offenen Änderung weiterhin die bisherige Quelle „${accepted}“ (neuer Stand: „${current}“).`;
+  }
+  return `Die neue Quelle „${current}“ erscheint erst nach Freigabe der offenen Änderung im Bericht.`;
+}
+
+function renderSourceVisibilityControl(module) {
+  if (!hasOsintReport() || !moduleHasSourceCapability(module)) return "";
+  const { accepted, current, differs } = pendingSourceState(module);
+  const hiddenInReport = module.values.includeSource === false;
+  const visible = Boolean(current || hiddenInReport || (differs && (accepted || current)));
+  const showPendingHint = differs && !hiddenInReport;
+  return `<div class="source-visibility-box" data-source-visibility-box ${visible ? "" : "hidden"}>
+    <div class="checkbox-field">
+      <input id="includeSourceCheckbox" type="checkbox" ${hiddenInReport ? "" : "checked"} />
+      <label for="includeSourceCheckbox">Quelle im Bericht anzeigen
+        <small>Deaktivieren, um die Quelle intern zu dokumentieren, aber im Bericht und PDF auszublenden.</small>
+      </label>
+    </div>
+    <div class="pending-source-hint" data-pending-source-hint ${showPendingHint ? "" : "hidden"}>
+      <span data-pending-source-text>${showPendingHint ? escapeHtml(pendingSourceHintText(accepted, current)) : ""}</span>
+      <button class="button secondary small" type="button" data-review-pending-source>Änderung prüfen</button>
+    </div>
+  </div>`;
+}
+
+function updateSourceVisibilityControl(module) {
+  const box = elements.inspector.querySelector("[data-source-visibility-box]");
+  if (!box) return;
+  const { accepted, current, differs } = pendingSourceState(module);
+  const hiddenInReport = module.values.includeSource === false;
+  box.hidden = !(current || hiddenInReport || (differs && (accepted || current)));
+  const checkbox = box.querySelector("#includeSourceCheckbox");
+  if (checkbox) checkbox.checked = !hiddenInReport;
+  const hint = box.querySelector("[data-pending-source-hint]");
+  const text = box.querySelector("[data-pending-source-text]");
+  const showPendingHint = differs && !hiddenInReport;
+  if (hint) hint.hidden = !showPendingHint;
+  if (text) text.textContent = showPendingHint ? pendingSourceHintText(accepted, current) : "";
+}
+
 function renderAccessTimeControl(module) {
   return `<div class="access-time-box">
     <div class="checkbox-field">
@@ -630,6 +692,7 @@ function renderInspector() {
         ${isTodo ? '<p class="hint">Titel und Aufgaben direkt auf der Checkliste im Canvas bearbeiten.</p>' : ''}
         ${isDocCard ? renderDocBlocksEditor(module) : ""}
         ${renderContentLinks(module)}
+        ${renderSourceVisibilityControl(module)}
         ${isEntity ? renderCustomFieldsEditor(module) : ''}
         ${moreFields.length ? `<details class="inspector-disclosure more-fields" ${moreFieldsOpen ? "open" : ""}><summary>Weitere Angaben<span>${moreFields.length} leer</span></summary><div class="form-stack">${moreFields.map(renderField).join("")}</div></details>` : ""}
         ${isDocCard && cardAssets(module).length ? `<details class="card-file-details" ${cardFileDetailsOpen ? "open" : ""}><summary>Datei: ${escapeHtml(cardAssets(module).map(asset => asset.name || "Datei").join(", "))}<span>${escapeHtml(cardContentState(cardAssets(module)[0]).label)}</span></summary>${renderCardSuggestions(module)}${renderCardContentSection(module)}</details>` : ''}
@@ -822,6 +885,7 @@ function renderInspector() {
   elements.inspector.querySelectorAll('[data-person-pins]').forEach(button => { button.onclick = () => openPersonPins(button.dataset.personPins); });
   const updateStructuredLists = (rerender = false) => {
     syncReportGraph({ notify: true });
+    updateSourceVisibilityControl(module);
     refreshModuleAfterInput(module); scheduleNoteSave();
     if (rerender) renderInspector();
   };
@@ -950,6 +1014,11 @@ function renderInspector() {
       if (module.autoText) {
         syncReportGraph({ notify: true });
         elements.inspector.querySelector("#module-narrative").value = module.narrative;
+      } else if (control.dataset.field === "source" || control.dataset.field === "url") {
+        syncReportGraph({ notify: true });
+      }
+      if (control.dataset.field === "source" || control.dataset.field === "url") {
+        updateSourceVisibilityControl(module);
       }
       refreshModuleAfterInput(module);
       scheduleNoteSave();
@@ -1040,6 +1109,20 @@ function renderInspector() {
   }));
 
   elements.inspector.querySelector("#docCardReportCheckbox")?.addEventListener("change", event => setDocCardInReport(module, event.target.checked));
+
+  const includeSourceCheckbox = elements.inspector.querySelector("#includeSourceCheckbox");
+  includeSourceCheckbox?.addEventListener("change", () => {
+    if (includeSourceCheckbox.checked) delete module.values.includeSource;
+    else module.values.includeSource = false;
+    lastHistoryAt = 0;
+    updateSourceVisibilityControl(module);
+    if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();
+    scheduleSave();
+  });
+  elements.inspector.querySelector("[data-review-pending-source]")?.addEventListener("click", () => {
+    if (typeof DocumentEditor !== "undefined" && DocumentEditor.direct()) DocumentEditor.reviewChange(module.id);
+    else { inspectorTab = "report"; renderInspector(); }
+  });
 
   elements.inspector.querySelector("#extraConnectionLabelInput")?.addEventListener("input", (event) => {
     const connection = selectedExtra;

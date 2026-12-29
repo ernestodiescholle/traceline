@@ -927,7 +927,7 @@ const DocumentEditor = (() => {
 
   function renderKey(row) {
     return JSON.stringify([row.title,row.text,row.kind,row.prefix,row.pageBreak,row.figureOffset,project.report.includeConfidenceScores,
-      row.modules.map(m => [reportSourceText(m),m.values.accessed,m.values.includeAccessed,m.reportAssessmentVisible,
+      row.modules.map(m => [reportSourceText(m),rawReportSourceText(m),m.values.includeSource !== false,m.values.accessed,m.values.includeAccessed,m.reportAssessmentVisible,
         m.values.reportColumns,m.images.map(i => [i.id,i.name,i.caption,i.printScale]),m.type !== 'freeText' && confidenceAssessment(m).level])]);
   }
 
@@ -1027,10 +1027,31 @@ const DocumentEditor = (() => {
       };
       block.querySelector('.pending-source')?.remove();
       const shown = paragraph.modules[0];
-      if (typeof shown.printSource === 'string' && shown.printSource !== reportSourceText(m)) {
+      const acceptedRaw = typeof shown.printSource === 'string' ? shown.printSource.trim() : null;
+      const currentRaw = rawReportSourceText(m);
+      if (m.values.includeSource !== false && acceptedRaw !== null && acceptedRaw !== currentRaw) {
         const notice = document.createElement('aside');
         notice.className = 'pending-source';
-        notice.textContent = 'Neue Quelle · noch nicht im PDF: ' + (reportSourceText(m) || 'entfernt');
+        const message = document.createElement('span');
+        message.textContent = acceptedRaw && !currentRaw
+          ? `Bisherige Quelle „${acceptedRaw}“ bleibt wegen einer offenen Änderung im Bericht. Aktueller Stand: entfernt (leer).`
+          : acceptedRaw && currentRaw
+            ? `Bisherige Quelle „${acceptedRaw}“ bleibt wegen einer offenen Änderung im Bericht. Aktueller Stand: „${currentRaw}“.`
+            : `Neue Quelle „${currentRaw}“ noch nicht im Bericht/PDF, da eine Änderung offen ist.`;
+        const actions = document.createElement('span');
+        actions.className = 'pending-source-actions';
+        const reviewBtn = button('Änderung prüfen', () => reviewChange(m.id));
+        const hideBtn = button('Quelle ausblenden', () => {
+          flushNoteSave();
+          lastHistoryAt = 0;
+          m.values.includeSource = false;
+          save();
+          refresh(null);
+          if (session.side?.kind === 'details' && session.side.id === m.id) renderInspector();
+        });
+        reviewBtn.onmousedown = hideBtn.onmousedown = event => event.preventDefault();
+        actions.append(reviewBtn, ...(acceptedRaw ? [hideBtn] : []));
+        notice.append(message, actions);
         block.append(notice);
       }
       block._owner = project;
@@ -1938,7 +1959,7 @@ const DocumentEditor = (() => {
   function saved() {
     if (!active()) return;
     session.publish?.();
-    if (session.side?.kind !== 'details' || session.pendingRefresh) return;
+    if (session.pendingRefresh) return;
     const owner = session;
     owner.pendingRefresh = true;
     queueMicrotask(() => {

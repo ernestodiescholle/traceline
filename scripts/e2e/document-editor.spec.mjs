@@ -755,3 +755,116 @@ test('email source changes appear live while manual prose stays intact',async ({
   await expect(block).toContainText('Eigene QA-Formulierung');
   await expect(field).toBeFocused();
 });
+
+test('source visibility, empty gmail source, whitespace, figures and stale acceptedSource behave consistently',async ({page})=>{
+  const dataUrl = `data:image/png;base64,${(await readFile('assets/qa.png')).toString('base64')}`;
+  await openEditor(page, data=>{
+    const m=data.modules.find(item=>item.id==='syn-email');
+    m.values.email='max.muster@gmail.com';
+    m.values.source='';
+    m.values.url='';
+    m.values.includeInReport=true;
+    m.narrative='Synthetische Mailprüfung ohne Quelle.';
+    m.autoText=false;
+    m.images=[{id:'mail-pic',name:'beleg.png',type:'image/png',dataUrl,caption:'Mail-Beleg',includeInReport:true}];
+  });
+  const block=page.locator('[data-live-id=syn-email]');
+  await expect(block.locator('.source-line')).toHaveCount(0);
+  await expect(block).not.toContainText('Google Mail');
+
+  // Whitespace-only source must never render an empty source line.
+  await block.locator('h3').click();
+  await openTools(block);
+  await block.getByTitle('Details öffnen').click();
+  const field=page.locator('#inspector [data-field=source]').first();
+  await field.fill('   ');
+  await expect(block.locator('.source-line')).toHaveCount(0);
+
+  // Filling a source on an unaccepted change preserves the approval gate and explains it clearly.
+  await field.fill('Google Mail');
+  await expect(block.locator('.pending-source')).toContainText('Neue Quelle „Google Mail“ noch nicht im Bericht/PDF');
+  await expect(block.locator('.pending-source')).toContainText('Änderung prüfen');
+  const toggle=page.locator('#includeSourceCheckbox');
+  await expect(toggle).toBeChecked();
+
+  // Once the source change is accepted (or present on an accepted section), it renders under the figure and matches PDF DOM.
+  await page.evaluate(()=>window.eval(`(()=>{
+    const entry=project.report.graph.sections['syn-email'];
+    entry.acceptedInputFingerprint=entry.currentInputFingerprint;
+    entry.acceptedSource='Google Mail';
+    entry.status='CURRENT';
+    delete entry.proposal;
+    scheduleSave();
+  })()`));
+  await expect(block.locator('figure .source-line')).toContainText('Quelle: Google Mail');
+  await expect(block.locator('.pending-source')).toHaveCount(0);
+
+  // Hide source: removed from live doc & PDF DOM while keeping documented value.
+  await toggle.uncheck();
+  await expect(block.locator('.source-line')).toHaveCount(0);
+  const pdfHidden=await page.evaluate(()=>window.eval(`(()=>{
+    const root=document.createElement('article');
+    renderPrintReport(collectReportData(),null,root);
+    const article=[...root.querySelectorAll('article.module-report')].find(el=>el.textContent.includes('Synthetische Mailprüfung ohne Quelle.'));
+    return {
+      source:project.modules.find(m=>m.id==='syn-email').values.source,
+      lines:article ? article.querySelectorAll('.source-line').length : -1,
+      text:article ? article.textContent : ''
+    };
+  })()`));
+  expect(pdfHidden.source).toBe('Google Mail');
+  expect(pdfHidden.lines).toBe(0);
+  expect(pdfHidden.text).not.toContain('Google Mail');
+
+  // Research update while hidden must not re-enable the source.
+  await page.evaluate(()=>window.eval(`(()=>{
+    const m=project.modules.find(x=>x.id==='syn-email');
+    m.values.linkedTo='Kontohinweis';
+    syncReportGraph();
+    scheduleSave();
+  })()`));
+  await expect(block.locator('.source-line')).toHaveCount(0);
+
+  // Re-show and verify undo/redo via the editor buttons.
+  await toggle.check();
+  await expect(block.locator('figure .source-line')).toContainText('Quelle: Google Mail');
+  await page.locator('#documentActions button[aria-label="Rückgängig"]').click();
+  await expect(block.locator('.source-line')).toHaveCount(0);
+  await page.locator('#documentActions button[aria-label="Wiederholen"]').click();
+  await expect(block.locator('figure .source-line')).toContainText('Quelle: Google Mail');
+
+  // Stale acceptedSource with cleared source field explains why it remains and offers hide/review.
+  await page.evaluate(()=>window.eval(`(()=>{
+    const m=project.modules.find(x=>x.id==='syn-email');
+    const entry=project.report.graph.sections['syn-email'];
+    entry.acceptedInputFingerprint='old-accepted-fp';
+    entry.currentInputFingerprint='new-pending-fp';
+    entry.acceptedSource='Google Mail';
+    m.values.source='';
+    m.values.includeAccessed=true;
+    m.values.accessed='2026-12-01T10:15';
+    delete m.values.includeSource;
+    scheduleSave();
+  })()`));
+  await expect(block.locator('.pending-source')).toContainText('Bisherige Quelle „Google Mail“');
+  await expect(block.locator('.pending-source')).toContainText('entfernt (leer)');
+  await expect(block.locator('.pending-source button')).toHaveCount(2);
+  await block.locator('.pending-source').getByRole('button',{name:'Quelle ausblenden'}).click();
+  await expect(block.locator('.pending-source')).toHaveCount(0);
+  await expect(block.locator('figure .source-line')).not.toContainText('Google Mail');
+  await expect(block.locator('figure .source-line')).toContainText('Abruf:');
+  await expect(block).toContainText('Synthetische Mailprüfung ohne Quelle.');
+
+  // Removing source when no pending proposal exists clears it immediately.
+  await page.evaluate(()=>window.eval(`(()=>{
+    const m=project.modules.find(x=>x.id==='syn-email');
+    const entry=project.report.graph.sections['syn-email'];
+    entry.acceptedInputFingerprint=entry.currentInputFingerprint;
+    entry.acceptedSource='';
+    m.values.source='';
+    m.values.includeAccessed=false;
+    delete m.values.includeSource;
+    scheduleSave();
+  })()`));
+  await expect(block.locator('.source-line')).toHaveCount(0);
+});

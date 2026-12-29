@@ -394,10 +394,19 @@ function renderFigureRows(figures, paragraph) {
   return rows.join("");
 }
 
+function rawReportSourceText(module) {
+  if (typeof module.printSource === 'string') return module.printSource.trim();
+  const links = module.type === 'contentEntry' ? contentLinks(module).map(link => ({
+    label: String(link.label || '').trim(),
+    url: String(link.url || '').trim(),
+  })).filter(link => link.url) : [];
+  if (links.length) return links.map(link => `${link.label ? link.label + ': ' : ''}${link.url}`).join('\n');
+  return String(module.values?.url || '').trim() || String(module.values?.source || '').trim();
+}
+
 function reportSourceText(module) {
-  if (typeof module.printSource === 'string') return module.printSource;
-  const links = module.type === 'contentEntry' ? contentLinks(module).filter(link => link.url.trim()) : [];
-  return links.length ? links.map(link => `${link.label ? link.label + ': ' : ''}${link.url}`).join('\n') : module.values.url || module.values.source || '';
+  if (module?.values?.includeSource === false) return '';
+  return rawReportSourceText(module);
 }
 
 function renderReportSource(module) {
@@ -442,7 +451,7 @@ function isModuleComplete(module) {
 }
 
 function renderPrintModule(module, index) {
-  const source = module.values.url || module.values.source || "";
+  const source = reportSourceText(module);
   const accessed = module.values.includeAccessed === true && module.values.accessed ? formatDate(module.values.accessed, true) : "";
   const title = moduleTitle(module);
   const label = moduleDisplayLabel(module);
