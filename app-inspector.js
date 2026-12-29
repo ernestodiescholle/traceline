@@ -264,7 +264,10 @@ function renderSourceVisibilityControl(module) {
     </div>
     <div class="pending-source-hint" data-pending-source-hint ${showPendingHint ? "" : "hidden"}>
       <span data-pending-source-text>${showPendingHint ? escapeHtml(pendingSourceHintText(accepted, current)) : ""}</span>
-      <button class="button secondary small" type="button" data-review-pending-source>Änderung prüfen</button>
+      <span class="pending-source-hint-actions">
+        <button class="button primary small" type="button" data-apply-pending-source>${accepted && !current ? "Entfernung übernehmen" : "Quelle übernehmen"}</button>
+        <button class="button secondary small" type="button" data-review-pending-source>Änderung prüfen</button>
+      </span>
     </div>
   </div>`;
 }
@@ -279,9 +282,11 @@ function updateSourceVisibilityControl(module) {
   if (checkbox) checkbox.checked = !hiddenInReport;
   const hint = box.querySelector("[data-pending-source-hint]");
   const text = box.querySelector("[data-pending-source-text]");
+  const applyBtn = box.querySelector("[data-apply-pending-source]");
   const showPendingHint = differs && !hiddenInReport;
   if (hint) hint.hidden = !showPendingHint;
   if (text) text.textContent = showPendingHint ? pendingSourceHintText(accepted, current) : "";
+  if (applyBtn) applyBtn.textContent = accepted && !current ? "Entfernung übernehmen" : "Quelle übernehmen";
 }
 
 function renderAccessTimeControl(module) {
@@ -1125,6 +1130,16 @@ function renderInspector() {
     if (module.type === "freeText" && module.values.canvasNote && workView === "canvas") refreshCanvasNote(module); else renderModules();
     scheduleSave();
     if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.(true);
+  });
+  elements.inspector.querySelector("[data-apply-pending-source]")?.addEventListener("click", () => {
+    lastHistoryAt = 0;
+    if (typeof applyCurrentReportExportMeta === "function" && applyCurrentReportExportMeta(module, "source")) {
+      updateSourceVisibilityControl(module);
+      renderModules();
+      scheduleSave();
+      if (typeof DocumentEditor !== "undefined" && DocumentEditor.direct()) DocumentEditor.changed("source");
+      showToast("Quellenstand für Bericht und PDF übernommen.");
+    }
   });
   elements.inspector.querySelector("[data-review-pending-source]")?.addEventListener("click", () => {
     if (typeof DocumentEditor !== "undefined" && DocumentEditor.direct()) DocumentEditor.reviewChange(module.id);

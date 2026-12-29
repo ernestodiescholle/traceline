@@ -3237,6 +3237,10 @@ body.dual-report-client .preview-overlay { position:fixed; inset:0; }
 .report-changes-toggle { display:flex; align-items:flex-start; gap:8px; font-size:13px; line-height:1.35; cursor:pointer; }
 .report-changes-toggle input { margin-top:2px; }
 .report-changes-toggle small { display:block; color:var(--text-secondary); font-size:11.5px; margin-top:2px; }
+.report-meta-change-box { display:flex; flex-direction:column; gap:8px; margin:10px 0 12px; padding:10px 12px; border:1px solid #e6c677; border-radius:8px; background:#fff8e6; color:#5a3706; font-size:13px; }
+.report-meta-change-row { display:flex; flex-direction:column; gap:6px; }
+.report-meta-change-row p { margin:0; overflow-wrap:anywhere; }
+.report-meta-change-actions, .pending-source-hint-actions { display:flex; flex-wrap:wrap; gap:6px; }
 
 /* Integrated offline Wiki & Handbook */
 .wiki-heading-row { display:flex; align-items:center; gap:8px; }
@@ -3269,7 +3273,7 @@ body.dual-report-client .preview-overlay { position:fixed; inset:0; }
 .wiki-figure-stage img { display:block; width:100%; height:auto; cursor:zoom-in; }
 .wiki-zoom-button { position:absolute; right:10px; bottom:10px; padding:5px 10px; border:1px solid rgba(255,255,255,.35); border-radius:7px; background:rgba(16,32,50,.82); color:#fff; font:600 12px/1.2 system-ui,sans-serif; cursor:pointer; }
 .wiki-zoom-button:hover { background:rgba(16,32,50,.96); }
-.wiki-pin { position:absolute; z-index:4; width:20px; height:20px; padding:0; transform:translate(-50%,-50%); border:2px solid #fff; border-radius:999px; background:#b43a1f; color:#fff; font:800 10.5px/1 system-ui,sans-serif; box-shadow:0 2px 8px rgba(0,0,0,.38); cursor:pointer; transition:transform .12s ease,background .12s ease; }
+.wiki-pin { position:absolute; z-index:4; width:20px; height:20px; padding:0; transform:translate(-50%,-50%); border:2px solid #fff; border-radius:999px; background:#b43a1f; color:#fff; font:800 10.5px/1 system-ui,sans-serif; box-shadow:0 2px 8px rgba(0,0,0,.38); cursor:pointer; transition:transform .12s ease; }
 .wiki-pin:hover, .wiki-pin.is-active { transform:translate(-50%,-50%) scale(1.22); background:#174f7b; z-index:6; }
 .wiki-pin-static { display:inline-flex; align-items:center; justify-content:center; cursor:default; }
 .wiki-figure figcaption { margin:8px 0 10px; color:var(--text-secondary); font-size:12.5px; }
@@ -3319,3 +3323,30 @@ body.dual-report-client .preview-overlay { position:fixed; inset:0; }
   .wiki-nav-item { width:auto; flex-shrink:0; grid-template-columns:24px auto auto; }
   .wiki-article { padding:16px; }
 }
+
+/* Offline wiki: task shortcuts, illustrated steps and printable-format guide. */
+.wiki-topics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr)); gap:8px; margin:0 0 22px; }
+.wiki-topics button { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:11px 12px; text-align:left; font:600 14px/1.35 system-ui,sans-serif; border:1px solid var(--separator); border-radius:9px; color:var(--text-primary); background:var(--surface-elevated); cursor:pointer; }
+.wiki-topics button span { color:var(--accent); }
+.wiki-topics button:hover, .wiki-topics button:focus-visible { background:var(--accent-soft); border-color:var(--accent); }
+.wiki-figure figcaption { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 12px; font-size:17px; color:var(--text-primary); font-weight:700; }
+.wiki-figure .wiki-zoom-button { position:static; flex:none; }
+.wiki-figure .wiki-legend { margin-top:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr)); }
+.wiki-figure .wiki-legend li { display:flex; }
+.wiki-legend .wiki-legend-item { align-items:flex-start; font-size:14px; line-height:1.45; padding:10px; }
+.wiki-legend strong { display:block; margin-bottom:4px; }
+.wiki-figure-stage .wiki-pin, .wiki-legend-num { background:#175b85; box-shadow:0 2px 6px #143b592e; }
+.wiki-figure-stage .wiki-pin:is(:hover,.is-active), .wiki-legend-item.is-active .wiki-legend-num, .wiki-lightbox-legend .wiki-legend-num { background:#a43b1d; }
+.wiki-lightbox-legend .wiki-legend-num { background:#175b85; }
+.wiki-guide { scroll-margin-top:12px; }
+.wiki-guide > :is(ul,ol) { padding:0; margin:10px 0 22px; list-style:none; counter-reset:step; }
+.wiki-guide li { padding:14px 0; border-top:1px solid var(--separator); font-size:15px; line-height:1.5; }
+.wiki-guide ol li { position:relative; padding-left:42px; counter-increment:step; }
+.wiki-guide ol li::before { content:counter(step); position:absolute; left:0; top:12px; display:grid; place-items:center; width:28px; height:28px; border-radius:50%; font-weight:700; color:white; background:#175b85; }
+.wiki-guide li p { margin:3px 0; max-width:76ch; }
+.wiki-guide li small { font-size:14px; color:var(--text-secondary); }
+[data-theme="dark"] .report-meta-change-box { background:#3a2c12; border-color:#8a6828; color:#f7e2b3; }
+[data-theme="dark"] .wiki-figure-stage { background:#e8f0f7; }
+[data-theme="dark"] .wiki-callout.is-safety { background:color-mix(in srgb, #e06a4f 12%, var(--surface-elevated)); }
+[data-theme="dark"] .wiki-callout.is-tip { background:color-mix(in srgb, #4b94c7 12%, var(--surface-elevated)); }
+[data-theme="dark"] .wiki-callout.is-rule { background:color-mix(in srgb, #d4a33b 12%, var(--surface-elevated)); }

@@ -18,8 +18,26 @@ function buildReportReview() {
       ? ' Bewertung jetzt ' + confidenceAssessment(module).level + '/3, Text noch auf altem Stand.' : ''), module,
   }));
   const checks = [...analysis.issues.filter(item => item.level !== "info"), ...basisHints, ...analysis.issues.filter(item => item.level === "info")];
+  for (const module of reportIncludedModules()) {
+    if (isDocumentBlock(module) || !reportModuleText(module).trim()) continue;
+    const meta = pendingReportExportMeta(module);
+    if (meta.sourceDiffers) {
+      checks.push({
+        level: "warning",
+        message: meta.acceptedSource && !meta.currentSource
+          ? `Quelle im Bericht/PDF noch auf altem Stand („${meta.acceptedSource}“ statt entfernt/leer).`
+          : meta.acceptedSource && meta.currentSource
+            ? `Quelle im Bericht/PDF noch auf altem Stand („${meta.acceptedSource}“ statt „${meta.currentSource}“).`
+            : `Neue Quelle („${meta.currentSource}“) noch nicht für Bericht/PDF freigegeben.`,
+        module,
+      });
+    }
+    if (meta.labelsDiffer) {
+      checks.push({ level: "warning", message: "Bild- oder Dateibeschriftungen im Bericht/PDF sind noch auf einem früheren Stand.", module });
+    }
+  }
   if (project.report?.autoConfirmReportText === true) {
-    checks.push({ level: "info", message: "Die Änderungsprüfung für Berichtstexte ist in diesem Vorgang deaktiviert. Bestehende Texte werden bei Rechercheänderungen automatisch als bestätigt geführt." });
+    checks.push({ level: "info", message: "Die Änderungsprüfung für Berichtstexte ist in diesem Vorgang deaktiviert. Bestehende Texte werden bei Rechercheänderungen automatisch als bestätigt geführt; abweichende Quellen und Beschriftungen bleiben separat prüfbar." });
   }
   if (!analysis.summary.errorCount && !analysis.summary.warningCount && !basisHints.length) checks.unshift({ level: "ok", message: "Pflichtangaben, Quellen, Texte und Verkettungen sind formal plausibel" });
   // Without confirmed text a section is not printed; its pictures stay out as well.

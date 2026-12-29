@@ -1,374 +1,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ernst Schollenberger
-// This file is part of TraceLine by Scholle.
-import { spawn } from "node:child_process";
-import { mkdir, stat } from "node:fs/promises";
+// Render the illustrated walkthroughs in an isolated offline page. No case storage or server.
+import { readFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
-import { openSyntheticOsint, syntheticOsintCase, withCanvasGroups } from "./e2e/synthetic-osint-fixture.mjs";
-import { openSyntheticDocumentation } from "./e2e/synthetic-documentation-fixture.mjs";
 
 const root = resolve(import.meta.dirname, "..");
-const outDir = resolve(root, "assets/wiki");
-const port = 4391;
-const baseUrl = `http://127.0.0.1:${port}`;
-const VIEWPORT = { width: 1280, height: 760 };
-
-function startServer() {
-  return new Promise((resolveReady, reject) => {
-    const child = spawn(process.execPath, ["serve.mjs"], {
-      cwd: root,
-      env: { ...process.env, PORT: String(port) },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let output = "";
-    const timer = setTimeout(() => reject(new Error(`Server start timeout: ${output}`)), 10000);
-    child.stdout.on("data", (chunk) => {
-      output += chunk.toString();
-      if (output.includes(String(port))) {
-        clearTimeout(timer);
-        resolveReady(child);
-      }
-    });
-    child.stderr.on("data", (chunk) => {
-      output += chunk.toString();
-    });
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Server exited early (${code}): ${output}`));
-    });
-  });
-}
-
-async function measurePins(page, specs) {
-  const results = [];
-  for (const spec of specs) {
-    const loc = page.locator(spec.selector).nth(spec.index || 0);
-    let box = null;
-    try {
-      if ((await loc.count()) > 0 && (await loc.isVisible())) {
-        box = await loc.boundingBox();
-      }
-    } catch {
-      box = null;
-    }
-    if (!box || (box.width === 0 && box.height === 0)) {
-      results.push({ n: spec.n, label: spec.label, x: 50, y: 50, missing: true });
-      continue;
-    }
-    const cx = Math.min(VIEWPORT.width - 14, Math.max(14, box.x + box.width / 2 + (spec.offsetX || 0)));
-    const cy = Math.min(VIEWPORT.height - 14, Math.max(14, box.y + box.height / 2 + (spec.offsetY || 0)));
-    results.push({
-      n: spec.n,
-      label: spec.label,
-      x: Math.round((cx / VIEWPORT.width) * 1000) / 10,
-      y: Math.round((cy / VIEWPORT.height) * 1000) / 10,
-    });
-  }
-  return results;
-}
-
-async function waitFrames(page, count = 4) {
-  await page.evaluate(async (n) => {
-    for (let i = 0; i < n; i += 1) {
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-  }, count);
-}
-
-async function capture(page, fileName, pinSpecs = []) {
-  await waitFrames(page, 4);
-  const fullPath = resolve(outDir, fileName);
-  await page.screenshot({ path: fullPath, type: "png", animations: "disabled" });
-  const pins = pinSpecs.length ? await measurePins(page, pinSpecs) : [];
-  const info = await stat(fullPath);
-  console.log(`${fileName}: ${Math.round(info.size / 1024)} KB`);
-  return pins;
-}
-
-await mkdir(outDir, { recursive: true });
-const server = await startServer();
+const code = await readFile(resolve(root, "app-wiki.js"), "utf8");
+const figures = Array.from(code.matchAll(/src: "(assets\/wiki\/[\w-]+\.png)",\s*caption: "[^"]+",\s*steps: (\[[\s\S]*?\n        \]),/g),
+  ([, path, steps]) => ({ path, steps: JSON.parse(steps) }));
+if (figures.length !== 9) throw new Error("Check wiki figure definitions.");
+const icons = {
+  folder: '<path fill="white" d="M7 17h17l6 7h27v29H7z"/><path fill="#94e4d6" d="M7 53l5-23h49l-5 23z"/><path d="M33 36v11m-5-5h10"/>',
+  graph: '<path d="M12 32C32 32 28 13 48 13M12 32C32 32 28 51 48 51"/><circle fill="#94e4d6" cx="12" cy="32" r="8"/><rect x="41" y="6" width="18" height="14" rx="4" fill="white"/><rect x="41" y="44" width="18" height="14" rx="4" fill="#ffd491"/>',
+  pen: '<path fill="white" d="M10 7h34v50H10z"/><path d="M18 18h18M18 26h11M18 47h8"/><path fill="#ffd491" d="M29 43l2-11L52 11l9 9-21 21zM46 17l9 9"/>',
+  pdf: '<path fill="white" d="M13 5h25l13 13v41H13z"/><path d="M38 5v13h13M19 48h23"/><rect x="6" y="22" width="44" height="20" rx="4" fill="#ffb5a5"/><path d="M15 37V27h5q5 5 0 5h-5m12-5v10q13-5 0-10m11 10V27h6m-6 5h4" stroke-width="2"/>',
+  search: '<circle cx="27" cy="27" r="19" fill="white"/><path d="M40 40l16 16" stroke-width="8"/><path d="M17 27h19M17 20h12M17 34h14" stroke="#14867f"/>',
+  filter: '<path d="M7 15h50M7 32h50M7 49h50"/><g fill="white"><circle cx="21" cy="15" r="6"/><circle cx="45" cy="32" r="6"/><circle cx="30" cy="49" r="6" fill="#ffd491"/></g>',
+  person: '<rect x="4" y="11" width="56" height="42" rx="6" fill="white"/><circle cx="21" cy="27" r="6" fill="#94e4d6"/><path d="M11 43q10-16 20 0M36 22h15M36 31h11M36 40h14"/>',
+  pin: '<path d="M10 55l20-21"/><path fill="#ffd491" d="M16 27l9-1 16-12-2-4 5-5 16 16-5 5-4-2-12 16-1 10z"/>',
+  photo: '<rect x="6" y="10" width="52" height="44" rx="5" fill="white"/><circle cx="42" cy="22" r="6" fill="#ffd491"/><path d="M7 46l15-19 13 15 7-7 15 15v3H7z" fill="#94e4d6"/>',
+  link: '<path d="M25 42l-4 4a9 9 0 0 1-13-13l13-13q7-7 14 0m4 2 4-4a9 9 0 0 1 13 13L43 44q-7 7-14 0M21 43l22-22" stroke-width="5"/>',
+  eye: '<path d="M3 32q29-40 58 0-29 40-58 0z" fill="white"/><circle cx="32" cy="32" r="11" fill="#94e4d6"/><circle cx="32" cy="32" r="3" fill="#173751"/>',
+  list: '<rect x="11" y="6" width="42" height="52" rx="5" fill="white"/><path d="M28 20h16M28 32h12M28 44h16"/><path d="M20 20h1m-1 12h1m-1 12h1" stroke="#14867f" stroke-width="5"/>',
+  check: '<circle cx="32" cy="32" r="24" fill="#94e4d6"/><path d="M19 32l9 9 17-19" stroke-width="5"/>',
+  monitor: '<rect x="4" y="8" width="56" height="39" rx="4" fill="white"/><path d="M32 47v9M20 56h24M14 18h35M14 27h21M14 36h27"/>',
+  windows: '<rect x="4" y="7" width="40" height="33" rx="4" fill="#94e4d6"/><rect x="20" y="23" width="40" height="33" rx="4" fill="white"/><path d="M21 32h38M31 40h17m-17 8h12"/>',
+  sync: '<path d="M11 30a21 21 0 0 1 39-9l-1-12m1 12H38M53 34a21 21 0 0 1-39 9l1 12m-1-12h12" stroke-width="4"/>',
+};
+await mkdir(resolve(root, "assets/wiki"), { recursive: true });
 const browser = await chromium.launch();
-const measured = {};
-
 try {
-  const context = await browser.newContext({ baseURL: baseUrl, viewport: VIEWPORT, locale: "de-DE", colorScheme: "light" });
-  await context.addInitScript(() => {
-    localStorage.setItem("osint-berichtsbaukasten.theme.v1", "light");
-    const key = "traceline.workspace-session.v1";
-    if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, '{"id":"","operatorId":""}');
-  });
-  const page = await context.newPage();
-
-  // Seed two synthetic cases (OSINT + Dokumentation) for rich dashboard screenshots.
-  await page.goto(baseUrl);
-  await page.waitForFunction(() => !document.body.inert);
-  const osintCase = syntheticOsintCase();
-  withCanvasGroups(osintCase);
-  await page.evaluate((data) => {
-    const store = window.eval("caseStore");
-    const norm = window.eval("normalizeProject");
-    const normalized = norm(data);
-    const docDemo = norm({
-      id: "syn-doku-demo",
-      version: 6,
-      mode: "documentationReport",
-      createdAt: "2026-09-02T09:00:00.000Z",
-      updatedAt: "2026-09-03T11:30:00.000Z",
-      archived: false,
-      onboarding: false,
-      case: { caseNumber: "QA-SYN-DOKU", subject: "Anlagendokumentation (synthetisch)", date: "2026-09-02", caseOfficer: "QA Bearbeitung" },
-      canvas: { coordinateVersion: 2, textScale: 1, positions: {}, groups: [], connections: [] },
-      modules: [],
-    });
-    store.cases = [normalized, docDemo];
-    window.eval("writeCaseStore")();
-    window.eval("renderDashboard")();
-  }, osintCase);
-  await waitFrames(page, 6);
-
-  // 01: Dashboard & Topbar
-  measured["01-dashboard.png"] = await capture(page, "01-dashboard.png", [
-    { n: 1, selector: ".theme-control", label: "Darstellung (System / Hell / Dunkel)" },
-    { n: 2, selector: "#casesButton", label: "Vorgänge" },
-    { n: 3, selector: "#newProjectButton", label: "Neuer Vorgang" },
-    { n: 4, selector: "#openWikiButton", label: "? Hilfe (F1)" },
-    { n: 5, selector: ".topbar-more > summary", label: "Mehr-Menü" },
-    { n: 6, selector: ".topbar-actions [data-workspace-picker]", label: "Arbeitsbereich" },
-  ]);
-
-  // 02: Dashboard details, filters & case card
-  measured["02-workspaces.png"] = await capture(page, "02-workspaces.png", [
-    { n: 1, selector: "#manageMenu > summary", label: "Verwalten (Profile & Backups)" },
-    { n: 2, selector: "#dashboardNewCaseButton", label: "+ Neuen Vorgang anlegen" },
-    { n: 3, selector: "#caseSearchInput", label: "Volltextsuche (Vorgang, Karte, URL, Datei)" },
-    { n: 4, selector: "#caseModeFilter", label: "Modusfilter (Alle / OSINT / Dokumentation)" },
-    { n: 5, selector: "#caseSort", label: "Sortierung" },
-    { n: 6, selector: ".case-views", label: "Statusfilter (Aktiv / Archiviert / Papierkorb)" },
-    { n: 7, selector: ".case-card-actions [data-open-case]", index: 0, label: "Vorgang öffnen (Bearbeiten)" },
-    { n: 8, selector: ".case-actions-menu > summary", index: 0, label: "Vorgangsaktionen (•••)" },
-  ]);
-
-  // 08: Settings dialog
-  await page.locator(".topbar-more > summary").click();
-  await page.locator("#openSettingsButton").click();
-  await page.locator("#settingsOverlay").waitFor({ state: "visible" });
-  measured["08-settings.png"] = await capture(page, "08-settings.png", [
-    { n: 1, selector: "#textProviderSelect", label: "Textgenerierung (Regelbasiert / Lokales Modell)" },
-    { n: 2, selector: "#localModelStatusBadge", label: "Modellstatus-Anzeige" },
-    { n: 3, selector: "#selectLocalModelButton", label: "Modell auswählen" },
-    { n: 4, selector: "#testLocalModelButton", label: "Modell testen" },
-    { n: 5, selector: "#removeLocalModelButton", label: "Modell entfernen" },
-    { n: 6, selector: "#documentationModelCard", label: "Dokumentationsmodell (optional)" },
-  ]);
-  await page.locator("#closeSettingsButton").click();
-  await page.locator("#settingsOverlay").waitFor({ state: "hidden" });
-
-  // Open a compact 5-node synthetic cluster ONLY for 03-canvas.png so cards, group & arrows fill 1280×760 crisply.
-  const compactCanvas = syntheticOsintCase();
-  const keepIds = new Set(["syn-complaint", "syn-offer", "syn-email", "syn-handle1"]);
-  compactCanvas.id = "syn-canvas-demo";
-  compactCanvas.case.caseNumber = "QA-DEMO-CANVAS";
-  compactCanvas.modules = compactCanvas.modules.filter((m) => keepIds.has(m.id));
-  for (const m of compactCanvas.modules) {
-    m.values.canvasWidth = 280;
-    if (m.id === "syn-complaint") {
-      m.images = [];
-      m.attachments = [];
-      m.values.derivedFromId = "case-information-root";
-    }
-    if (m.id === "syn-offer") {
-      m.images = [];
-      m.attachments = [];
-    }
+  const page = await browser.newPage({ offline: true, viewport: { width: 960, height: 212 }, deviceScaleFactor: 2 });
+  for (const { path, steps } of figures) {
+    const cards = steps.map(([icon, title], i) => {
+      if (!icons[icon] || /[<&]/.test(title)) throw new Error(title);
+      return `<section><div style="background:${["#d2e7fb","#c7f1e7","#ffebc5","#d8e6ff"][i]}">
+      <svg viewBox="0 0 64 64" width="60" height="60" stroke="#173751" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${icons[icon]}</svg></div>
+      <b>${title}</b></section>`;
+    }).join("");
+    await page.setContent(`<style>
+      body{margin:0;display:flex;background:linear-gradient(112deg,#eef6ff,#f7fbff 50%,#edf9f5);font:20px system-ui;color:#173751}
+      section{position:relative;flex:1;text-align:center;padding-top:18px}
+      div{border-radius:26px;margin:auto auto 10px;width:84px;height:80px;display:grid;place-items:center}
+      section:not(:last-child):after{content:"";position:absolute;top:57px;right:-33%;width:66%;height:2px;background:#a5c3d6}
+      section:not(:last-child):before{content:"";position:absolute;top:52px;right:-33%;width:10px;height:10px;border:solid #537f99;border-width:2px 2px 0 0;transform:rotate(45deg);z-index:1}
+      b{white-space:nowrap}body:before{content:"";position:absolute;top:169px;left:8%;width:84%;border-bottom:2px dotted #b1cadb}
+    </style>${cards}`);
+    if (await page.evaluate(() => [...document.querySelectorAll('b')].some(b => b.offsetWidth >= b.parentElement.clientWidth))) throw new Error(path);
+    await page.screenshot({path:resolve(root,path)});
   }
-  compactCanvas.canvas.connections = [];
-  compactCanvas.canvas.positions = {
-    "case-information-root": { x: -430, y: -90 },
-    "syn-complaint": { x: -90, y: -155 },
-    "syn-offer": { x: 255, y: -155 },
-    "syn-email": { x: 255, y: 120 },
-    "syn-handle1": { x: -90, y: 120 },
-  };
-  compactCanvas.canvas.groups = [
-    { id: "syn-demo-group", title: "Ausgangslage & Spuren", color: "#526c78", x: -125, y: -205, width: 700, height: 520, members: ["syn-complaint", "syn-offer", "syn-email", "syn-handle1"] },
-  ];
-  await page.evaluate((data) => {
-    const store = window.eval("caseStore");
-    const norm = window.eval("normalizeProject");
-    const normalized = norm(data);
-    store.cases.push(normalized);
-    window.eval("writeCaseStore")();
-    return window.eval("openCase('syn-canvas-demo')");
-  }, compactCanvas);
-  await page.locator("#caseWorkarea").waitFor({ state: "visible" });
-  await page.evaluate(() => {
-    if (document.body.classList.contains("case-panel-open")) document.getElementById("closeCasePanelButton")?.click();
-    if (document.body.classList.contains("inspector-panel-open")) document.getElementById("closeInspectorPanelButton")?.click();
-    const explorer = document.getElementById("caseExplorer");
-    if (explorer && !explorer.hidden && getComputedStyle(explorer).display !== "none") {
-      document.getElementById("closeExplorerButton")?.click();
-    }
-    window.eval("selectedModuleId=null; selectedCanvasNodeIds=new Set(); renderModules(); fitCanvasToView('instant');");
-  });
-  await page.locator('[data-graph-node="syn-offer"]').waitFor({ state: "visible", timeout: 10000 });
-  await waitFrames(page, 6);
-  const offerBox = await page.locator('[data-graph-node="syn-offer"]').boundingBox();
-  console.log("03-canvas syn-offer boundingBox:", JSON.stringify(offerBox));
-  if (!offerBox || offerBox.x + offerBox.width / 2 < 0 || offerBox.x + offerBox.width / 2 > VIEWPORT.width || offerBox.y + offerBox.height / 2 < 0 || offerBox.y + offerBox.height / 2 > VIEWPORT.height) {
-    throw new Error(`syn-offer out of viewport: ${JSON.stringify(offerBox)}`);
-  }
-  measured["03-canvas.png"] = await capture(page, "03-canvas.png", [
-    { n: 1, selector: "#backToCasesButton", label: "← Vorgänge" },
-    { n: 2, selector: "#toggleCasePanelButton", label: "Falldaten" },
-    { n: 3, selector: "#toggleInspectorPanelButton", label: "Details" },
-    { n: 4, selector: ".view-switch", label: "Ansichten: Recherche-Canvas | Bericht" },
-    { n: 5, selector: "#dualReportButton", label: "Bericht in eigenem Fenster öffnen" },
-    { n: 6, selector: "#toggleExplorerButton", label: "Vorgangsstruktur" },
-    { n: 7, selector: "#undoButton", label: "Rückgängig / Wiederholen (↶ / ↷)" },
-    { n: 8, selector: "#addCanvasFilesButton", label: "Dateien ablegen" },
-    { n: 9, selector: "#openCanvasFullscreenButton", label: "⛶ Vollbild öffnen" },
-    { n: 10, selector: "#canvasQuickAddButton", label: "＋ Schnell hinzufügen" },
-  ]);
-
-  // Open full synthetic OSINT case directly for Inspector / Gallery / Report / Dual.
-  await page.evaluate(() => window.eval("openCase('syn-osint')"));
-  await page.locator("#caseWorkarea").waitFor({ state: "visible" });
-  await waitFrames(page, 6);
-
-  // 04: Inspector + Falldaten open with email entity selected
-  await page.locator("#toggleCasePanelButton").click();
-  await page.evaluate(() => {
-    window.eval("selectedModuleId='syn-email'; selectedCanvasNodeIds=new Set(['syn-email']); renderModules(); renderInspector(); focusCanvasNode('syn-email');");
-  });
-  await waitFrames(page, 4);
-  if (!(await page.locator("#inspector").isVisible())) {
-    await page.locator("#toggleInspectorPanelButton").click();
-  }
-  await page.locator("#inspector").waitFor({ state: "visible" });
-  await page.locator("#inspector [data-inspector-tab='data']").click();
-  await waitFrames(page, 6);
-  measured["04-inspector.png"] = await capture(page, "04-inspector.png", [
-    { n: 1, selector: "#toggleCasePanelButton", label: "Falldaten-Seitenleiste öffnen" },
-    { n: 2, selector: "#deleteModuleButton", label: "Entfernen (Zweistufen-Schutz)" },
-    { n: 3, selector: ".inspector-tabs", label: "Reiter: Daten | Verknüpfung | Bericht | Belege | Canvas" },
-    { n: 4, selector: "#includeSourceCheckbox", label: "Quelle im Bericht anzeigen" },
-    { n: 5, selector: ".inspector-panel .wiki-context-button", label: "? Hilfe zu Details" },
-    { n: 6, selector: "#closeInspectorPanelButton", label: "Details schließen (×)" },
-  ]);
-
-  // 05: Evidence Gallery (add one synthetic report-only image first so badge shows)
-  await page.evaluate(async () => {
-    const p = window.eval("project");
-    const src = p.modules.find((m) => m.id === "syn-offer")?.images?.[0];
-    if (src) {
-      p.modules.push({
-        id: "syn-free-note",
-        type: "freeText",
-        narrative: "Synthetischer freier Abschnitt mit eigenem Bild.",
-        autoText: false,
-        values: { includeInReport: true, reportHeading: "Ergänzende Abbildung", documentBlock: true, documentKind: "paragraph", source: "" },
-        images: [{ ...src, id: "syn-report-only-img", name: "bericht-grafik.png", caption: "Nur Bericht – Beispielgrafik", reportOnly: true, includeInReport: true }],
-        attachments: [],
-      });
-    }
-    window.eval("openEvidenceGallery()");
-  });
-  await page.locator("#evidenceGalleryOverlay").waitFor({ state: "visible" });
-  await waitFrames(page, 6);
-  measured["05-evidence-gallery.png"] = await capture(page, "05-evidence-gallery.png", [
-    { n: 1, selector: "#evidenceGallerySearch", label: "Suche (Dateiname, Karte, Quelle)" },
-    { n: 2, selector: "#evidenceGalleryType", label: "Dateityp-Filter" },
-    { n: 3, selector: "#evidenceGalleryCount", label: "Trefferzähler" },
-    { n: 4, selector: "#evidenceGalleryList .evidence-tile-preview", index: 0, label: "Belegkachel (Klick: Details · Doppelklick: Vorschau)" },
-    { n: 5, selector: "#evidenceGalleryDetail [data-evidence-detail-preview]", label: "Vorschau öffnen" },
-    { n: 6, selector: "#evidenceGalleryDetail [data-evidence-detail-card]", label: "Zum Kärtchen / Zum Absatz" },
-  ]);
-  await page.locator("#closeEvidenceGalleryButton").click();
-  await page.locator("#evidenceGalleryOverlay").waitFor({ state: "hidden" });
-
-  // 06: Live Report Editor
-  await page.locator("#liveReportButton").click();
-  await page.locator("#previewOverlay").waitFor({ state: "visible" });
-  await waitFrames(page, 6);
-  // Open Outline and hover first entity heading so section-strip is visible!
-  await page.locator("#documentActions button", { hasText: "Gliederung" }).click();
-  await page.locator('[data-live-id="syn-offer"] h3').click();
-  await waitFrames(page, 6);
-  measured["06-report-editor.png"] = await capture(page, "06-report-editor.png", [
-    { n: 1, selector: "#closePreviewButton", label: "‹ Zum Canvas" },
-    { n: 2, selector: '#documentActions button:has-text("Gliederung")', label: "Gliederung" },
-    { n: 3, selector: "#openDualReportWindow", label: "In eigenem Fenster" },
-    { n: 4, selector: '#documentActions button:has-text("Einfügen")', label: "＋ Einfügen" },
-    { n: 5, selector: '#documentActions button[aria-label="Formulierungsbausteine"]', label: "Bausteine" },
-    { n: 6, selector: '#documentActions button:has-text("KI-Redaktion")', label: "KI-Redaktion" },
-    { n: 7, selector: '#documentActions button:has-text("Exportprüfung")', label: "Exportprüfung" },
-    { n: 8, selector: '#documentActions button:has-text("Änderungen")', label: "Änderungen" },
-    { n: 9, selector: "#systemPrintButton", label: "PDF speichern (.pdf)" },
-  ]);
-
-  // 07: Dual-Monitor Report Popup window
-  const popupPromise = page.waitForEvent("popup");
-  await page.locator("#openDualReportWindow").click();
-  const popup = await popupPromise;
-  await popup.setViewportSize(VIEWPORT);
-  await popup.locator('[data-live-id="syn-offer"]').waitFor({ state: "visible", timeout: 10000 });
-  await popup.locator("#documentActions button", { hasText: "Gliederung" }).click();
-  await waitFrames(popup, 6);
-  measured["07-dual-monitor.png"] = await capture(popup, "07-dual-monitor.png", [
-    { n: 1, selector: "#closePreviewButton", label: "Fenster schließen" },
-    { n: 2, selector: ".dual-selection-sync", label: "☑ Auswahl synchronisieren" },
-    { n: 3, selector: '#documentActions [data-wiki-topic="zweimonitor"]', label: "? Hilfe zum Zweimonitorbetrieb" },
-    { n: 4, selector: '#documentActions button:has-text("KI-Redaktion")', label: "KI-Redaktion" },
-    { n: 5, selector: "#systemPrintButton", label: "PDF speichern (.pdf)" },
-    { n: 6, selector: '[data-live-id="syn-offer"] h3', label: "Live-Dokumentfläche" },
-  ]);
-  await popup.close();
-  await waitFrames(page, 4);
-
-  // Close report preview before switching to Documentation case (openHost may already have closed it).
-  if (await page.locator("#previewOverlay").isVisible()) {
-    await page.locator("#closePreviewButton").click();
-    await page.locator("#previewOverlay").waitFor({ state: "hidden" });
-  }
-
-  // 09: Documentation Mode (separate context so it holds its own storage lock)
-  const docContext = await browser.newContext({ baseURL: baseUrl, viewport: VIEWPORT, locale: "de-DE", colorScheme: "light" });
-  await docContext.addInitScript(() => {
-    localStorage.setItem("osint-berichtsbaukasten.theme.v1", "light");
-    const key = "traceline.workspace-session.v1";
-    if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, '{"id":"","operatorId":""}');
-  });
-  const docPage = await docContext.newPage();
-  await openSyntheticDocumentation(docPage);
-  await docPage.evaluate(() => {
-    if (document.body.classList.contains("case-panel-open")) document.getElementById("closeCasePanelButton")?.click();
-    const explorer = document.getElementById("caseExplorer");
-    if (explorer && !explorer.hidden && getComputedStyle(explorer).display !== "none") {
-      document.getElementById("closeExplorerButton")?.click();
-    }
-    window.eval("fitCanvasToView('instant')");
-  });
-  await docPage.evaluate(() => {
-    window.eval("selectedModuleId='syn-dok-bank'; selectedCanvasNodeIds=new Set(['syn-dok-bank']); renderModules(); renderInspector();");
-  });
-  await waitFrames(docPage, 6);
-  if (!(await docPage.locator("#inspector #docCardReportCheckbox").isVisible())) {
-    await docPage.locator("#toggleInspectorPanelButton").click();
-    await waitFrames(docPage, 4);
-  }
-  measured["09-documentation.png"] = await capture(docPage, "09-documentation.png", [
-    { n: 1, selector: "#activeCaseMode", label: "Modus-Kennzeichnung „Dokumentation“" },
-    { n: 2, selector: '[data-graph-node="syn-dok-anzeige"]', offsetY: -120, label: "Dokumentations-Kärtchen" },
-    { n: 3, selector: "#docCardReportCheckbox", label: "Im Bericht ausgeben (Kärtchen)" },
-    { n: 4, selector: ".inspector-tabs", label: "Reiter: Daten | Belege | Canvas" },
-    { n: 5, selector: ".note-toolbar", label: "Formatierte Kärtchen-Notiz & Blöcke" },
-  ]);
-  await docContext.close();
-
-  console.log("\nMEASURED_PINS_JSON");
-  console.log(JSON.stringify(measured, null, 2));
-} finally {
-  await browser.close();
-  server.kill("SIGTERM");
-}
+} finally { await browser.close(); }

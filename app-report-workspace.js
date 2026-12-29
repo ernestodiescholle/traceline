@@ -19,6 +19,79 @@ function paragraphReviewed(module, entry) {
   return Boolean(entry?.reviewedParagraph && entry.reviewedParagraph === paragraphReviewKey(module, entry));
 }
 
+function pendingReportExportMeta(module, entry = project.report.graph?.sections[module.id]) {
+  const empty = {
+    pending: false, sourceDiffers: false, acceptedSource: null, currentSource: "",
+    labelsDiffer: false, headingDiffers: false, acceptedHeading: null, currentHeading: "",
+    titleDiffers: false, acceptedTitle: null, currentTitle: "", blocking: false, any: false,
+  };
+  if (!module || !entry?.acceptedInputFingerprint || !entry.currentInputFingerprint
+    || entry.acceptedInputFingerprint === entry.currentInputFingerprint) return empty;
+  const acceptedSource = typeof entry.acceptedSource === "string" ? entry.acceptedSource.trim() : null;
+  const currentSource = rawReportSourceText({ ...module, printSource: undefined });
+  const sourceDiffers = module.values.includeSource !== false && acceptedSource !== null && acceptedSource !== currentSource;
+  const labelsDiffer = Array.isArray(entry.acceptedLabels)
+    && [...module.images, ...(module.attachments || [])].filter((file) => file.includeInReport !== false).some((file) => {
+      const row = entry.acceptedLabels.find((item) => Array.isArray(item) && item[0] === file.id);
+      return Boolean(row && (row[1] !== (file.caption || "") || row[2] !== file.name));
+    });
+  const fact = reportFactFromModule(module);
+  const acceptedHeading = typeof entry.acceptedHeading === "string" ? entry.acceptedHeading : null;
+  const currentHeading = fact.heading;
+  const headingDiffers = !fact.hasCustomHeading && acceptedHeading !== null && acceptedHeading !== currentHeading;
+  const acceptedTitle = typeof entry.acceptedTitle === "string" ? entry.acceptedTitle : null;
+  const currentTitle = moduleTitle(module);
+  const titleDiffers = acceptedTitle !== null && acceptedTitle !== currentTitle;
+  const blocking = sourceDiffers || labelsDiffer;
+  const any = blocking || headingDiffers || titleDiffers;
+  return {
+    pending: true, sourceDiffers, acceptedSource, currentSource, labelsDiffer,
+    headingDiffers, acceptedHeading, currentHeading, titleDiffers, acceptedTitle, currentTitle,
+    blocking, any,
+  };
+}
+
+function applyCurrentReportExportMeta(module, scope = "all") {
+  if (!module) return false;
+  syncReportGraph();
+  const entry = project.report.graph?.sections[module.id];
+  if (!entry) return false;
+  if (scope === "all" || scope === "source") {
+    entry.acceptedSource = rawReportSourceText({ ...module, printSource: undefined });
+  }
+  if (scope === "all" || scope === "labels") {
+    entry.acceptedLabels = [...module.images, ...(module.attachments || [])].map((file) => [file.id, file.caption || "", file.name]);
+  }
+  if (scope === "all" || scope === "heading") {
+    entry.acceptedHeading = reportFactFromModule(module).heading;
+    entry.acceptedTitle = moduleTitle(module);
+  }
+  return true;
+}
+
+function renderPendingExportMetaBox(module, meta) {
+  if (!meta?.any) return "";
+  const items = [];
+  if (meta.sourceDiffers) {
+    const label = meta.acceptedSource && !meta.currentSource
+      ? `<strong>Quelle:</strong> bisher „${escapeHtml(meta.acceptedSource)}“ → aktuell entfernt (leer)`
+      : meta.acceptedSource && meta.currentSource
+        ? `<strong>Quelle:</strong> bisher „${escapeHtml(meta.acceptedSource)}“ → aktuell „${escapeHtml(meta.currentSource)}“`
+        : `<strong>Neue Quelle:</strong> „${escapeHtml(meta.currentSource)}“ noch nicht in Bericht/PDF`;
+    const btnLabel = meta.acceptedSource && !meta.currentSource ? "Entfernung übernehmen" : "Quelle übernehmen";
+    items.push(`<div class="report-meta-change-row"><p>${label}</p><div class="report-meta-change-actions"><button type="button" class="button primary small" data-apply-report-meta="source">${btnLabel}</button>${meta.acceptedSource ? '<button type="button" class="button secondary small" data-hide-report-source>Quelle ausblenden</button>' : ""}</div></div>`);
+  }
+  if (meta.labelsDiffer) {
+    items.push(`<div class="report-meta-change-row"><p><strong>Bild-/Dateibeschriftungen</strong> weichen vom freigegebenen Berichtsstand ab.</p><div class="report-meta-change-actions"><button type="button" class="button secondary small" data-apply-report-meta="labels">Beschriftungen übernehmen</button></div></div>`);
+  }
+  if (meta.headingDiffers || meta.titleDiffers) {
+    const fromText = meta.headingDiffers ? meta.acceptedHeading : meta.acceptedTitle;
+    const toText = meta.headingDiffers ? meta.currentHeading : meta.currentTitle;
+    items.push(`<div class="report-meta-change-row"><p><strong>Überschrift:</strong> bisher „${escapeHtml(fromText || "")}“ → aktuell „${escapeHtml(toText || "")}“</p><div class="report-meta-change-actions"><button type="button" class="button secondary small" data-apply-report-meta="heading">Überschrift übernehmen</button></div></div>`);
+  }
+  return `<section class="report-meta-change-box" aria-label="Abweichende Angaben für Bericht und PDF">${items.join("")}</section>`;
+}
+
 function openReportChanges() {
   const changes = [];
   const autoConfirm = project.report?.autoConfirmReportText === true;
@@ -26,10 +99,12 @@ function openReportChanges() {
     if (isDocumentBlock(m)) continue;
     const entry = project.report.graph?.sections[m.id];
     const text = reportModuleText(m);
+    const meta = pendingReportExportMeta(m, entry);
+    const wordingNeedsReview = !autoConfirm && ((entry?.proposal && !paragraphReviewed(m, entry)) || reportParagraphNeedsReview(m));
     if (!text.trim()) {
-      changes.push({key:'research:' + m.id,id:m.id,source:'Recherche',title:usedReportHeading(m),missing:true,proposal:Boolean(entry?.proposal)});
-    } else if (!autoConfirm && ((entry?.proposal && !paragraphReviewed(m,entry)) || reportParagraphNeedsReview(m))) {
-      changes.push({key:'research:' + m.id,id:m.id,source:'Recherche',title:usedReportHeading(m),missing:false,proposal:Boolean(entry?.proposal)});
+      changes.push({ key: 'research:' + m.id, id: m.id, source: 'Recherche', title: usedReportHeading(m), missing: true, proposal: Boolean(entry?.proposal), metaOnly: false, meta });
+    } else if (wordingNeedsReview || meta.blocking) {
+      changes.push({ key: 'research:' + m.id, id: m.id, source: 'Recherche', title: usedReportHeading(m), missing: false, proposal: Boolean(entry?.proposal), metaOnly: !wordingNeedsReview, meta });
     }
   }
   if (reportRedactionSession?.projectId === project.id) {
@@ -54,7 +129,7 @@ function confirmParagraphReview(module) {
 function confirmAllOpenReportTexts() {
   let count = 0;
   for (const item of openReportChanges()) {
-    if (item.source !== 'Recherche' || item.missing) continue;
+    if (item.source !== 'Recherche' || item.missing || item.metaOnly) continue;
     const module = project.modules.find((m) => m.id === item.id);
     if (module && confirmParagraphReview(module)) count += 1;
   }
@@ -70,10 +145,15 @@ function renderReportChange(item) {
       ${safe > 1 ? '<button class="button secondary small" type="button" data-accept-redaction="all">Alle KI-Vorschläge ohne Hinweis übernehmen</button>' : ''}`;
   }
   const module = project.modules.find(m => m.id === item.id);
+  const meta = item.meta || pendingReportExportMeta(module);
+  const metaBox = renderPendingExportMetaBox(module, meta);
+  if (item.metaOnly) {
+    return `<p class="hint">Der Berichtstext ist bestätigt. Die unten stehenden Angaben für Bericht und PDF weichen noch vom aktuellen Stand ab.</p>${metaBox}`;
+  }
   const fact = reportFactFromModule(module), heading = usedReportHeading(module,fact);
-  const changed = !item.missing && !fact.hasCustomHeading && heading !== fact.heading
+  const changed = !item.missing && !fact.hasCustomHeading && heading !== fact.heading && !meta.headingDiffers
     ? `<p class="investigation-reading"><strong>Überschrift</strong> ${investigationWordDiff(heading,fact.heading)}</p>` : '';
-  return changed + (reportGraphPanel(module,{compact:true,compare:true}) || '<p class="hint">Für diesen Abschnitt fehlt noch der Berichtstext.</p>');
+  return metaBox + changed + (reportGraphPanel(module,{compact:true,compare:true}) || '<p class="hint">Für diesen Abschnitt fehlt noch der Berichtstext.</p>');
 }
 
 function reportParagraphNeedsReview(module) {

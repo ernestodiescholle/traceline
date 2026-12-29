@@ -4,37 +4,33 @@
 (() => {
   "use strict";
 
-  // Coordinates are percentages (x, y) measured from the real 1280×760 synthetic captures.
-  // They are refreshed automatically by scripts/generate-wiki-screenshots.mjs.
+  // The illustration generator reads these step tuples (icon, label, instruction).
   const WIKI_CHAPTERS = [
     {
       id: "schnelleinstieg",
       num: "01",
-      title: "Schnelleinstieg & Kopfleiste",
-      summary: "Aufbau der oberen Navigationsleiste, des Mehr-Menüs und der empfohlene Ablauf von der Recherche bis zur fertigen PDF.",
+      title: "Schnelleinstieg",
+      summary: "Lege einen Vorgang an und sammle deine Funde auf dem Canvas. Im Bericht kannst du direkt in den Text klicken und schreiben.",
       figure: {
         src: "assets/wiki/01-dashboard.png",
-        alt: "TraceLine Startansicht mit Kopfleiste, Speicherstatus, Vorgangsnavigation und Hauptaktionen",
-        caption: "Abb. 1: Startansicht mit Kopfleiste und zentralen Aktionen (synthetischer Demovorgang).",
-        pins: [
-          { n: 1, x: 56.0, y: 4.4, label: "Darstellung (System / Hell / Dunkel)" },
-          { n: 2, x: 63.4, y: 4.4, label: "Vorgänge" },
-          { n: 3, x: 71.2, y: 4.4, label: "Neuer Vorgang" },
-          { n: 4, x: 78.2, y: 4.4, label: "? Hilfe (F1)" },
-          { n: 5, x: 83.4, y: 4.4, label: "Mehr-Menü" },
-          { n: 6, x: 92.5, y: 4.4, label: "Arbeitsbereich" },
+        caption: "Wie entsteht mein erster Bericht?",
+        steps: [
+          ["folder", "Vorgang anlegen", "Wähle „Neuer Vorgang“ und für eine Recherche den Modus OSINT."],
+          ["graph", "Funde verbinden", "Lege für jeden Fund eine Karte an. Halte in den Details fest, woher die Information stammt."],
+          ["pen", "Bericht schreiben", "Öffne „Bericht“ und ergänze den Text direkt im Dokument."],
+          ["pdf", "PDF speichern", "Öffne die Exportprüfung, gehe die Hinweise durch und kontrolliere die fertige PDF."]
         ],
       },
       callouts: [
         {
           kind: "tip",
-          title: "Empfohlener 5-Schritte-Ablauf",
-          text: "1) Vorgang anlegen → 2) Entitäten, Verbindungen und Belege auf dem Recherche-Canvas sammeln → 3) Quellen, Confidence und Herleitungen in den Details prüfen → 4) Im Live-Bericht (optional im zweiten Fenster) Texte redigieren und Bilder anordnen → 5) Exportprüfung ansehen und als PDF oder DOCX exportieren.",
+          title: "Welchen Modus wähle ich?",
+          text: "Wähle OSINT, wenn du zum Beispiel den Weg von einem Profil zu einer E-Mail-Adresse zeigen willst. Wähle Dokumentation, wenn du einen zeitlichen Ablauf mit Notizen und Anlagen festhältst.",
         },
         {
           kind: "safety",
-          title: "100 % lokal und offline",
-          text: "TraceLine speichert sämtliche Vorgänge, Belege, Profile und Bausteine ausschließlich lokal auf deinem Gerät. Es gibt keine Cloud-Verbindung, keine Telemetrie und keinen Online-KI-Fallback.",
+          title: "Wo liegen meine Daten?",
+          text: "TraceLine speichert lokal. Eine exportierte Datei bleibt eine eigenständige Kopie. Wenn du später etwas im Vorgang korrigierst, erstelle die Ausgabe erneut.",
         },
       ],
       sections: [
@@ -48,15 +44,15 @@
             { control: "Neuer Vorgang", does: "Öffnet den Anlege-Dialog für einen neuen OSINT-Recherche- oder Dokumentationsvorgang (optional aus einem Profil oder einer Vorlage).", hint: "Wählt den aktuellen Arbeitsbereich" },
             { control: "? Hilfe", does: "Öffnet dieses Offline-Wiki direkt im passenden Kapitel zur aktuellen Ansicht.", hint: "Tastenkürzel: F1" },
             { control: "Arbeitsbereich-Chip", does: "Zeigt den aktiven Arbeitsbereich (Name, Farbe und optional Bearbeiter) und öffnet den Wechsler für Arbeitsbereiche oder geöffnete Sicherungen.", hint: "Trennt Vorgänge organisatorisch" },
-            { control: "Bericht exportieren", does: "Öffnet die Berichtsvorschau bzw. den direkten Live-Berichtseditor zum Prüfen und Exportieren als PDF oder DOCX.", hint: "Verfügbar, sobald ein Vorgang offen ist" },
+            { control: "Bericht exportieren", does: "Öffnet den Bericht. Dort kannst du noch schreiben und anschließend die PDF speichern.", hint: "Prüfe vor der Weitergabe die fertige Datei." },
           ],
         },
         {
           id: "mehr-menue",
           title: "Einträge im Menü „Mehr“",
           rows: [
-            { control: "Vorgang importieren", does: "Liest eine einzelne Vorgangsdatei (.json) oder ein Weitergabe-Paket (.zip) als neuen Vorgang ein.", hint: "Bestehende Vorgänge bleiben unangetastet" },
-            { control: "Vorgang sichern (.json)", does: "Exportiert den aktuell geöffneten Vorgang als JSON-Sicherungsdatei.", hint: "Nur sichtbar bei geöffnetem Vorgang" },
+            { control: "Vorgang importieren", does: "Öffnet die Dateiauswahl für einen einzelnen Vorgang. Prüfe bei einer Weitergabe, ob schon eine Fassung auf dem Rechner liegt.", hint: "Vergleiche bei paralleler Bearbeitung beide Fassungen." },
+            { control: "Vorgang sichern (.json)", does: "Speichert in der Browserversion einen einzelnen Vorgang. In der Desktop-App nutzt du für den Rechnerwechsel die Weitergabe als ZIP.", hint: "Für die Sicherung aller Vorgänge nutze „Verwalten“." },
             { control: "Als Vorlage speichern …", does: "Speichert die Struktur des offenen Vorgangs (Gruppen, Karten, Checklisten) ohne Fallinhalte als wiederverwendbare eigene Vorlage.", hint: "Nur sichtbar bei geöffnetem Vorgang" },
             { control: "Eigene Vorlagen", does: "Verwaltet gespeicherte Vorgangs-Vorlagen: Vorschau ansehen, Karten/Gruppen bearbeiten, umbenennen oder löschen.", hint: "Unterstützt auch Checklisten-Karten" },
             { control: "Checklisten-Vorlagen", does: "Verwaltet wiederverwendbare Aufgabenlisten, die du auf jedem Canvas mit wenigen Klicks anlegen oder als JSON importieren/exportieren kannst.", hint: "Checklisten erscheinen nie im Bericht" },
@@ -71,21 +67,15 @@
     {
       id: "uebersicht",
       num: "02",
-      title: "Vorgänge, Arbeitsbereiche & Aufgaben",
-      summary: "Vorgänge suchen, filtern, sortieren, archivieren, an Kollegen übergeben, als Vollsicherung speichern und mit der Aufgabenleiste arbeiten.",
+      title: "Vorgänge & Aufgaben",
+      summary: "Du kennst nur noch einen Benutzernamen oder eine Internetadresse? Suche danach in der Vorgangsübersicht und grenze die Treffer ein.",
       figure: {
         src: "assets/wiki/02-workspaces.png",
-        alt: "Vorgangsübersicht mit Suchfeld, Filtern, Verwalten-Menü, Vorgangskarten und Aufgabenleiste",
-        caption: "Abb. 2: Lokale Fallablage mit Filterleiste, Vorgangsmenü und optionaler Aufgabenleiste.",
-        pins: [
-          { n: 1, x: 73.7, y: 26.6, label: "Verwalten (Profile & Backups)" },
-          { n: 2, x: 86.9, y: 26.6, label: "+ Neuen Vorgang anlegen" },
-          { n: 3, x: 28.7, y: 48.7, label: "Volltextsuche (Vorgang, Karte, URL, Datei)" },
-          { n: 4, x: 72.6, y: 48.7, label: "Modusfilter (Alle / OSINT / Dokumentation)" },
-          { n: 5, x: 88.5, y: 48.7, label: "Sortierung" },
-          { n: 6, x: 50.0, y: 55.5, label: "Statusfilter (Aktiv / Archiviert / Papierkorb)" },
-          { n: 7, x: 28.5, y: 90.6, label: "Vorgang öffnen (Bearbeiten)" },
-          { n: 8, x: 30.8, y: 64.9, label: "Vorgangsaktionen (•••)" },
+        caption: "Wie finde ich einen älteren Vorgang?",
+        steps: [
+          ["search", "Suchen", "Gib einen markanten Teil des Namens, der URL oder der Vorgangsnummer ein."],
+          ["filter", "Eingrenzen", "Prüfe den Modus und wechsle bei Bedarf von „Aktiv“ zu „Archiviert“."],
+          ["folder", "Öffnen", "Öffne den passenden Treffer. Im Menü der Vorgangskarte findest du die Weitergabe."]
         ],
       },
       sections: [
@@ -104,7 +94,7 @@
           id: "dashboard-filter",
           title: "Suche, Filter & Sortierung",
           rows: [
-            { control: "Suchfeld (⌕)", does: "Durchsucht nicht nur Vorgangstitel und Aktenzeichen, sondern auch Karteninhalte, Werte, URLs und Dateinamen. Treffer in Karten/Belegen erscheinen im Bereich darunter.", hint: "Klick auf Treffer springt direkt zur Karte" },
+            { control: "Suchfeld (⌕)", does: "Durchsucht nicht nur Vorgangstitel und Aktenzeichen, sondern auch Karteninhalte, Werte, URLs und Dateinamen. Treffer erscheinen darunter im Bereich „Treffer in Karten und Belegen“.", hint: "Klick auf einen Treffer öffnet direkt die Vorschau oder Karte." },
             { control: "Alle Modi / OSINT / Dokumentation", does: "Filtert die Liste nach dem Vorgangstyp.", hint: "Hilfreich bei großen Ablagen" },
             { control: "Sortierung", does: "Sortiert nach „Zuletzt geändert“, „Vorgang A–Z“ oder „Älteste Änderung“.", hint: "Gilt für die aktuelle Ansicht" },
             { control: "Aktiv / Archiviert / Papierkorb", does: "Schaltet zwischen laufenden Fällen, abgeschlossenen Vorgängen im Archiv und gelöschten Fällen im Papierkorb um.", hint: "Zähler zeigt die Trefferanzahl" },
@@ -136,26 +126,49 @@
     {
       id: "canvas",
       num: "03",
-      title: "Recherche-Canvas & Navigation",
-      summary: "Vollständiger Graph-Arbeitsbereich mit Vorgangsstruktur, Filterung, Karten, Verbindungen, Gruppen, Vollbildmodus und Schnell-Anlage.",
+      title: "Canvas & Steckbrief",
+      summary: "Mit der Personenübersicht stellst du ausgewählte Funde zu einer Person zusammen. Die Rechercheübersicht zeigt dagegen, wie du von einem Fund zum nächsten gelangt bist.",
       figure: {
         src: "assets/wiki/03-canvas.png",
-        alt: "Recherche-Canvas mit Kontextleiste, Werkzeugleiste, Knoten, Verbindungen und Gruppe",
-        caption: "Abb. 3: Vollständiger Recherche-Canvas mit Kontextleiste, Werkzeugleiste, Entitätskarten und Verbindungen.",
-        pins: [
-          { n: 1, x: 5.1, y: 11.9, label: "← Vorgänge" },
-          { n: 2, x: 49.9, y: 11.9, label: "Falldaten" },
-          { n: 3, x: 56.0, y: 11.9, label: "Details" },
-          { n: 4, x: 68.4, y: 11.9, label: "Ansichten: Recherche-Canvas | Bericht" },
-          { n: 5, x: 87.3, y: 11.9, label: "Bericht in eigenem Fenster öffnen" },
-          { n: 6, x: 7.9, y: 21.7, label: "Vorgangsstruktur" },
-          { n: 7, x: 16.2, y: 27.8, label: "Rückgängig / Wiederholen (↶ / ↷)" },
-          { n: 8, x: 26.3, y: 27.8, label: "Dateien ablegen" },
-          { n: 9, x: 90.0, y: 27.8, label: "⛶ Vollbild öffnen" },
-          { n: 10, x: 95.6, y: 92.6, label: "＋ Schnell hinzufügen" },
+        caption: "Welche Funde gehören in den Steckbrief?",
+        steps: [
+          ["person", "Person auswählen", "Öffne im Canvas „Übersichten …“ und dann „Personenübersicht“. Wähle die Person."],
+          ["pin", "Funde anheften", "Öffne „Funde hinzufügen / verwalten“. Markiere die passenden Karten und speichere."],
+          ["photo", "Als PNG speichern", "Prüfe die Zusammenstellung und speichere den Steckbrief als Bild."]
         ],
       },
       sections: [
+        {
+          id: "steckbrief",
+          title: "Steckbrief erstellen und als Bild speichern",
+          rows: [
+            { control: "Personenübersicht öffnen", does: "Am schnellsten per Rechtsklick auf eine Personenkarte → „Personenübersicht öffnen“ – alternativ im Canvas über „Übersichten …“ → „Personenübersicht“. Fehlt die Person, lege zuerst eine Karte vom Typ „Person“ an.", hint: "Das erste Bild der Personenkarte dient als Porträt; Stammdaten kommen aus den Kartendetails." },
+            { control: "Funde hinzufügen / verwalten", does: "Möchtest du etwa zwei Konten und eine E-Mail-Adresse gebündelt zeigen, suche nach Name, Typ oder Benutzername. Markiere die gewünschten Treffer und klicke auf „Speichern“.", hint: "Mit den Filtern „Kategorie“ und „Auswahl“ („Alle Funde“, „Ausgewählt“, „Nicht ausgewählt“) grenzt du lange Listen ein." },
+            { control: "Angeheftet vs. fachlich bestätigt", does: "Angeheftete Funde sind deine persönliche Zusammenstellung für den Steckbrief. Sie beweisen keine Inhaberschaft und verändern weder Berichtstexte noch Bewertungen. Eine fachliche Zuordnung dokumentierst du separat im Reiter „Verknüpfung“ oder über „Zuordnung prüfen“.", hint: "Klick auf einen Fund öffnet die Angaben; „Im Recherchecanvas öffnen“ springt zur Karte." },
+            { control: "Fund entfernen", does: "Öffne „Funde hinzufügen / verwalten“, wähle bei „Auswahl“ den Filter „Ausgewählt“, entferne den Haken und speichere.", hint: "Die Karte selbst bleibt im Canvas vollständig erhalten." },
+            { control: "Als PNG speichern", does: "Prüfe Porträt, Stammdaten und angeheftete Funde. Speichere den Steckbrief mit „Als PNG speichern“ – etwa als Übersichtsgrafik für eine Besprechung oder Anlage.", hint: "Das PNG zeigt den exakten Stand zum Zeitpunkt der Ausgabe." },
+          ],
+        },
+        {
+          id: "weg",
+          title: "Wie kam ich von einem Profil zu diesem Fund?",
+          rows: [
+            { control: "Rechercheübersicht", does: "Öffne „Übersichten …“ und „Rechercheübersicht“. Folge den Verbindungen vom Ausgangspunkt zu den Funden.", hint: "Unterschied zur Personenübersicht: Sie zeigt den Weg der Recherche statt einer einzelnen Personenzusammenstellung." },
+            { control: "Rechercheweg filtern", does: "Wähle eine Person, um den Pfad einzugrenzen. „Gesamter Vorgang“ stellt die Übersicht wieder her.", hint: "„Zum Ausgangspunkt“ bringt dich zum Anfang zurück." },
+            { control: "Einpassen und als PNG speichern", does: "Mit „Einpassen“ siehst du die Übersicht im verfügbaren Platz. Klick auf eine Karte öffnet Details und „Im Recherchecanvas öffnen“. Speichere den Verlauf bei Bedarf als PNG.", hint: "Für eine anklickbare Ansicht des Canvas wähle den HTML-Export." },
+          ],
+        },
+        {
+          id: "gruppen-verbindungen",
+          title: "Gruppen, Verbindungen & Vorlagen nutzen",
+          rows: [
+            { control: "Mehrere Karten auswählen", does: "Halte Umschalt (oder Strg/⌘) beim Anklicken gedrückt oder ziehe einen Auswahlrahmen auf der freien Canvas-Fläche.", hint: "Alle markierten Karten tragen den Hinweis „Ausgewählt“." },
+            { control: "Gruppe erstellen & pflegen", does: "Klicke bei mehr als einer gewählten Karte per Rechtsklick auf eine Karte → „Gruppe erstellen“. Vergib „Name“ und „Gruppenfarbe“. Ziehe an „✥ Gruppe verschieben“, bearbeite per „✎“ oder wähle „×“ („Gruppe auflösen“ – Karten bleiben erhalten). Einzelne Karten nimmst du per Rechtsklick über „Zu Gruppe hinzufügen“ bzw. „Aus Gruppe entfernen“ mit.", hint: "Gruppen ordnen nur optisch – sie erzeugen keine Personenzuordnung und keine Berichtsaussage." },
+            { control: "Verbindungen ziehen & unterscheiden", does: "Ziehe von einem der vier Punkte (Ports) einer Karte zu einer anderen. Ein Klick auf eine Linie öffnet „Verbindung bearbeiten“, „Verbindung lösen“ und die Farbauswahl. Unterschied: Verbindungen zeigen den Rechercheweg, Gruppen bündeln optisch, Personenzuordnungen bewerten fachlich.", hint: "Geprüfte Personenzuordnungen lassen sich nicht einfach auf andere Karten umhängen." },
+            { control: "Vorgangsstruktur, Mini-Map & Checklisten", does: "Mit „Vorgangsstruktur“ springst du links direkt zu jedem Fund, mit „Mini-Map“ behältst du bei großen Graphen den Überblick. Checklisten („＋ Aufgabe hinzufügen“, „Als Vorlage speichern“) dienen rein zur Arbeitsorganisation.", hint: "Checklisten erscheinen nie im fertigen Bericht." },
+            { control: "Vorlagen am Beispiel nutzen", does: "Beispiel: Du baust einmal eine Standardstruktur mit den Gruppen „Ausgangslage“, „Social Media“ und „Checkliste Erstprüfung“. Wähle „Mehr“ → „Als Vorlage speichern …“ (ohne Falldaten). Beim nächsten Vorgang startest du unter „Mehr“ → „Eigene Vorlagen“ direkt mit dieser Struktur.", hint: "Checklisten-Vorlagen lassen sich zudem als JSON importieren und exportieren." },
+          ],
+        },
         {
           id: "kontextleiste",
           title: "Kontextleiste des geöffneten Vorgangs",
@@ -216,19 +229,15 @@
     {
       id: "details",
       num: "04",
-      title: "Entitätsdetails, Verknüpfungen & Falldaten",
-      summary: "Alle fünf Reiter der rechten Detailansicht (Daten, Verknüpfung, Bericht, Belege, Canvas), Quellensteuerung und das linke Falldaten-Formular.",
+      title: "Details & Quellen",
+      summary: "Trenne die Fundstelle von deiner Bewertung. Eine Internetadresse zeigt, wo du etwas gefunden hast. Im Bericht erklärst du, was du daraus ableitest.",
       figure: {
         src: "assets/wiki/04-inspector.png",
-        alt: "Canvas mit geöffneter rechter Detailansicht (Inspector) und den fünf Reitern sowie linkem Falldaten-Panel",
-        caption: "Abb. 4: Entitätsdetails rechts (5 Reiter) und Falldaten links bei ausgewählter Entität.",
-        pins: [
-          { n: 1, x: 49.9, y: 11.9, label: "Falldaten-Seitenleiste öffnen" },
-          { n: 2, x: 94.3, y: 32.6, label: "Entfernen (Zweistufen-Schutz)" },
-          { n: 3, x: 82.1, y: 39.3, label: "Reiter: Daten | Verknüpfung | Bericht | Belege | Canvas" },
-          { n: 4, x: 69.1, y: 89.9, label: "Quelle im Bericht anzeigen" },
-          { n: 5, x: 93.4, y: 21.4, label: "? Hilfe zu Details" },
-          { n: 6, x: 96.2, y: 21.4, label: "Details schließen (×)" },
+        caption: "Wie dokumentiere ich eine Quelle?",
+        steps: [
+          ["graph", "Karte wählen", "Klicke die Karte auf dem Canvas an und öffne „Details“."],
+          ["link", "Quelle eintragen", "Trage unter „Daten“ die Quelle und, falls vorhanden, das Abrufdatum ein."],
+          ["eye", "Ausgabe prüfen", "Prüfe „Quelle im Bericht anzeigen“ und die Quellenzeile im fertigen Dokument."]
         ],
       },
       sections: [
@@ -281,19 +290,15 @@
     {
       id: "belege",
       num: "05",
-      title: "Belege, Bilder & Beleggalerie",
-      summary: "Zentrale Übersicht aller Screenshots und Dateien eines Vorgangs, inklusive „Nur Bericht“-Kennzeichnung, Dateivorschau, Zoom und SHA-256-Prüfwert.",
+      title: "Belege & Galerie",
+      summary: "Ein Screenshot kann für die Recherche wichtig sein, auch wenn er im Bericht keinen Platz braucht.",
       figure: {
         src: "assets/wiki/05-evidence-gallery.png",
-        alt: "Beleggalerie mit Suche, Dateitypfilter, Belegkacheln und Detailseite mit SHA-256",
-        caption: "Abb. 5: Beleggalerie eines Vorgangs mit Filter, Detailansicht und Integritätsprüfwert.",
-        pins: [
-          { n: 1, x: 34.0, y: 23.3, label: "Suche (Dateiname, Karte, Quelle)" },
-          { n: 2, x: 73.5, y: 23.3, label: "Dateityp-Filter" },
-          { n: 3, x: 89.6, y: 24.4, label: "Trefferzähler" },
-          { n: 4, x: 15.2, y: 43.8, label: "Belegkachel (Klick: Details · Doppelklick: Vorschau)" },
-          { n: 5, x: 75.3, y: 95.8, label: "Vorschau öffnen" },
-          { n: 6, x: 84.6, y: 95.8, label: "Zum Kärtchen / Zum Absatz" },
+        caption: "Wie behalte ich ein Bild nur im Vorgang?",
+        steps: [
+          ["photo", "Bild finden", "Wähle die Karte und öffne in den Details „Belege“."],
+          ["eye", "Ausgabe ändern", "Entferne beim gewünschten Bild den Haken für die Berichtsausgabe. Das Bild bleibt auf der Karte."],
+          ["pdf", "PDF prüfen", "Prüfe den Absatz und das Anlagenverzeichnis. Eine bereits gespeicherte PDF musst du neu erstellen."]
         ],
       },
       callouts: [
@@ -329,22 +334,15 @@
     {
       id: "bericht",
       num: "06",
-      title: "Live-Berichtseditor, Formatierung & Quellen",
-      summary: "Direktes Schreiben im fertigen Dokumentlayout, Gliederung, Abschnittsaktionen, Bildgrößen/-spalten, Formatierungsleiste, Quellenlogik und Exportprüfung.",
+      title: "Bericht schreiben",
+      summary: "Ordne die Rechercheergebnisse, schreibe die Übergänge und prüfe zum Schluss, ob Belege und Quellen zu den Aussagen passen.",
       figure: {
         src: "assets/wiki/06-report-editor.png",
-        alt: "Live-Berichtseditor mit oberer Werkzeugleiste, Gliederung links, Dokumentpapier und Abschnittsleiste",
-        caption: "Abb. 6: Live-Berichtseditor mit Werkzeugleiste, Gliederung, schwebender Abschnittsleiste und Dokumentansicht.",
-        pins: [
-          { n: 1, x: 5.5, y: 6.1, label: "‹ Zum Canvas" },
-          { n: 2, x: 14.0, y: 3.4, label: "Gliederung" },
-          { n: 3, x: 23.9, y: 3.4, label: "In eigenem Fenster" },
-          { n: 4, x: 36.3, y: 3.4, label: "＋ Einfügen" },
-          { n: 5, x: 44.0, y: 3.4, label: "Bausteine" },
-          { n: 6, x: 52.1, y: 3.4, label: "KI-Redaktion" },
-          { n: 7, x: 18.2, y: 8.7, label: "Exportprüfung" },
-          { n: 8, x: 82.1, y: 3.4, label: "Änderungen" },
-          { n: 9, x: 92.8, y: 6.1, label: "PDF speichern (.pdf)" },
+        caption: "Wie wird aus den Funden ein lesbarer Bericht?",
+        steps: [
+          ["list", "Gliedern", "Öffne „Gliederung“ und verschiebe die Abschnitte in die gewünschte Reihenfolge."],
+          ["pen", "Direkt schreiben", "Klicke in einen Absatz. Markiere Text zum Formatieren oder füge einen Baustein ein."],
+          ["check", "Fassung prüfen", "Vergleiche offene Änderungen, prüfe die Quellen und öffne vor dem Speichern die Exportprüfung."]
         ],
       },
       sections: [
@@ -360,10 +358,10 @@
             { control: "KI-Redaktion", does: "Öffnet die lokale KI-Redaktion für den gesamten Bericht oder ausgewählte Abschnitte (mit Vorschau und manueller Übernahme).", hint: "Siehe Kapitel 10" },
             { control: "↶ / ↷", does: "Rückgängig und Wiederholen für Berichtstexte, Formatierungen, Bildgrößen und Reihenfolgen.", hint: "Im Zweimonitorbetrieb über beide Fenster" },
             { control: "Einstellungen ▾", does: "Bündelt „Kopfzeile & Logo“, „Profile verwalten“, „Exporteinstellungen“, „Handbuch zum Berichtseditor“ und „Zu den Vorgängen“.", hint: "Verhindert überladene Leisten" },
-            { control: "Exportprüfung", does: "Prüft den Bericht vor dem Export auf offene Hinweise, fehlende Angaben, ungeprüfte Änderungen und Quellenstatus.", hint: "Mit Filter-Schaltflächen" },
+            { control: "Exportprüfung", does: "Zeigt Hinweise zum Bericht. Öffne die betroffenen Abschnitte und vergleiche Fakten und Belege vor der Ausgabe.", hint: "Die fachliche Prüfung bleibt bei dir." },
             { control: "Änderungen", does: "Öffnet das gemeinsame Fenster „Änderungen“ mit allen offenen Recherche-Aktualisierungen und Änderungsvorschlägen für den Bericht. Enthält den Schalter „Änderungsprüfung aktiv“ sowie „Alle offenen Texte bestätigen“.", hint: "Schützt manuelle Berichtstexte" },
-            { control: "Änderungsprüfung aktiv / Alle offenen Texte bestätigen", does: "Ausgeschaltet bleiben bestehende Berichtstexte bei Rechercheänderungen automatisch bestätigt (KI-Prüfung bleibt aktiv; Exportprüfung zeigt einen Info-Hinweis). „Alle offenen Texte bestätigen“ hakt alle offenen Recherche-Texte auf einmal ab, ohne ein Wort zu verändern. Auch eigenes direktes Tippen und Verlassen eines Absatzes bestätigt diesen Absatz automatisch.", hint: "Auch unter Exporteinstellungen verfügbar" },
-            { control: "PDF speichern (.pdf)", does: "Synchronisiert erst alle offenen Eingaben (bis zu 15 s) und erstellt dann die PDF über den nativen Speicherdialog. Regulärer Text bleibt durchsuchbarer Vektor-Text.", hint: "Unterstützt auch RTL/Arabisch/CJK/Emojis" },
+            { control: "Änderungsprüfung aktiv / Alle offenen Texte bestätigen", does: "Gilt ausschließlich für die Wortlaut-Prüfung bestehender Berichtstexte (KI-Prüfung bleibt aktiv). Abweichende Quellen und Bild-/Dateibeschriftungen bleiben in Vorschau, „Änderungen“, „Exportprüfung“ und „Details“ jederzeit sichtbar und einzeln freigebbar („Entfernung übernehmen“ / „Quelle übernehmen“ / „Beschriftungen übernehmen“ / „Überschrift übernehmen“).", hint: "Auch unter Exporteinstellungen verfügbar" },
+            { control: "PDF speichern (.pdf)", does: "Speichert eine feste Fassung deines Berichts. Öffne die fertige PDF und prüfe Seitenumbrüche, Bilder und Quellen.", hint: "Nach Änderungen erneut speichern." },
           ],
         },
         {
@@ -383,6 +381,14 @@
           ],
         },
         {
+          id: "bildpaar",
+          title: "Zwei Bilder nebeneinander zeigen",
+          rows: [
+            { control: "Bilder vorbereiten", does: "Ordne beide Bilder derselben Karte zu und prüfe in „Belege“, dass beide im Bericht erscheinen dürfen.", hint: "Die Auswahl erscheint ab zwei eingebundenen Bildern derselben Karte. Auch „3 pro Reihe“ ist möglich." },
+            { control: "Breite anpassen", does: "Klicke im Bericht auf das Bild, wähle „2 pro Reihe“ und passe die Größe am Anfasser an. Mit „Standard“ setzt du die Größe zurück.", hint: "Kontrolliere, ob die Beschriftung in der PDF noch lesbar ist." },
+          ],
+        },
+        {
           id: "formatierung-und-bilder",
           title: "Textformatierung, Bildwerkzeuge & Quellenhinweise",
           rows: [
@@ -398,19 +404,15 @@
     {
       id: "zweimonitor",
       num: "07",
-      title: "Zweimonitorbetrieb (Canvas + Berichtsfenster)",
-      summary: "Arbeiten mit dem vollständigen Recherche-Canvas auf Bildschirm 1 und dem vollständigen Live-Berichtseditor auf Bildschirm 2 – sicher synchronisiert über eine zentrale Datenhaltung.",
+      title: "Zwei Monitore",
+      summary: "Lass die Recherche im Hauptfenster geöffnet. Ziehe das Berichtsfenster auf den zweiten Bildschirm.",
       figure: {
         src: "assets/wiki/07-dual-monitor.png",
-        alt: "Ausgelagertes Berichtsfenster im Zweimonitorbetrieb mit Auswahl synchronisieren und Fenster schließen",
-        caption: "Abb. 7: Eigenständiges Berichtsfenster für den zweiten Monitor (vollständiger Live-Berichtseditor).",
-        pins: [
-          { n: 1, x: 6.5, y: 6.1, label: "Fenster schließen" },
-          { n: 2, x: 27.3, y: 3.4, label: "☑ Auswahl synchronisieren" },
-          { n: 3, x: 35.7, y: 3.4, label: "? Hilfe zum Zweimonitorbetrieb" },
-          { n: 4, x: 56.7, y: 3.4, label: "KI-Redaktion" },
-          { n: 5, x: 92.8, y: 6.1, label: "PDF speichern (.pdf)" },
-          { n: 6, x: 59.8, y: 27.3, label: "Live-Dokumentfläche" },
+        caption: "Wie arbeite ich gleichzeitig am Canvas und am Bericht?",
+        steps: [
+          ["monitor", "Canvas öffnen", "Öffne einen OSINT-Vorgang. Das Hauptfenster bleibt für die Recherche verfügbar."],
+          ["windows", "Fenster trennen", "Wähle im Bericht „In eigenem Fenster“ und verschiebe das neue Fenster."],
+          ["sync", "Auswahl koppeln", "Mit „Auswahl synchronisieren“ folgt die andere Ansicht deiner Auswahl. Ohne Haken bleiben die Inhalte synchron."]
         ],
       },
       callouts: [
@@ -452,19 +454,15 @@
     {
       id: "einstellungen",
       num: "08",
-      title: "Einstellungen, Profile, Kopfzeilen & Vorlagen",
-      summary: "Textgenerierung, lokale Sprachmodelle, wiederkehrende Briefkopf-Profile, Logo, Formulierungsbausteine und eigene Vorgangsvorlagen.",
+      title: "Profile & Bausteine",
+      summary: "Ein Profil enthält Angaben für den Briefkopf. Ein Baustein liefert Text für einen Absatz. Eine Vorlage hilft dir beim Start eines weiteren Vorgangs.",
       figure: {
         src: "assets/wiki/08-settings.png",
-        alt: "Einstellungsdialog mit Textgenerierung, lokalem Sprachmodell, Modellstatus und Dokumentationsmodell",
-        caption: "Abb. 8: Lokale Einstellungen für Textgenerierung und Offline-Sprachmodelle (GGUF).",
-        pins: [
-          { n: 1, x: 50.0, y: 29.9, label: "Textgenerierung (Regelbasiert / Lokales Modell)" },
-          { n: 2, x: 67.1, y: 47.0, label: "Modellstatus-Anzeige" },
-          { n: 3, x: 30.7, y: 82.1, label: "Modell auswählen" },
-          { n: 4, x: 41.7, y: 82.1, label: "Modell testen" },
-          { n: 5, x: 52.6, y: 82.1, label: "Modell entfernen" },
-          { n: 6, x: 50.0, y: 90.6, label: "Dokumentationsmodell (optional)" },
+        caption: "Wie spare ich mir wiederkehrende Eingaben?",
+        steps: [
+          ["person", "Profil", "Öffne „Verwalten“ und „Profile verwalten“. Prüfe im Bericht die Kopfzeile und das Logo."],
+          ["pen", "Baustein", "Öffne „Mehr“ und „Formulierungsbausteine“. Speichere häufige Formulierungen mit einem kurzen Titel."],
+          ["folder", "Vorlage", "Über „Mehr“ und „Als Vorlage speichern …“ kannst du eine wiederkehrende Struktur vorbereiten."]
         ],
       },
       sections: [
@@ -503,21 +501,48 @@
     {
       id: "dokumentation",
       num: "09",
-      title: "Dokumentationsmodus",
-      summary: "Alternativer Vorgangsmodus für Akten- und Anlagendokumentationen mit Kärtchen, Blöcken, automatischen Dateiinhalt-Vorschlägen und Dokumentationsbericht.",
+      title: "Dokumentation",
+      summary: "Nutze den Modus Dokumentation, wenn du Arbeitsschritte mit Datum, Notizen und Anlagen in einer nachvollziehbaren Reihenfolge festhalten möchtest.",
       figure: {
         src: "assets/wiki/09-documentation.png",
-        alt: "Dokumentationsmodus mit Kärtchen, Verbindungen und Detailansicht für Blöcke und Dateiinhalt",
-        caption: "Abb. 9: Dokumentationsmodus mit Kärtchen-Canvas und strukturierten Blöcken.",
-        pins: [
-          { n: 1, x: 21.8, y: 11.9, label: "Modus-Kennzeichnung „Dokumentation“" },
-          { n: 2, x: 50.0, y: 49.4, label: "Dokumentations-Kärtchen" },
-          { n: 3, x: 68.2, y: 47.3, label: "Im Bericht ausgeben (Kärtchen)" },
-          { n: 4, x: 82.1, y: 39.3, label: "Reiter: Daten | Belege | Canvas" },
-          { n: 5, x: 82.1, y: 92.0, label: "Formatierte Kärtchen-Notiz & Blöcke" },
+        caption: "Wie dokumentiere ich einen Ablauf?",
+        steps: [
+          ["folder", "Kärtchen anlegen", "Erstelle einen Vorgang im Modus „Dokumentation“ und lege das erste Kärtchen an."],
+          ["list", "Blöcke ordnen", "Ergänze Notizen und Belege. Verschiebe zusammengehörige Blöcke in die richtige Reihenfolge."],
+          ["check", "Ausgabe festlegen", "Prüfe „Im Bericht ausgeben“ für jedes Kärtchen und kontrolliere den Verlauf in der Vorgangsübersicht."]
         ],
       },
       sections: [
+        {
+          id: "doku-ablauf",
+          title: "Dokumentation aufbauen & als PNG teilen",
+          rows: [
+            { control: "OSINT vs. Dokumentation", does: "Nutze OSINT, wenn du Herleitungen zwischen Profilen, Konten und Domains darstellst. Nutze Dokumentation, wenn du einen zeitlichen Ablauf (z. B. Anzeige → Chat → Kontoauszug → Bankauskunft) mit Notizen und Anlagen sauber dokumentierst.", hint: "Der Modus wird beim Anlegen des Vorgangs gewählt." },
+            { control: "Kärtchen, Datum & Blöcke", does: "Lege für jeden Arbeitsschritt ein Kärtchen an (oder ziehe Dateien direkt auf den Canvas). Trage Datum, Art des Schritts und Notiz ein; mit „＋ Block hinzufügen“, „↑“/„↓“ und „Block entfernen“ unterteilst du umfangreiche Schritte.", hint: "Jede abgelegte Datei erhält automatisch eine Anlagennummer." },
+            { control: "Verbindung „führte zu“ & Gruppenpfeil", does: "Verbinde aufeinanderfolgende Kärtchen mit „führte zu“ (oder einem eigenen Pfeiltext). Zeigt ein Pfeil auf eine ganze Gruppe, werden die Kärtchen im Bericht gemeinsam als Absatz mit Liste zusammengefasst.", hint: "Beim Lösen des Pfeils erhält jedes Kärtchen wieder einen eigenen Absatz." },
+            { control: "Vorgangsübersicht & PNG-Export", does: "Öffne im Canvas „Übersichten …“ → „Vorgangsübersicht“. Prüfe den zeitlichen Verlauf und speichere ihn bei Bedarf über „Als PNG speichern“ als feste Übersichtsgrafik.", hint: "Klick auf ein Kärtchen öffnet Details und „Im Canvas öffnen“." },
+          ],
+        },
+        {
+          id: "doku-anlagen",
+          title: "PDF-Ausschnitte & Bildbereiche markieren",
+          rows: [
+            { control: "Anlage auswählen", does: "Öffne am gewünschten Absatz im Dokumentationsbericht „Anlage auswählen“ und wähle oben die „Originaldatei“ (eigene Karte und direkte Vorgänger stehen zuerst).", hint: "Originaldateien bleiben dabei unverändert." },
+            { control: "PDF-Seiten einbinden", does: "Blättere mit „←“ und „→“ durch die Seiten oder öffne „Mehrere Seiten hinzufügen“, trage z. B. „2, 4–6“ ein und klicke auf „PDF-Seiten hinzufügen“.", hint: "Das Einbinden ganzer Seiten spart manuelle Screenshots." },
+            { control: "Ausschnitt & Markierung auf Bild/PDF", does: "Wähle unter „Werkzeuge“ entweder „Verschieben“, „Ausschnitt“ (zieht einen Rahmen um den relevanten Teil) oder „Markieren“ (hebt eine Stelle hervor). Optional trägst du exakte Werte unter „Bereich in Prozent eingeben“ („Links“, „Oben“, „Breite“, „Höhe“ → „Bereich setzen“) ein.", hint: "Mit „Ausschnitt entfernen“ bzw. „Markierung entfernen“ löschst du die Markierung wieder." },
+            { control: "Übernehmen & prüfen", does: "Klicke auf „Auswahl hinzufügen“ und kontrolliere die Liste unter „Gewählte Anlagen“ (einzeln über „Entfernen“ löschbar). Schließe den Dialog mit „Fertig“.", hint: "Mehrere Ausschnitte derselben Datei lassen sich nacheinander hinzufügen." },
+          ],
+        },
+        {
+          id: "doku-tabellen",
+          title: "Excel- und Tabellenanlagen auswerten",
+          rows: [
+            { control: "Tabellenblatt wählen", does: "In der Desktop-App öffnest du eine Excel-/Tabellendatei über „Anlage auswählen“ und wählst oben das passende „Tabellenblatt“. Bei großen Tabellen nutzt du „Weitere Zeilen laden“ oder „Weitere Spalten laden“.", hint: "Nur in der installierten Desktop-App verfügbar." },
+            { control: "Bereich aufziehen (auch mehrfach)", does: "Wähle „Bereich aufziehen“ und markiere Zellen mit der Maus. Halte die Umschalttaste (Shift) gedrückt, um weitere getrennte Zellbereiche hinzuzuziehen.", hint: "Alle gewählten Bereiche erscheinen als Chips unter der Auswahl." },
+            { control: "Zellen gelb hervorheben", does: "Schalte auf „Zellen gelb hervorheben“ um und klicke oder ziehe über wichtige Werte; ein erneuter Klick entfernt die Markierung. Ohne eigenen Bereich wählt TraceLine automatisch das kleinste Rechteck um die hervorgehobenen Zellen.", hint: "Ideal, um z. B. einzelne Überweisungen hervorzuheben." },
+            { control: "Bereich eintippen & übernehmen", does: "Für exakte Angaben öffnest du „Bereich eintippen“, trägst „Zellbereiche“ (z. B. B4:F12, H4:H12) und optional „Hervorgehobene Zellen“ (z. B. B4, D5:D7) ein und bestätigst mit „Eingabe übernehmen“. Danach „Zum Absatz hinzufügen“ (oder „Zurücksetzen“).", hint: "Ausgeblendete Zeilen/Spalten werden beim Lesen deutlich gekennzeichnet." },
+          ],
+        },
         {
           id: "doku-karten",
           title: "Kärtchen, Blöcke & eigenes Vokabular",
@@ -535,6 +560,7 @@
             { control: "Erneut lesen", does: "Liest den Textinhalt der angehängten Datei erneut aus (z. B. nach Anpassungen oder fehlgeschlagenem Erstlauf).", hint: "Vollständig lokal" },
             { control: "Datum übernehmen / ＋ Person", does: "Übernimmt im Dateiinhalt erkannte Datums- oder Personenhinweise per Klick ins Kärtchen.", hint: "Keine automatische Übernahme ohne Klick" },
             { control: "Anlage auswählen / Übernehmen / Trotz Hinweis übernehmen / Verwerfen / Wieder anbieten", does: "Steuert im Dokumentationsbericht die einzelnen Absätze, manuelle Entwürfe sowie KI-Vorschläge. Abgelehnte Absätze bleiben einsehbar und können wieder angeboten werden.", hint: "KI-Vorschlag verdrängt keinen eigenen Entwurf" },
+            { control: "Verlauf glätten (KI) / Anhalten", does: "Schlägt im Dokumentationsbericht flüssigere Übergänge zwischen mehreren Absätzen vor (jeder Absatz einzeln zu prüfen). Mit „Anhalten“ beendest du den Lauf jederzeit.", hint: "Nur sichtbar bei mehr als einem Absatz" },
           ],
         },
       ],
@@ -542,8 +568,8 @@
     {
       id: "lokale-ki",
       num: "10",
-      title: "Lokale KI & Faktenprüfung",
-      summary: "Vollständig offline arbeitende Formulierungshilfen, GGUF-Modelle, Abbruch-/Übernahme-Ablauf und klare Grenzen der fachlichen Endkontrolle.",
+      title: "Mit lokaler KI formulieren",
+      summary: "Lass einen Satz umformulieren oder prüfe mehrere Abschnitte nacheinander. Du entscheidest, welche Vorschläge du übernimmst.",
       callouts: [
         {
           kind: "safety",
@@ -552,6 +578,15 @@
         },
       ],
       sections: [
+        {
+          id: "ki-wahl",
+          title: "Wie viel Text möchte ich bearbeiten?",
+          rows: [
+            { control: "Einen Satz umformulieren", does: "Markiere die Passage im Bericht und öffne das Kontextmenü per Rechtsklick. Vergleiche den Vorschlag mit deinem Text.", hint: "Kopiere den Vorschlag, wenn du ihn noch anpassen möchtest." },
+            { control: "Einen Abschnitt überarbeiten", does: "Öffne am Abschnitt „Mit KI“. Wähle den Umfang und beschreibe den Auftrag, etwa „Kürze die Sätze und erhalte die Zeitangaben.“", hint: "Eine Textmarkierung ist dafür nicht nötig." },
+            { control: "Mehrere Abschnitte prüfen", does: "Öffne „KI-Redaktion“ im Bericht. Prüfe die Auswahl der Abschnitte vor dem Start und die Ergebnisse vor der Übernahme.", hint: "Vergleiche insbesondere Zahlen, Verneinungen und die Zuordnung von Aussagen." },
+          ],
+        },
         {
           id: "ki-einstiege",
           title: "Alle KI-Schaltflächen & ihre Wirkung",
@@ -570,24 +605,60 @@
     {
       id: "export-sicherung",
       num: "11",
-      title: "Export, Weitergabe & Sicherung",
-      summary: "Unterschiede zwischen PDF-Export, DOCX-Export, HTML-Export, .json-Sicherung, Weitergabe-ZIP und Vollsicherung.",
+      title: "HTML, PDF & Sicherungen",
+      summary: "Soll jemand den Bericht lesen, Zusammenhänge erkunden oder selbst weiterarbeiten? Wähle die Datei nach dem Zweck.",
+      callouts: [
+        {
+          kind: "rule",
+          title: "Was kann der Empfänger einer HTML-Datei sehen?",
+          text: "Eine exportierte HTML-Datei zeigt die Karten, Verbindungen, Gruppen, eingebettete skalierte Bildvorschauen und Hinweise auf Dateianlagen (keine herunterladbaren Originaldateien). Standardmäßig bleiben interne Notizen, Notizzettel und interne eigene Datenfelder ausgeschlossen – erst mit „Interne Notizen und Notizzettel einschließen“ landen sie in der Datei.",
+        },
+      ],
       sections: [
+        {
+          id: "dateiwahl",
+          title: "Welche Datei brauche ich?",
+          rows: [
+            { control: "Bericht lesen · PDF", does: "Für eine fertig formulierte Fassung mit Überschriften, Bildern und Quellen wählst du im Bericht „PDF speichern“.", hint: "Zum Lesen oder Drucken." },
+            { control: "Steckbrief zeigen · PNG", does: "In der Personenübersicht speicherst du einen Steckbrief, in der Rechercheübersicht einen Rechercheweg als PNG.", hint: "Ein festes Bild für eine Anlage." },
+            { control: "Canvas erkunden · HTML", does: "Der Empfänger kann Karten öffnen und Verbindungen verfolgen. Dafür genügt ein Browser.", hint: "Ohne TraceLine und ohne Internet." },
+            { control: "Weiterarbeiten · ZIP", does: "Über das Menü der Vorgangskarte kannst du den Vorgang mit seinen Belegen an einen anderen Rechner mit TraceLine übergeben.", hint: "Für alle Vorgänge nutze die Vollsicherung." },
+          ],
+        },
+        {
+          id: "html",
+          title: "Canvas als HTML exportieren und offline öffnen",
+          rows: [
+            { control: "HTML-Export öffnen", does: "Wähle im Canvas „Übersichten …“ und „Canvas als HTML exportieren …“. Im Vollbild gibt es dafür „HTML-Export“.", hint: "Beispiel für eine Besprechung ohne installierte App." },
+            { control: "Umfang festlegen", does: "Im OSINT-Modus beschränkt „Nur Entitäten aus dem Bericht“ die Auswahl auf aufgenommene Karten. Ohne Haken können auch Funde außerhalb des Berichts enthalten sein.", hint: "Die HTML-Ansicht zeigt Kartendaten und kann mehr enthalten als die PDF." },
+            { control: "Interne Angaben prüfen", does: "„Interne Notizen und Notizzettel einschließen“ ist zunächst aus. Damit bleiben Notizzettel, interne Notizen und interne eigene Datenfelder außen vor. Aktiviert werden diese mit in die HTML-Datei aufgenommen.", hint: "Prüfe diese Option separat, auch bei „Nur Entitäten aus dem Bericht“." },
+            { control: "Exportieren", does: "Klicke auf „Exportieren“. Die Datei enthält skalierte Bildvorschauen und Metadaten zu Dateianlagen – jedoch keine herunterladbaren Originaldateien. Öffne die HTML-Datei im Browser und prüfe Falldaten, Bilder und Kartendetails vor der Weitergabe.", hint: "Der Export ist eine Momentaufnahme. Änderungen erscheinen erst in einem neuen Export." },
+            { control: "HTML-Datei bedienen", does: "Klicke auf eine Karte und folge den Verbindungen im Detailbereich. Verschiebe die Ansicht mit der Maus. Mit + und − zoomst du. Escape schließt die Details.", hint: "Die Datei dient zum Ansehen. Für Originalanlagen und die weitere Bearbeitung nutze die Weitergabe als ZIP." },
+          ],
+        },
         {
           id: "export-arten",
           title: "Berichts- und Canvas-Exporte",
           rows: [
-            { control: "PDF speichern (.pdf)", does: "Erstellt den finalen Bericht mit identischem Layout wie im Live-Dokument. Lateinische Texte bleiben scharfer, durchsuchbarer Vektor-Text; nicht-lateinische und rechtsläufige Schriften (z. B. Arabisch, Hebräisch, CJK, Emojis) werden hochauflösend und ohne Fehler eingebettet.", hint: "Synchronisiert vor dem Export mit dem Hauptfenster" },
-            { control: "DOCX-Export (Word)", does: "Erstellt eine bearbeitbare Word-Datei inklusive Gliederung, Bildern, Formatierungen und optionalem Anlagenverzeichnis.", hint: "Ideal für nachgelagerte Behördenvorlagen" },
+            { control: "PDF speichern (.pdf)", does: "Speichert eine feste Fassung deines Berichts. Öffne die fertige PDF und prüfe Seitenumbrüche, Bilder und Quellen.", hint: "Nach Änderungen erneut speichern." },
+            { control: "Kann ich als Word-Datei (DOCX) speichern?", does: "Im OSINT-Bericht steht kein Word-Export zur Verfügung. Bearbeite den Text direkt im Bericht und speichere die fertige Fassung als PDF.", hint: "Zum Weiterbearbeiten in TraceLine nutze die Weitergabe als ZIP." },
             { control: "Canvas als HTML exportieren …", does: "Erzeugt eine eigenständige, lesbare HTML-Datei des Recherche-Canvas zum Ansehen im Browser.", hint: "Erreichbar über „Übersichten …“ oder Vollbild" },
-            { control: "Exportprüfung", does: "Prüft vor der Ausgabe auf offene Änderungsvorschläge, fehlende Quellenangaben oder ungeprüfte Verknüpfungen.", hint: "Verhindert versehentlich veraltete PDFs" },
+            { control: "Exportprüfung", does: "Zeigt Hinweise zum Bericht. Öffne die betroffenen Abschnitte und vergleiche Fakten und Belege vor der Ausgabe.", hint: "Die fachliche Prüfung bleibt bei dir." },
+          ],
+        },
+        {
+          id: "wechsel",
+          title: "Einen Vorgang auf einem anderen Rechner weiterbearbeiten",
+          rows: [
+            { control: "Auf dem ersten Rechner", does: "Öffne in der Vorgangsübersicht das Menü der Karte und wähle „Für anderen Rechner speichern“. Wähle nur die benötigten Zusatzdaten aus und speichere die ZIP-Datei.", hint: "Prüfe insbesondere die Auswahl der Formulierungsbausteine." },
+            { control: "Auf dem Zielrechner", does: "Öffne in TraceLine „Mehr“ und „Vorgang importieren“. Wähle die Weitergabe-ZIP und prüfe anschließend die Karten, den Bericht und einige Belege.", hint: "Die Rechner gleichen spätere Bearbeitungen nicht automatisch ab." },
           ],
         },
         {
           id: "sicherung-vergleich",
           title: "Sicherungs- und Übergabeformate im Vergleich",
           rows: [
-            { control: "Vorgang sichern (.json)", does: "Sichert genau einen geöffneten Vorgang als JSON-Datei (ohne externes ZIP-Container-Format).", hint: "Mehr → Vorgang sichern (.json)" },
+            { control: "Vorgang sichern (.json)", does: "Speichert in der Browserversion einen einzelnen Vorgang. In der Desktop-App nutzt du für den Rechnerwechsel die Weitergabe als ZIP.", hint: "Für die Sicherung aller Vorgänge nutze „Verwalten“." },
             { control: "Für anderen Rechner speichern (Weitergabe-ZIP)", does: "Verpackt einen einzelnen Vorgang samt sämtlicher Belegdateien, Bilder, „Nur Bericht“-Abbildungen und SHA-256-Prüfwerten für einen anderen Rechner.", hint: "Vorgangskarte → •••" },
             { control: "Vorgänge sichern / wiederherstellen (Vollsicherung)", does: "Erstellt oder lädt ein Komplett-Backup aller Vorgänge, Profile, Bausteine und Arbeitsbereiche.", hint: "Übersicht → Verwalten" },
             { control: "An Kollegen übergeben", does: "Überträgt den Vorgang ohne Exportdatei direkt an einen anderen Bearbeiter/Arbeitsbereich auf demselben Rechner.", hint: "Vorgangskarte → •••" },
@@ -625,7 +696,7 @@
           id: "faq",
           title: "Häufige Fragen & Fehlerbehebung",
           rows: [
-            { control: "Warum erscheint eine alte Quelle noch im Bericht?", does: "Wegen der Freigabelogik wird bei offenen Rechercheänderungen zunächst die früher angenommene Quelle beibehalten. Klicke auf „Änderung prüfen“, blende sie über „Quelle ausblenden“ (bzw. unter Daten → „Quelle im Bericht anzeigen“) aus oder deaktiviere bei Bedarf die „Änderungsprüfung“.", hint: "Verhindert stillschweigende Faktenänderung" },
+            { control: "Warum erscheint eine alte Quelle noch im Bericht?", does: "Wegen der Freigabelogik wird bei offenen Rechercheänderungen zunächst die früher angenommene Quelle beibehalten. Klicke auf „Änderung prüfen“ (öffnet „Änderungen“) und dort auf „Entfernung übernehmen“ bzw. „Quelle übernehmen“ (auch direkt in „Details“ verfügbar), oder blende sie über „Quelle ausblenden“ aus. Das Deaktivieren der Wortlaut-Änderungsprüfung versteckt veraltete Quellen nicht.", hint: "Verhindert stillschweigende Faktenänderung" },
             { control: "Änderung im Canvas wird im Berichtsfenster nicht sichtbar?", does: "Datensynchronisierung ist immer aktiv – auch wenn „Auswahl synchronisieren“ aus ist. Prüfe, ob beide Fenster denselben Vorgang anzeigen und kein Hinweisbanner wegen fehlender Verbindung oben im Berichtsfenster steht.", hint: "Bei Bedarf „Erneut versuchen“" },
             { control: "„Änderungen werden noch gespeichert“-Dialog beim Beenden", does: "Tritt auf, wenn das Berichtsfenster eine letzte Texteingabe noch nicht bestätigt hat. Nutze „Erneut versuchen“ oder „Zum Bericht“, um deine Eingabe zu sichern.", hint: "Schützt gegen Textverlust" },
             { control: "Lokales Modell reagiert nicht / nicht gefunden", does: "Prüfe unter Einstellungen → „Modell testen“, ob die GGUF-Datei noch am ursprünglichen Pfad liegt und ausreichend RAM frei ist. Du kannst jederzeit auf „Regelbasiert“ umschalten.", hint: "Vorhandene Texte bleiben erhalten" },
@@ -635,6 +706,14 @@
       ],
     },
   ];
+
+  for (const { figure } of WIKI_CHAPTERS) {
+    if (!figure) continue;
+    figure.alt = figure.steps.map(([, title]) => title).join(" → ");
+    figure.pins = figure.steps.map(([, title, label], index) => ({
+      n: index + 1, x: (index + 0.5) * 100 / figure.steps.length, y: 80, title, label,
+    }));
+  }
 
   const wikiState = {
     chapterId: WIKI_CHAPTERS[0].id,
@@ -665,7 +744,7 @@
   function chapterSearchText(chapter) {
     const parts = [chapter.title, chapter.summary];
     if (chapter.figure) {
-      parts.push(chapter.figure.caption, ...chapter.figure.pins.map((p) => p.label));
+      parts.push(chapter.figure.caption, chapter.figure.alt, ...chapter.figure.pins.map((p) => p.label));
     }
     for (const c of chapter.callouts || []) parts.push(c.title, c.text);
     for (const s of chapter.sections || []) {
@@ -685,7 +764,7 @@
     };
     check(`${chapter.title} ${chapter.summary}`);
     for (const s of chapter.sections || []) {
-      for (const r of s.rows || []) check(`${r.control} ${r.does} ${r.hint || ""}`);
+      for (const r of s.rows || []) check(`${s.title} ${r.control} ${r.does} ${r.hint || ""}`);
     }
     if (!hits && terms.every((t) => chapterSearchText(chapter).includes(t))) hits = 1;
     return hits;
@@ -714,6 +793,38 @@
     els.nav.innerHTML = items.join("");
   }
 
+  // Stable chapter and section IDs also support contextual F1 links.
+  const quickTopics = [
+    ["Steckbrief erstellen", "canvas", "steckbrief"],
+    ["Canvas als HTML teilen", "export-sicherung", "html"],
+    ["Rechercheweg zeigen", "canvas", "weg"],
+    ["Bilder nebeneinander", "bericht", "bildpaar"],
+    ["Bausteine verwenden", "einstellungen", "bausteine"],
+    ["Vorgang weitergeben", "export-sicherung", "wechsel"],
+    ["Mit KI formulieren", "lokale-ki", "ki-wahl"],
+    ["Dateiformat wählen", "export-sicherung", "dateiwahl"],
+  ];
+  const chapterTopics = [
+    ["Gruppen & Vorlagen", "canvas", "gruppen-verbindungen"],
+    ["Ablauf & PNG-Übersicht", "dokumentation", "doku-ablauf"],
+    ["PDF- & Bildausschnitte", "dokumentation", "doku-anlagen"],
+    ["Tabellen auswerten", "dokumentation", "doku-tabellen"],
+  ];
+  const walkthroughs = new Set([
+    "steckbrief", "weg", "gruppen-verbindungen", "bildpaar", "ki-wahl",
+    "dateiwahl", "html", "wechsel", "doku-ablauf", "doku-anlagen", "doku-tabellen",
+  ]);
+
+  function renderTopics(chapter) {
+    const topics = chapter.id === "schnelleinstieg"
+      ? quickTopics
+      : [...quickTopics, ...chapterTopics].filter(([, id]) => id === chapter.id);
+    if (!topics.length) return "";
+    return `<nav class="wiki-topics" aria-label="Schnellzugriff">${topics.map(([title, id, section]) =>
+      `<button type="button" data-wiki-jump="${id}" data-wiki-jump-section="${section}">${escapeWiki(title)} <span aria-hidden="true">→</span></button>`
+    ).join("")}</nav>`;
+  }
+
   function renderFigure(figure, interactive = true) {
     if (!figure) return "";
     const pins = (figure.pins || []).map((pin) => {
@@ -721,15 +832,16 @@
       return `<button type="button" class="wiki-pin${active}" data-wiki-pin="${pin.n}" style="left:${pin.x}%;top:${pin.y}%;" title="${escapeWiki(`${pin.n}: ${pin.label}`)}" aria-label="${escapeWiki(`Nummer ${pin.n}: ${pin.label}`)}">${pin.n}</button>`;
     }).join("");
     const legend = interactive && figure.pins?.length
-      ? `<ol class="wiki-legend">${figure.pins.map((pin) => `<li><button type="button" class="wiki-legend-item${wikiState.activePin === pin.n ? " is-active" : ""}" data-wiki-legend="${pin.n}"><span class="wiki-legend-num">${pin.n}</span><span>${escapeWiki(pin.label)}</span></button></li>`).join("")}</ol>`
+      ? `<ol class="wiki-legend">${figure.pins.map((pin) => `<li><button type="button" class="wiki-legend-item${wikiState.activePin === pin.n ? " is-active" : ""}" data-wiki-legend="${pin.n}"><span class="wiki-legend-num">${pin.n}</span><span><strong>${escapeWiki(pin.title)}</strong>${escapeWiki(pin.label)}</span></button></li>`).join("")}</ol>`
       : "";
     return `<figure class="wiki-figure">
+      <figcaption>${escapeWiki(figure.caption)}
+        <button type="button" class="wiki-zoom-button" data-wiki-zoom aria-label="Beispielbild vergrößern">⤢ Vergrößern</button>
+      </figcaption>
       <div class="wiki-figure-stage">
         <img src="${escapeWiki(figure.src)}" alt="${escapeWiki(figure.alt)}" loading="lazy" />
         ${pins}
-        ${interactive ? `<button type="button" class="wiki-zoom-button" data-wiki-zoom aria-label="Beispielbild vergrößern">⤢ Vergrößern</button>` : ""}
       </div>
-      <figcaption>${escapeWiki(figure.caption)}</figcaption>
       ${legend}
     </figure>`;
   }
@@ -757,7 +869,7 @@
       for (const ch of WIKI_CHAPTERS) {
         for (const sec of ch.sections || []) {
           for (const row of sec.rows || []) {
-            const hay = `${row.control} ${row.does} ${row.hint || ""}`.toLocaleLowerCase("de-DE");
+            const hay = `${sec.title} ${row.control} ${row.does} ${row.hint || ""}`.toLocaleLowerCase("de-DE");
             if (lowQ.split(/\s+/).filter(Boolean).every((t) => hay.includes(t))) {
               matchingRows.push({ chapter: ch, section: sec, row });
             }
@@ -788,6 +900,14 @@
     </aside>`).join("");
 
     const sections = (chapter.sections || []).map((sec) => {
+      if (walkthroughs.has(sec.id)) {
+        const tag = sec.id === "dateiwahl" || sec.id === "ki-wahl" ? "ul" : "ol";
+        return `<section class="wiki-section wiki-guide" data-wiki-section-id="${sec.id}">
+          <h3>${highlightMatches(sec.title, q)}</h3>
+          <${tag}>${sec.rows.map(r => `<li><strong>${highlightMatches(r.control, q)}</strong>
+            <p>${highlightMatches(r.does, q)}</p><small>${highlightMatches(r.hint, q)}</small></li>`).join("")}</${tag}>
+        </section>`;
+      }
       const rows = (sec.rows || []).map((r) => {
         const hit = lowQ && lowQ.split(/\s+/).filter(Boolean).every((t) => `${r.control} ${r.does} ${r.hint || ""}`.toLocaleLowerCase("de-DE").includes(t));
         return `<tr class="${hit ? "is-match" : ""}">
@@ -820,6 +940,7 @@
         <h2>${escapeWiki(chapter.title)}</h2>
         <p class="wiki-summary">${escapeWiki(chapter.summary)}</p>
       </header>
+      ${q ? "" : renderTopics(chapter)}
       ${renderFigure(chapter.figure, true)}
       ${callouts}
       ${sections}
@@ -828,7 +949,9 @@
     if (sectionId) {
       const target = els.content.querySelector(`[data-wiki-section-id="${CSS.escape(sectionId)}"]`);
       if (target) {
-        requestAnimationFrame(() => target.scrollIntoView({ behavior: "smooth", block: "start" }));
+        target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        els.content.scrollTop += target.getBoundingClientRect().top - els.content.getBoundingClientRect().top - 12;
         return;
       }
     }
@@ -999,6 +1122,8 @@
       }
       const jumpBtn = event.target.closest("[data-wiki-jump]");
       if (jumpBtn) {
+        wikiState.query = "";
+        els.search.value = "";
         wikiState.chapterId = jumpBtn.dataset.wikiJump;
         wikiState.activePin = null;
         renderNav();

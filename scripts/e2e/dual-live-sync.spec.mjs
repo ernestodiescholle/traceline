@@ -870,3 +870,118 @@ test('v319: section-menu clears image grips/overlays, toolbar end-group aligns, 
   await report.locator('#closePreviewButton').click();
   await closedPromise;
 });
+
+test('v320: deleted source stays visible and releasable in all 3 text-confirmation variants and disappears from real PDF after explicit release', async ({ page }) => {
+  const dataUrl = `data:image/png;base64,${(await readFile('assets/qa.png')).toString('base64')}`;
+
+  async function extractPdfText(targetPage) {
+    const downloadPromise = targetPage.waitForEvent('download');
+    await targetPage.evaluate(() => window.eval('exportPdfReport()'));
+    const bytes = await readFile(await (await downloadPromise).path());
+    return targetPage.evaluate(async (data) => {
+      const job = (await window.loadPdfJs()).getDocument({ data: Uint8Array.from(data) });
+      try {
+        const doc = await job.promise;
+        const parts = [];
+        for (let i = 1; i <= doc.numPages; i += 1) {
+          parts.push((await (await doc.getPage(i)).getTextContent()).items.map((t) => t.str).join(' '));
+        }
+        return parts.join('\n').replace(/\s+/g, ' ');
+      } finally {
+        await job.destroy();
+      }
+    }, [...bytes]);
+  }
+
+  async function setupDeletedSourceCase(extraEmailChange = false) {
+    await openSyntheticOsint(page, (data) => {
+      const mail = data.modules.find((m) => m.id === 'syn-email');
+      mail.values.includeInReport = true;
+      mail.values.email = 'alt@example.org';
+      mail.values.source = 'AlteQuelle';
+      mail.narrative = 'Eigener Berichtstext zur E-Mail.';
+      mail.autoText = false;
+      mail.images = [{
+        id: 'v320-img', name: 'v320-img.png', type: 'image/png', size: 120, sha256: 'sha-v320-img',
+        dataUrl, caption: 'Belegbild', includeInReport: true,
+      }];
+    });
+    await page.evaluate(() => window.eval('syncReportGraph()'));
+    await page.locator('#liveReportButton').click();
+    await expect(page.locator('[data-live-id=syn-email]')).toBeVisible();
+    await page.evaluate((changeEmail) => {
+      const mail = window.eval("project.modules.find(m => m.id === 'syn-email')");
+      mail.values.source = '';
+      if (changeEmail) mail.values.email = 'neu@example.org';
+      window.eval("syncReportGraph(); DocumentEditor.changed('test');");
+    }, extraEmailChange);
+    await expect(page.locator('[data-live-id=syn-email] .pending-source')).toBeVisible();
+  }
+
+  // Variant 1: Disable Änderungsprüfung -> source warning & Änderungen entry MUST stay synchronized
+  await setupDeletedSourceCase(false);
+  await page.locator('#documentActions .editor-end-group button', { hasText: 'Änderungen' }).click();
+  await page.locator('#reportAutoConfirmToggle').uncheck();
+  await expect(page.locator('[data-live-id=syn-email] .pending-source')).toBeVisible();
+  await expect(page.locator('[data-live-id=syn-email] > .live-review')).toBeVisible();
+  await expect(page.locator('#liveReportTools')).toContainText('Quelle / Angaben geändert');
+  await expect(page.locator('#liveReportTools')).toContainText('AlteQuelle');
+  expect(await page.evaluate(() => window.eval('buildReportReview().map(c => c.message).join(" | ")'))).toContain('AlteQuelle');
+
+  // Before explicit release, PDF still shows AlteQuelle (no silent fact update)
+  expect(await extractPdfText(page)).toContain('AlteQuelle');
+
+  // Click "Entfernung übernehmen" inside Änderungen -> notice, entry & PDF clear AlteQuelle while prose stays
+  await page.locator('#liveReportTools [data-apply-report-meta="source"]').click();
+  await expect(page.locator('[data-live-id=syn-email] .pending-source')).toHaveCount(0);
+  await expect(page.locator('[data-live-id=syn-email] > .live-review')).toHaveCount(0);
+  const pdfAfter1 = await extractPdfText(page);
+  expect(pdfAfter1).not.toContain('AlteQuelle');
+  expect(pdfAfter1).toContain('Eigener Berichtstext zur E-Mail.');
+  await page.locator('#closePreviewButton').click();
+
+  // Variant 2: "Alle offenen Texte bestätigen" keeps metaOnly entry & paragraph notice synchronized
+  await setupDeletedSourceCase(false);
+  await page.locator('#documentActions .editor-end-group button', { hasText: 'Änderungen' }).click();
+  await page.locator('#confirmAllReportChangesButton').click();
+  await expect(page.locator('[data-live-id=syn-email] .pending-source')).toBeVisible();
+  await expect(page.locator('[data-live-id=syn-email] > .live-review')).toBeVisible();
+  await expect(page.locator('#liveReportTools')).toContainText('Quelle / Angaben geändert');
+  await page.locator('[data-live-id=syn-email] .pending-source button', { hasText: 'Änderung prüfen' }).click();
+  await page.locator('#liveReportTools [data-apply-report-meta="source"]').click();
+  await expect(page.locator('[data-live-id=syn-email] .pending-source')).toHaveCount(0);
+  await expect(page.locator('[data-live-id=syn-email] > .live-review')).toHaveCount(0);
+  expect(await extractPdfText(page)).not.toContain('AlteQuelle');
+  await page.locator('#closePreviewButton').click();
+
+  // Variant 3: Direct edit + blur + changed email -> heading & source remain explicitly releasable
+  await setupDeletedSourceCase(true);
+  const mailField = page.locator('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+  await mailField.click();
+  await mailField.fill('Korrigierter Text nach Blur.');
+  await mailField.blur();
+  await expect(page.locator('[data-live-id=syn-email] .pending-source')).toBeVisible();
+  await expect(page.locator('[data-live-id=syn-email] > .live-review')).toBeVisible();
+  await page.locator('[data-live-id=syn-email] .pending-source button', { hasText: 'Änderung prüfen' }).click();
+  await expect(page.locator('#liveReportTools [data-apply-report-meta="heading"]')).toBeVisible();
+  await page.locator('#liveReportTools [data-apply-report-meta="heading"]').click();
+  await expect(page.locator('[data-live-id=syn-email] h3')).toContainText('neu@example.org');
+
+  // Release source removal from Dual-Monitor Report window -> syncs to host & disappears from PDF
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#openDualReportWindow').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-email] .pending-source')).toBeVisible({ timeout: 10000 });
+  await report.locator('[data-live-id=syn-email] .pending-source button', { hasText: 'Änderung prüfen' }).click();
+  await expect(report.locator('#liveReportTools [data-apply-report-meta="source"]')).toBeVisible();
+  await report.locator('#liveReportTools [data-apply-report-meta="source"]').click();
+  await expect(report.locator('[data-live-id=syn-email] .pending-source')).toHaveCount(0, { timeout: 10000 });
+  await expect.poll(() => page.evaluate(() => window.eval("project.report.graph.sections['syn-email'].acceptedSource")), { timeout: 5000 }).toBe('');
+  const closedPromise = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closedPromise;
+  const pdfAfter3 = await extractPdfText(page);
+  expect(pdfAfter3).not.toContain('AlteQuelle');
+  expect(pdfAfter3).toContain('Korrigierter Text nach Blur.');
+  expect(pdfAfter3).toContain('neu@example.org');
+});

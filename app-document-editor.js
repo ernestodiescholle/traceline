@@ -618,7 +618,7 @@ const DocumentEditor = (() => {
       toggleText.innerHTML = '<strong>Änderungsprüfung aktiv</strong><small>Ausgeschaltet bleiben bestehende Texte automatisch bestätigt (KI-Prüfung bleibt aktiv).</small>';
       toggleLabel.append(toggleBox, toggleText);
       controls.append(toggleLabel);
-      const confirmableCount = list.filter((entry) => entry.source === 'Recherche' && !entry.missing).length;
+      const confirmableCount = list.filter((entry) => entry.source === 'Recherche' && !entry.missing && !entry.metaOnly).length;
       if (confirmableCount > 0) {
         const confirmAll = button(confirmableCount === 1 ? 'Offenen Text bestätigen' : `Alle ${confirmableCount} offenen Texte bestätigen`, () => {
           flushNoteSave();
@@ -657,15 +657,46 @@ const DocumentEditor = (() => {
         title.dataset.changeTitle = '';
         const tag = document.createElement('span');
         tag.className = 'badge';
-        tag.textContent = item.source === 'KI' ? 'KI-Redaktion' : item.missing ? 'Text fehlt' : 'Recherche geändert';
+        tag.textContent = item.source === 'KI' ? 'KI-Redaktion' : item.missing ? 'Text fehlt' : item.metaOnly ? 'Quelle / Angaben geändert' : 'Recherche geändert';
         const change = document.createElement('div');
         change.className = 'live-change';
         change.innerHTML = renderReportChange(item);
         bindReportGraphPanels(change);
         bindReportRedactionActions(change);
+        const targetModule = item.source === 'Recherche' ? project.modules.find((mod) => mod.id === item.id) : null;
+        if (targetModule) {
+          change.querySelectorAll('[data-apply-report-meta]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              flushNoteSave();
+              lastHistoryAt = 0;
+              const scope = btn.dataset.applyReportMeta || 'all';
+              if (applyCurrentReportExportMeta(targetModule, scope)) {
+                save();
+                refresh(null);
+                showChanges();
+                session.updateCheck?.();
+                renderModules();
+                openSide('changes');
+                showToast(scope === 'source' ? 'Quellenstand für Bericht und PDF übernommen.' : scope === 'labels' ? 'Beschriftungen übernommen.' : 'Überschrift übernommen.');
+              }
+            });
+          });
+          change.querySelector('[data-hide-report-source]')?.addEventListener('click', () => {
+            flushNoteSave();
+            lastHistoryAt = 0;
+            targetModule.values.includeSource = false;
+            save();
+            refresh(null);
+            showChanges();
+            session.updateCheck?.();
+            renderModules();
+            openSide('changes');
+            showToast('Quelle im Bericht ausgeblendet.');
+          });
+        }
         body.append(steps,title,tag,change);
         const field = session.blocks.get(item.id)?.querySelector('[data-format-key]');
-        if (field && item.source === 'Recherche') body.append(button('Selbst schreiben',() => {
+        if (field && item.source === 'Recherche' && !item.metaOnly) body.append(button('Selbst schreiben',() => {
           jumpTo(item.id);
           const target = session.blocks.get(item.id).querySelector('[data-format-key]');
           target.focus({preventScroll:true});
@@ -2146,7 +2177,6 @@ const DocumentEditor = (() => {
 
   function updatePendingSourceNotice(block, paragraph, m) {
     block.querySelector('.pending-source')?.remove();
-    if (project.report?.autoConfirmReportText === true) return;
     const shown = paragraph?.modules?.[0];
     if (!shown) return;
     const acceptedRaw = typeof shown.printSource === 'string' ? shown.printSource.trim() : null;
@@ -2156,10 +2186,10 @@ const DocumentEditor = (() => {
       notice.className = 'pending-source';
       const message = document.createElement('span');
       message.textContent = acceptedRaw && !currentRaw
-        ? `Bisherige Quelle „${acceptedRaw}“ bleibt wegen einer offenen Änderung im Bericht. Aktueller Stand: entfernt (leer).`
+        ? `Bisherige Quelle „${acceptedRaw}“ steht noch im Bericht/PDF. Aktuelles Quellenfeld: entfernt (leer).`
         : acceptedRaw && currentRaw
-          ? `Bisherige Quelle „${acceptedRaw}“ bleibt wegen einer offenen Änderung im Bericht. Aktueller Stand: „${currentRaw}“.`
-          : `Neue Quelle „${currentRaw}“ noch nicht im Bericht/PDF, da eine Änderung offen ist.`;
+          ? `Bisherige Quelle „${acceptedRaw}“ steht noch im Bericht/PDF. Aktueller Stand: „${currentRaw}“.`
+          : `Neue Quelle „${currentRaw}“ noch nicht im Bericht/PDF freigegeben.`;
       const actions = document.createElement('span');
       actions.className = 'pending-source-actions';
       const reviewBtn = button('Änderung prüfen', () => reviewChange(m.id));
@@ -2169,6 +2199,8 @@ const DocumentEditor = (() => {
         m.values.includeSource = false;
         save();
         refresh(null);
+        showChanges();
+        session.updateCheck?.();
         if (session.side?.kind === 'details' && session.side.id === m.id) renderInspector();
       });
       reviewBtn.onmousedown = hideBtn.onmousedown = event => event.preventDefault();

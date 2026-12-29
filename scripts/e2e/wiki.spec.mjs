@@ -38,11 +38,21 @@ test('integrated offline Wiki: topbar button, F1, all 12 chapters, images, searc
     }
   }
 
-  // Test pin & legend sync and lightbox + two-stage Escape
+  // Test unified pin & legend colors, active toggle, and lightbox + two-stage Escape
   await page.locator('#wikiNav [data-wiki-chapter="schnelleinstieg"]').click();
+  const colors = await page.evaluate(() => ({
+    pin: getComputedStyle(document.querySelector('#wikiContent [data-wiki-pin="4"]')).backgroundColor,
+    legend: getComputedStyle(document.querySelector('#wikiContent [data-wiki-legend="4"] .wiki-legend-num')).backgroundColor,
+  }));
+  expect(colors.pin).toBe(colors.legend);
   await page.locator('#wikiContent [data-wiki-pin="4"]').click();
   await expect(page.locator('#wikiContent [data-wiki-pin="4"]')).toHaveClass(/is-active/);
   await expect(page.locator('#wikiContent [data-wiki-legend="4"]')).toHaveClass(/is-active/);
+  const activeColors = await page.evaluate(() => ({
+    pin: getComputedStyle(document.querySelector('#wikiContent [data-wiki-pin="4"]')).backgroundColor,
+    legend: getComputedStyle(document.querySelector('#wikiContent [data-wiki-legend="4"] .wiki-legend-num')).backgroundColor,
+  }));
+  expect(activeColors.pin).toBe(activeColors.legend);
 
   await page.locator('#wikiContent [data-wiki-zoom]').click();
   await expect(page.locator('#wikiLightbox')).toBeVisible();
@@ -55,10 +65,10 @@ test('integrated offline Wiki: topbar button, F1, all 12 chapters, images, searc
   await expect(page.locator('#wikiOverlay')).toBeHidden();
   await expect(page.locator('#openWikiButton')).toBeFocused();
 
-  // Open via F1 and test search queries
+  // Open via F1 and test search queries including v320 source release & docs
   await page.keyboard.press('F1');
   await expect(page.locator('#wikiOverlay')).toBeVisible();
-  for (const term of ['Zweimonitor', 'SHA-256', 'Vorgangsordner', 'Quelle ausblenden']) {
+  for (const term of ['Zweimonitor', 'SHA-256', 'Vorgangsordner', 'Quelle ausblenden', 'Entfernung übernehmen', 'Zellen gelb hervorheben', 'PDF-Seiten']) {
     await page.locator('#wikiSearchInput').fill(term);
     await expect(page.locator('#wikiContent .wiki-search-results .wiki-search-hit').first()).toBeVisible();
   }
@@ -120,4 +130,72 @@ test('Wiki context help buttons open the right chapter without closing underlyin
   await expect(report.locator('#wikiOverlay')).toBeHidden();
   await expect(report.locator('#previewOverlay')).toBeVisible();
   await report.close();
+});
+
+test('offline handbook: task shortcuts, step-by-step guides, dark mode, 1024px layout and offline reload', async ({ page, context, browserName }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => !document.body.inert);
+  await page.locator('#openWikiButton').click();
+  const content = page.locator('#wikiContent');
+  const start = page.locator('#wikiNav [data-wiki-chapter="schnelleinstieg"]');
+  await start.click();
+  const shortcuts = content.locator('.wiki-topics button');
+  const sections = await shortcuts.evaluateAll((buttons) => buttons.map((b) => b.dataset.wikiJumpSection));
+  expect(sections).toContain('steckbrief');
+  expect(sections).toContain('html');
+  for (const id of sections) {
+    await start.click();
+    await content.locator(`.wiki-topics [data-wiki-jump-section="${id}"]`).click();
+    const target = content.locator(`[data-wiki-section-id="${id}"]`);
+    await expect(target).toBeFocused();
+    await expect(target.locator('h3')).toBeInViewport();
+  }
+  for (const [query, id, terms] of [
+    ['Steckbrief', 'steckbrief', ['Funde hinzufügen / verwalten', 'Personenübersicht öffnen', 'Als PNG speichern']],
+    ['HTML-Export', 'html', ['Nur Entitäten aus dem Bericht', 'Interne Notizen', 'Browser']],
+    ['2 pro Reihe', 'bildpaar', ['3 pro Reihe']],
+    ['Gruppe erstellen', 'gruppen-verbindungen', ['Umschalt', 'Gruppe auflösen']],
+    ['PDF-Seiten', 'doku-anlagen', ['Ausschnitt', 'Markieren']],
+    ['Zellen gelb hervorheben', 'doku-tabellen', ['Umschalttaste', 'Tabellenblatt']],
+  ]) {
+    await page.locator('#wikiSearchInput').fill(query);
+    await content.locator(`.wiki-search-hit[data-wiki-jump-section="${id}"]`).first().click();
+    const guide = content.locator(`[data-wiki-section-id="${id}"]`);
+    await expect(guide).toBeFocused();
+    for (const term of terms) await expect(guide).toContainText(term);
+  }
+
+  // Narrow viewport (1024×700) without horizontal overflow
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await start.click();
+  await expect(content.locator('.wiki-pin')).toHaveCount(4);
+  expect(await content.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  // Dark mode readability check (no crash, dark theme applied)
+  await page.keyboard.press('Escape');
+  await page.locator('#themeSelect').selectOption('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.locator('#openWikiButton').click();
+  await expect(page.locator('#wikiOverlay')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Offline reload after Service Worker activation (Chromium)
+  if (browserName === 'chromium') {
+    await page.evaluate(async () => {
+      if (!navigator.serviceWorker) return;
+      await navigator.serviceWorker.ready;
+    });
+    await context.setOffline(true);
+    try {
+      await page.reload();
+      await page.waitForFunction(() => !document.body.inert);
+      await page.locator('#openWikiButton').click();
+      await expect(page.locator('#wikiOverlay')).toBeVisible();
+      await expect(page.locator('#wikiNav [data-wiki-chapter]')).toHaveCount(12);
+      const loaded = await page.locator('#wikiContent .wiki-figure img').first().evaluate((el) => el.complete && el.naturalWidth > 0);
+      expect(loaded).toBe(true);
+    } finally {
+      await context.setOffline(false);
+    }
+  }
 });
