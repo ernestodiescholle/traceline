@@ -1,13 +1,13 @@
 # Änderungen
 
-## 0.27.0 · Testfassung (v310)
+## 0.27.0 · Testfassung (v311)
 
-- Beleg-Isolation (Dual-Monitor & Verlauf): Binärdaten und `storageRef` werden niemals allein über die Beleg-ID über Vorgangs- oder Arbeitsbereichsgrenzen übernommen; fehlende oder geänderte Prüfsummen sowie verspätete RPC-Antworten sind abgesichert.
-- Änderungs-Bestätigung (Dual-Monitor): Vorgangs- und Arbeitsbereichswechsel, Rückkehr zur Übersicht, Vollsicherung und natives Fensterschließen warten auf bestätigte Übernahme und Speicherung (inkl. Konflikt- und Fehlerdialog bei Störungen, ohne Extra-Dialog im Normalbetrieb).
-- Vollständige bidirektionale Live-Synchronisierung: Bilder, Bildgrößen/-spalten, Quellen, Belege, Entitätsdetails und Anlagenverzeichnis aktualisieren sich live in beiden Richtungen – auch bei abgeschalteter Auswahl-Synchronisierung und ohne Fokus- oder Scrollverlust beim Schreiben.
-- Quellenangaben: Keine leeren oder nur aus Leerzeichen bestehenden Quellenzeilen mehr; jede Entität mit Quelle bietet „Quelle im Bericht anzeigen“ und erklärt offene Quellenänderungen direkt.
-- Vollständiger Dual-Monitor-Modus: Über „Bericht in eigenem Fenster öffnen“ wird der vollständige Berichtseditor als zweites Fenster ausgelagert, während der vollständige Recherche-Canvas im Hauptfenster aktiv bleibt.
-- In der Kopfzeile lassen sich Profile verwalten und anlegen. Berichtsbilder können skaliert und in bis zu drei Spalten angeordnet werden.
+- Nachbesserung Dual-Monitor-Modus (Codex-Prüfung v310):
+  - P1-1 behoben: Das Berichtsfenster sperrt Eingaben während eines laufenden Flush/Vorgangswechsels und erkennt verspätete Eingaben (`flush-dirty`) über automatischen Re-Flush, sodass keine letzte Texteingabe mehr verloren geht.
+  - P1-2 behoben: Rückkehr zur Übersicht (`showDashboard`) und Arbeitsbereichswechsel (`applyWorkspaceSelection`) leeren das Berichtsfenster zuverlässig (`case-closed`), statt den vorherigen Vorgang erneut zu senden oder das Fenster zu schließen.
+  - P2-1 behoben: Beim Vorgangswechsel werden vorherige DOM-Inhalte, Bilder und Vorschauen sofort geleert, bevor neue Belegbytes geladen werden; symmetrische `sha256`-Prüfung im `getAsset`-RPC.
+  - P2-2 behoben: Bilder, Quellen- und Confidence-Bereiche aktualisieren sich auch im aktuell bearbeiteten Absatz live, ohne Fokus, Cursor oder Textauswahl zu verlieren.
+- Beleg-Isolation, Flush-Bestätigung, bidirektionale Live-Synchronisierung, Quellensteuerung („Quelle im Bericht anzeigen“), Kopfzeilenprofile sowie Bildgrößen/-spalten bleiben vollständig erhalten.
 
 ## 0.26.0 · 23.12.2026 · macOS und Windows
 

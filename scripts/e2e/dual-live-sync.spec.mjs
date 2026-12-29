@@ -158,3 +158,106 @@ test('large synthetic case (100 entities, 40 images) syncs fast without binary r
 
   await report.close();
 });
+
+test('v311 Codex counter-probes: P1-1 last-edit race, P1-2 workspace switch, P2-1 delayed image clear, P2-2 active-paragraph image update', async ({ page }) => {
+  const pngA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+  const pngB = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  await openSyntheticOsint(page, (data) => {
+    const offer = data.modules.find((m) => m.id === 'syn-offer');
+    offer.images = [1, 2, 3].map((n) => ({
+      id: `p22-${n}`, name: `p22-${n}.png`, type: 'image/png', size: 68, sha256: `sha-p22-${n}`, dataUrl: pngA, caption: `Bild ${n}`, includeInReport: true,
+    }));
+    const mail = data.modules.find((m) => m.id === 'syn-email');
+    mail.values.includeInReport = true;
+    mail.narrative = 'Ausgangstext.';
+    mail.autoText = false;
+  });
+  await page.evaluate((imgB) => window.eval(`(()=>{
+    const copyB = JSON.parse(JSON.stringify(project));
+    copyB.id = 'case-B-v311';
+    copyB.case.subject = 'Fall B';
+    copyB.modules.find(m=>m.id==='syn-offer').images = [{ id: 'p22-1', name: 'b.png', type: 'image/png', size: 70, sha256: 'sha-B-1', dataUrl: ${JSON.stringify(imgB)}, caption: 'Bild B', includeInReport: true }];
+    caseStore.cases.push(copyB);
+    profileStore.workspaces = [...(profileStore.workspaces || []), { id: 'team-b', name: 'Team B', kind: 'person', color: '#2b6cb0' }];
+    const wsCopy = JSON.parse(JSON.stringify(project));
+    wsCopy.id = 'case-team-b';
+    wsCopy.workspaceId = 'team-b';
+    wsCopy.case.subject = 'Team B Fall';
+    wsCopy.modules.find(m=>m.id==='syn-email').narrative = 'Text aus Team B.';
+    caseStore.cases.push(wsCopy);
+    writeCaseStore();
+  })()`), pngB);
+
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-offer] figure')).toHaveCount(3, { timeout: 10000 });
+
+  // --- P2-2: Image in the CURRENTLY EDITED paragraph updates live WITHOUT losing focus ---
+  await report.locator('#dualSelectionSync').uncheck();
+  const offerField = report.locator('[data-live-id=syn-offer] [data-edit-label="Absatz bearbeiten"]');
+  await offerField.click();
+  await page.locator('[data-graph-node="syn-offer"]').click();
+  await page.locator('#toggleInspectorPanelButton').click();
+  await page.locator('#inspector [data-inspector-tab="evidence"]').click();
+  await page.locator('#inspector [data-evidence-report="p22-2"]').uncheck();
+  await expect(report.locator('[data-live-id=syn-offer] figure')).toHaveCount(2, { timeout: 5000 });
+  await expect(offerField).toBeFocused();
+
+  // --- P1-1: Hold back outgoing flushed, dispatch synthetic edit right before releasing flushed ---
+  await report.evaluate(() => {
+    const orig = BroadcastChannel.prototype.postMessage;
+    window.__origPost311 = orig;
+    window.__heldFlushed = null;
+    BroadcastChannel.prototype.postMessage = function(msg) {
+      if (msg?.type === 'flushed' && !window.__p11Triggered) {
+        window.__p11Triggered = true;
+        window.__heldFlushed = { ctx: this, msg };
+        return;
+      }
+      return orig.call(this, msg);
+    };
+  });
+  const switchPromise = page.evaluate(() => window.eval("openCase('case-B-v311')"));
+  await expect.poll(() => report.evaluate(() => Boolean(window.__heldFlushed))).toBe(true);
+  await report.evaluate(() => {
+    const field = document.querySelector('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+    field.textContent = 'Letzte Eingabe';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    const { ctx, msg } = window.__heldFlushed;
+    window.__origPost311.call(ctx, msg);
+  });
+  expect(await switchPromise).toBe(true);
+  expect(await page.evaluate(() => window.eval("caseStore.cases.find(c=>c.id==='syn-osint').modules.find(m=>m.id==='syn-email').narrative"))).toBe('Letzte Eingabe');
+  await expect(report.locator('[data-live-id=syn-offer] figure img').first()).toHaveAttribute('src', pngB, { timeout: 10000 });
+
+  // --- P2-1: Delay binary rpc-result when switching back to syn-osint; Case B's image MUST disappear immediately ---
+  await page.evaluate(() => {
+    const orig = BroadcastChannel.prototype.postMessage;
+    window.__origHostPost311 = orig;
+    BroadcastChannel.prototype.postMessage = function(msg) {
+      if (msg?.type === 'rpc-result' && msg?.dataUrl) {
+        setTimeout(() => orig.call(this, msg), 900);
+        return;
+      }
+      return orig.call(this, msg);
+    };
+  });
+  await page.evaluate(() => window.eval("openCase('syn-osint')"));
+  await report.waitForTimeout(200);
+  const staleImgsDuringLoad = await report.evaluate((oldB) => [...document.querySelectorAll('#previewContent img')].filter((i) => i.src === oldB).length, pngB);
+  expect(staleImgsDuringLoad).toBe(0);
+  await expect(report.locator('[data-live-id=syn-offer] figure img').first()).toHaveAttribute('src', pngA, { timeout: 10000 });
+  await page.evaluate(() => { BroadcastChannel.prototype.postMessage = window.__origHostPost311; });
+  await report.evaluate(() => { BroadcastChannel.prototype.postMessage = window.__origPost311; });
+
+  // --- P1-2: Workspace switch clears old report cleanly without crash/close ---
+  expect(await page.evaluate(() => window.eval("chooseWorkspace('team-b')"))).toBe(true);
+  await expect(report.locator('#previewContent')).toContainText('kein OSINT-Vorgang geöffnet', { timeout: 5000 });
+  expect(report.isClosed()).toBe(false);
+  expect(await report.evaluate(() => window.eval("project"))).toBeNull();
+  await page.evaluate(() => window.eval("openCase('case-team-b')"));
+  await expect(report.locator('[data-live-id=syn-email]')).toContainText('Text aus Team B.', { timeout: 10000 });
+
+  await report.close();
+});

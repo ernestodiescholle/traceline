@@ -426,6 +426,7 @@ const DualReport = (() => {
       key,
       bus,
       caseId: project.id,
+      workspaceId: String(project.workspaceId || ""),
       revision: 1,
       baseSnap: snapshot,
       fieldVersions: new Map(),
@@ -434,6 +435,7 @@ const DualReport = (() => {
       tick: null,
       flushWaiters: [],
       activeFlushes: new Map(),
+      dirtyFlushIds: new Set(),
       pendingFocusId: focusId || selectedModuleId || null,
       closed: false,
       lastSeen: Date.now(),
@@ -654,7 +656,7 @@ const DualReport = (() => {
             if (!target) return reply({ ok: false, error: "Beleg nicht gefunden." });
             const reqHash = String(data.sha256 || "").trim();
             const curHash = String(target.sha256 || "").trim();
-            if (reqHash && curHash && reqHash !== curHash) {
+            if ((reqHash || curHash) && reqHash !== curHash) {
               return reply({ ok: false, error: "Beleg-Prüfsumme weicht ab." });
             }
             if (!target.dataUrl) await hydrateProjectAssets(project);
@@ -758,12 +760,16 @@ const DualReport = (() => {
         case "patch":
           handleClientPatch(data);
           break;
+        case "flush-dirty": {
+          if (data.flushId) state.dirtyFlushIds.add(data.flushId);
+          break;
+        }
         case "flushed": {
           const waiter = data.flushId ? state.activeFlushes.get(data.flushId) : null;
           if (!waiter) break;
           state.activeFlushes.delete(data.flushId);
           clearTimeout(waiter.timer);
-          if (data.caseId !== project?.id) {
+          if (data.caseId !== project?.id || String(data.workspaceId ?? "") !== String(project?.workspaceId || "")) {
             waiter.resolve({ ok: false, reason: "mismatch", message: "Der Vorgang im Berichtsfenster stimmt nicht mehr mit dem Hauptfenster überein." });
             break;
           }
@@ -786,12 +792,22 @@ const DualReport = (() => {
               break;
             }
           }
-          const saved = await saveDraft();
+          let saved = false;
+          try {
+            saved = Boolean(await Promise.race([
+              saveDraft(),
+              new Promise((resolve) => setTimeout(() => resolve(false), 15000)),
+            ]));
+          } catch { saved = false; }
           if (!saved) {
             waiter.resolve({ ok: false, reason: "save-failed", message: "Die Änderungen konnten im Hauptfenster nicht gespeichert werden." });
             break;
           }
-          send({ type: "flush-confirmed", flushId: data.flushId, caseId: project.id, revision: state.revision });
+          if (state.dirtyFlushIds.delete(data.flushId)) {
+            waiter.resolve({ ok: false, reason: "dirty", message: "Während des Speicherns gab es weitere Eingaben im Berichtsfenster." });
+            break;
+          }
+          send({ type: "flush-confirmed", flushId: data.flushId, caseId: project.id, revision: state.revision, keepLocked: Boolean(waiter.keepLocked) });
           waiter.resolve({ ok: true, reason: "ok", revision: state.revision });
           break;
         }
@@ -935,7 +951,7 @@ const DualReport = (() => {
   }
 
   async function requestClientFlush(options = {}) {
-    const { timeoutMs = 6000, reason = "" } = typeof options === "number" ? { timeoutMs: options } : (options || {});
+    const { timeoutMs = 6000, reason = "", keepLocked = false } = typeof options === "number" ? { timeoutMs: options } : (options || {});
     if (!host || isClient) return { ok: true, reason: "no-host" };
     if (host.popup?.closed) {
       closeHost(false);
@@ -944,24 +960,31 @@ const DualReport = (() => {
     const state = host;
     const flushId = createId();
     const caseId = project?.id || "";
+    const workspaceId = String(project?.workspaceId || "");
     return await new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (!state.activeFlushes.delete(flushId)) return;
         resolve({
           ok: false,
           reason: "timeout",
+          flushId,
           message: "Das Berichtsfenster hat noch nicht alle Änderungen übertragen. Der aktuelle Vorgang bleibt geöffnet, damit keine Eingaben verloren gehen.",
         });
       }, timeoutMs);
-      state.activeFlushes.set(flushId, { resolve, timer });
+      state.activeFlushes.set(flushId, { resolve, timer, keepLocked });
       try {
-        state.bus.postMessage({ type: "request-flush", sessionId: state.key, flushId, caseId, reason });
+        state.bus.postMessage({ type: "request-flush", sessionId: state.key, flushId, caseId, workspaceId, reason });
       } catch {
         clearTimeout(timer);
         state.activeFlushes.delete(flushId);
-        resolve({ ok: false, reason: "error", message: "Das Berichtsfenster konnte nicht erreicht werden." });
+        resolve({ ok: false, reason: "error", flushId, message: "Das Berichtsfenster konnte nicht erreicht werden." });
       }
     });
+  }
+
+  function unlockClientFlush() {
+    if (!host || isClient) return;
+    try { host.bus.postMessage({ type: "flush-aborted", sessionId: host.key }); } catch {}
   }
 
   function focusReportWindow() {
@@ -1021,11 +1044,17 @@ const DualReport = (() => {
     });
   }
 
-  async function ensureSynced(actionLabel = "Vorgangswechsel", { timeoutMs = 6000, interactive = true } = {}) {
+  async function ensureSynced(actionLabel = "Vorgangswechsel", { timeoutMs = 6000, interactive = true, keepLocked = false } = {}) {
     if (!host || isClient) return true;
+    let dirtyRetries = 0;
     while (host) {
-      const result = await requestClientFlush({ timeoutMs, reason: actionLabel });
+      const result = await requestClientFlush({ timeoutMs, reason: actionLabel, keepLocked });
       if (result.ok) return true;
+      if (result.reason === "dirty" && dirtyRetries < 5) {
+        dirtyRetries++;
+        continue;
+      }
+      unlockClientFlush();
       if (!interactive) return false;
       const choice = await showFlushRecoveryDialog(result, actionLabel);
       if (choice === "retry") continue;
@@ -1038,21 +1067,29 @@ const DualReport = (() => {
     return true;
   }
 
+  let nativeCloseBusy = false;
   async function handleNativeReportCloseRequest() {
-    if (!host || isClient) {
-      if (isDesktopApp) await desktopInvoke("companion_report", { channel: "" }).catch(() => {});
-      return;
-    }
-    const ok = await ensureSynced("Berichtsfenster schließen");
-    if (ok) closeHost(true);
+    if (nativeCloseBusy) return;
+    nativeCloseBusy = true;
+    try {
+      if (!host || isClient) {
+        if (isDesktopApp) await desktopInvoke("companion_report", { channel: "" }).catch(() => {});
+        return;
+      }
+      const ok = await ensureSynced("Berichtsfenster schließen", { keepLocked: true });
+      if (ok) closeHost(true);
+    } finally { nativeCloseBusy = false; }
   }
 
   async function handleNativeMainCloseRequest() {
-    if (isClient) return;
-    const ok = host ? await ensureSynced("TraceLine beenden") : await saveDraft();
-    if (!ok) return;
-    if (host) closeHost(true);
-    if (isDesktopApp) await desktopInvoke("companion_main_confirm_close").catch(() => {});
+    if (isClient || nativeCloseBusy) return;
+    nativeCloseBusy = true;
+    try {
+      const ok = host ? await ensureSynced("TraceLine beenden", { keepLocked: true }) : await saveDraft();
+      if (!ok) return;
+      if (host) closeHost(true);
+      if (isDesktopApp) await desktopInvoke("companion_main_confirm_close").catch(() => {});
+    } finally { nativeCloseBusy = false; }
   }
 
   if (!isClient && typeof window !== "undefined") {
@@ -1066,16 +1103,19 @@ const DualReport = (() => {
     else bindNativeClose();
   }
 
-  function notifyHostCaseSwitched() {
+  function notifyHostCaseSwitched({ closed = false } = {}) {
     if (!host || isClient) return;
-    if (!project || !hasOsintReport()) {
+    const noOpenCase = closed || Boolean(elements.caseWorkarea?.hidden) || projectIsDetached || !project || !hasOsintReport();
+    if (noOpenCase) {
       host.caseId = "";
+      host.workspaceId = String(activeWorkspaceId || "");
       host.baseSnap = null;
       host.fieldVersions.clear();
       try { host.bus.postMessage({ type: "case-closed", sessionId: host.key }); } catch {}
       return;
     }
     host.caseId = project.id;
+    host.workspaceId = String(project.workspaceId || "");
     host.revision++;
     host.fieldVersions.clear();
     host.baseSnap = stripBinaries(project);
@@ -1084,6 +1124,7 @@ const DualReport = (() => {
         type: "case-switched",
         sessionId: host.key,
         caseId: project.id,
+        workspaceId: host.workspaceId,
         revision: host.revision,
         snapshot: host.baseSnap,
         selectionSync: host.selectionSync,
@@ -1290,6 +1331,9 @@ const DualReport = (() => {
       pendingFlush: false,
       pendingFlushRequests: [],
       pendingFlushSnaps: new Map(),
+      flushLocked: false,
+      flushLockId: "",
+      flushLockTimer: null,
       patchTimer: null,
       assetCache: new Map(),
       rpcWaiters: new Map(),
@@ -1330,12 +1374,28 @@ const DualReport = (() => {
       });
     }
 
+    function setClientFlushLock(locked, flushId = "") {
+      if (!client) return;
+      clearTimeout(client.flushLockTimer);
+      client.flushLockTimer = null;
+      client.flushLocked = Boolean(locked);
+      client.flushLockId = locked ? flushId : "";
+      if (elements.previewOverlay) elements.previewOverlay.inert = Boolean(locked);
+      if (locked) {
+        if (document.activeElement && elements.previewOverlay?.contains(document.activeElement)) {
+          document.activeElement.blur?.();
+        }
+        client.flushLockTimer = setTimeout(() => setClientFlushLock(false), 15000);
+      }
+    }
+
     function fulfillPendingFlushRequests() {
       if (!client || client.inFlightOp || !client.pendingFlushRequests.length) return;
       const queued = client.pendingFlushRequests.splice(0);
       for (const req of queued) {
         clearTimeout(client.patchTimer);
         client.patchTimer = null;
+        setClientFlushLock(true, req.flushId);
         const snap = project && client.baseSnap && project.id === client.caseId ? stripBinaries(project) : null;
         const diff = snap ? buildProjectDelta(client.baseSnap, snap) : { hasChanges: false };
         if (diff.hasChanges && req.flushId) client.pendingFlushSnaps.set(req.flushId, snap);
@@ -1343,6 +1403,7 @@ const DualReport = (() => {
           type: "flushed",
           flushId: req.flushId,
           caseId: client.caseId,
+          workspaceId: client.workspaceId,
           baseRevision: client.revision,
           opId: createId(),
           hasChanges: diff.hasChanges,
@@ -1352,6 +1413,9 @@ const DualReport = (() => {
       }
     }
     client.queuePatch = (immediate = false) => {
+      if (client?.flushLocked && client.flushLockId) {
+        send({ type: "flush-dirty", flushId: client.flushLockId, caseId: client.caseId });
+      }
       clearTimeout(client.patchTimer);
       if (immediate) sendQueuedPatch();
       else client.patchTimer = setTimeout(sendQueuedPatch, 80);
@@ -1418,7 +1482,7 @@ const DualReport = (() => {
           ) return;
           const expectedHash = String(asset.sha256 || "").trim();
           const replyHash = String(result.sha256 || "").trim();
-          if (expectedHash && replyHash && expectedHash !== replyHash) return;
+          if ((expectedHash || replyHash) && expectedHash !== replyHash) return;
           asset.dataUrl = result.dataUrl;
           if (cacheKey) client.assetCache.set(cacheKey, result.dataUrl);
         } catch { /* Asset stays unavailable without breaking the report. */ }
@@ -1438,6 +1502,16 @@ const DualReport = (() => {
       );
       if (!sameCaseAndWorkspace) {
         client.assetCache.clear();
+        // Immediately clear previous case DOM, images and previews BEFORE waiting on new assets (P2-1).
+        DocumentEditor.close();
+        if (elements.mediaPreviewOverlay && !elements.mediaPreviewOverlay.hidden) {
+          elements.mediaPreviewOverlay.hidden = true;
+          elements.mediaPreviewContent?.replaceChildren();
+        }
+        elements.previewOverlay.hidden = false;
+        elements.previewReview?.replaceChildren();
+        elements.printReport?.replaceChildren();
+        elements.previewContent.textContent = "Vorgang wird geladen …";
       }
       client.loadGeneration++;
       const expectedGen = client.loadGeneration;
@@ -1454,6 +1528,7 @@ const DualReport = (() => {
       client.inFlightOp = null;
       client.pendingFlush = false;
       client.optimisticSnap = null;
+      setClientFlushLock(false);
       await client.hydrateAssets(project);
       if (client.loadGeneration !== expectedGen) return;
       if (reason === "history" && DocumentEditor.direct()) {
@@ -1484,6 +1559,7 @@ const DualReport = (() => {
           showToast("Vorgang im Hauptfenster gewechselt.");
           break;
         case "case-closed":
+          setClientFlushLock(false);
           client.loadGeneration++;
           client.assetCache.clear();
           project = null;
@@ -1491,6 +1567,12 @@ const DualReport = (() => {
           client.workspaceId = "";
           client.baseSnap = null;
           DocumentEditor.close();
+          if (elements.mediaPreviewOverlay && !elements.mediaPreviewOverlay.hidden) {
+            elements.mediaPreviewOverlay.hidden = true;
+            elements.mediaPreviewContent?.replaceChildren();
+          }
+          elements.previewReview?.replaceChildren();
+          elements.printReport?.replaceChildren();
           elements.previewOverlay.hidden = false;
           elements.previewContent.textContent = "Im Hauptfenster ist derzeit kein OSINT-Vorgang geöffnet.";
           break;
@@ -1556,6 +1638,7 @@ const DualReport = (() => {
         case "request-flush": {
           clearTimeout(client.patchTimer);
           client.patchTimer = null;
+          setClientFlushLock(true, data.flushId || "");
           client.pendingFlushRequests.push({ flushId: data.flushId || "", caseId: data.caseId || "" });
           if (!client.inFlightOp) fulfillPendingFlushRequests();
           break;
@@ -1567,6 +1650,11 @@ const DualReport = (() => {
             client.baseSnap = confirmedSnap;
           }
           client.revision = Math.max(client.revision, data.revision || client.revision);
+          if (!data.keepLocked) setClientFlushLock(false);
+          break;
+        }
+        case "flush-aborted": {
+          setClientFlushLock(false);
           break;
         }
         case "profiles-updated":
@@ -1702,6 +1790,7 @@ const DualReport = (() => {
     notifyHostProfilesUpdated,
     requestClientFlush,
     ensureSynced,
+    unlockClientFlush,
     focusReportWindow,
     selectFromCanvas,
     selectFromReport,

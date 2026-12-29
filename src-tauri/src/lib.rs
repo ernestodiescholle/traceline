@@ -1949,20 +1949,23 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 if window.label() == "report-window" {
-                    if window.app_handle().get_webview_window("main").is_some() {
-                        api.prevent_close();
-                        let _ = window
+                    if window.app_handle().get_webview_window("main").is_some()
+                        && window
                             .app_handle()
-                            .emit_to("main", "dual-report-close-requested", ());
+                            .emit_to("main", "dual-report-close-requested", ())
+                            .is_ok()
+                    {
+                        api.prevent_close();
                     }
                 } else if window.label() == "main"
                     && window.app_handle().get_webview_window("report-window").is_some()
                     && !ALLOW_MAIN_CLOSE.swap(false, Ordering::SeqCst)
+                    && window
+                        .app_handle()
+                        .emit_to("main", "dual-main-close-requested", ())
+                        .is_ok()
                 {
                     api.prevent_close();
-                    let _ = window
-                        .app_handle()
-                        .emit_to("main", "dual-main-close-requested", ());
                 }
             }
             tauri::WindowEvent::Destroyed if window.label() == "main" => {

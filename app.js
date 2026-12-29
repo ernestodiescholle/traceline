@@ -3634,12 +3634,18 @@ async function showDashboard() {
     return;
   }
   if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) {
-    if (!await DualReport.ensureSynced("Wechsel zur Vorgangsübersicht")) return false;
+    if (!await DualReport.ensureSynced("Wechsel zur Vorgangsübersicht", { keepLocked: true })) return false;
   }
   const token = ++caseNavigationToken;
   previewLoadToken++;
   if (reportRedactionSession?.active) reportRedactionSession.cancelRequested = true;
-  if (!await saveDraft() || caseNavigationToken !== token) return false;
+  if (!await saveDraft() || caseNavigationToken !== token) {
+    if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) DualReport.notifyHostCaseSwitched();
+    return false;
+  }
+  if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) {
+    DualReport.notifyHostCaseSwitched({ closed: true });
+  }
   if (!projectIsDetached) releasePersistedAssetData(project);
   DocumentEditor.close();
   elements.previewOverlay.hidden = true;
@@ -3651,10 +3657,8 @@ async function showDashboard() {
   document.documentElement.classList.remove("work-report-root", "canvas-fullscreen-root");
   elements.caseDashboard.hidden = false;
   elements.caseWorkarea.hidden = true;
-  if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) {
-    DualReport.notifyHostCaseSwitched();
-  }
   renderDashboard();
+  return true;
 }
 
 function showWorkarea() {
@@ -3672,16 +3676,17 @@ function showWorkarea() {
 
 async function openCase(id) {
   if (typeof DualReport !== "undefined" && DualReport.isHostOpen() && project?.id !== id) {
-    if (!await DualReport.ensureSynced("Vorgangswechsel")) return false;
+    if (!await DualReport.ensureSynced("Vorgangswechsel", { keepLocked: true })) return false;
   }
   const token = ++caseNavigationToken;
   const workspaceId = activeWorkspaceId;
   const stillRequested = () => token === caseNavigationToken && workspaceId === activeWorkspaceId;
-  if (!await saveDraft() || !stillRequested()) return false;
+  const releaseDualLock = () => { if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) DualReport.unlockClientFlush(); };
+  if (!await saveDraft() || !stillRequested()) { releaseDualLock(); return false; }
   const next = caseStore.cases.find((item) => item.id === id && caseWorkspaceId(item) === workspaceId);
-  if (!next) return false;
+  if (!next) { releaseDualLock(); return false; }
   await hydrateProjectAssets(next);
-  if (!stillRequested() || !caseStore.cases.includes(next) || caseWorkspaceId(next) !== workspaceId) return false;
+  if (!stillRequested() || !caseStore.cases.includes(next) || caseWorkspaceId(next) !== workspaceId) { releaseDualLock(); return false; }
   if (project !== next) releasePersistedAssetData(project);
   cancelCanvasGestures();
   project = next;

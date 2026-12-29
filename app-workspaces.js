@@ -67,6 +67,9 @@ function applyWorkspaceSelection(id) {
   selectedEdgeTargetId = null;
   selectedExtraConnectionId = null;
   resetHistory();
+  if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) {
+    DualReport.notifyHostCaseSwitched({ closed: true });
+  }
   renderWorkspaceButtons();
   renderDashboard();
 }

@@ -1905,7 +1905,9 @@ const DocumentEditor = (() => {
         const replacement = freshById.get(id);
         if (id === activeId) {
           const activeMod = project.modules.find(item => item.id === id);
-          if (old && replacement && activeMod) updatePendingSourceNotice(old, replacement.row, activeMod);
+          if (old && replacement && activeMod) {
+            updateActiveBlockNonEditableParts(old, replacement.node, replacement.row, activeMod);
+          }
           prevNode = old || prevNode;
           continue;
         }
@@ -1955,6 +1957,26 @@ const DocumentEditor = (() => {
       const m = session.side.id ? project.modules.find(item => item.id === session.side.id) : null;
       openSide(session.side.kind, m);
     }
+  }
+
+  function updateActiveBlockNonEditableParts(oldBlock, freshBlock, paragraph, m) {
+    // Update figures, figure rows, confidence scores, source lines and pending notices
+    // on the currently edited block WITHOUT touching its <p contenteditable> or <h3>.
+    const anchor = oldBlock.querySelector(':scope > .section-strip, :scope > .section-handle') || null;
+    oldBlock.querySelectorAll(':scope > .confidence-score-list, :scope > p.source-line, :scope > figure.evidence-figure, :scope > .figure-row, :scope > .pending-source').forEach(el => el.remove());
+    const freshParts = [...freshBlock.querySelectorAll(':scope > .confidence-score-list, :scope > p.source-line, :scope > figure.evidence-figure, :scope > .figure-row')];
+    for (const part of freshParts) {
+      if (anchor) oldBlock.insertBefore(part, anchor);
+      else oldBlock.append(part);
+    }
+    oldBlock.classList.toggle('has-evidence', freshBlock.classList.contains('has-evidence'));
+    const images = m.images.filter(image => image.includeInReport !== false);
+    oldBlock.querySelectorAll('figure').forEach((figure, j) => {
+      if (images[j] && paragraph.modules[0]?.images?.[j]) {
+        bindFigure(figure, images[j], paragraph.modules[0].images[j], m.id);
+      }
+    });
+    updatePendingSourceNotice(oldBlock, paragraph, m);
   }
 
   function updatePendingSourceNotice(block, paragraph, m) {
