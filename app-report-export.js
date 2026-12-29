@@ -762,13 +762,18 @@ function ensureExportExtension(path, extension) {
 async function chooseDesktopExportPath(fileName, extension, label) {
   if (!isDesktopApp) return null;
   if (typeof desktopSaveDialog !== "function") throw new Error("Der native Speicherdialog ist nicht verfügbar");
-  const selectedPath = await desktopSaveDialog({
-    title: `${label} speichern`,
-    defaultPath: fileName,
-    filters: [{ name: label, extensions: [extension] }],
-    canCreateDirectories: true,
-  });
-  return selectedPath ? ensureExportExtension(selectedPath, extension) : null;
+  if (typeof DualReport !== "undefined") DualReport.notifyHostBusy?.(true);
+  try {
+    const selectedPath = await desktopSaveDialog({
+      title: `${label} speichern`,
+      defaultPath: fileName,
+      filters: [{ name: label, extensions: [extension] }],
+      canCreateDirectories: true,
+    });
+    return selectedPath ? ensureExportExtension(selectedPath, extension) : null;
+  } finally {
+    if (typeof DualReport !== "undefined") DualReport.notifyHostBusy?.(false);
+  }
 }
 
 function clearExportResult() {
@@ -819,13 +824,24 @@ async function availableReportLogo(caseData) {
 
 async function exportDocxReport() {
   if (typeof DualReport !== "undefined" && DualReport.isClient) {
-    DualReport.flushNow();
-    try { await DualReport.rpc("exportDocx", { caseId: project?.id || "" }); }
-    catch (error) { showExportError(errorText(error)); }
+    try {
+      const res = await DualReport.rpc("exportDocx", { caseId: project?.id || "" });
+      if (res?.error) {
+        showExportError(res.error);
+        showToast(res.error);
+      } else if (res?.saved) {
+        showToast("Microsoft-Word-Datei erfolgreich gespeichert");
+      }
+    } catch (error) {
+      const msg = errorText(error);
+      showExportError(msg);
+      showToast(msg);
+    }
     return;
   }
-  if (fullBackupActive) return;
+  if (fullBackupActive) return { cancelled: true };
   activeReportExports++;
+  if (typeof DualReport !== "undefined") DualReport.notifyHostBusy?.(true);
   const label = "Microsoft-Word-Datei";
   const button = elements.wordExportButton;
   const previousLabel = button?.textContent;
@@ -837,11 +853,12 @@ async function exportDocxReport() {
     const { reportData, logo } = await captureReportExportSnapshot();
     const fileName = `OSINT-Bericht_${sanitizeFilename(reportData.caseData.caseNumber || reportData.caseData.subject || "Vorgang")}_Word.docx`;
     const selectedPath = isDesktopApp ? await chooseDesktopExportPath(fileName, "docx", label) : null;
-    if (isDesktopApp && !selectedPath) return;
+    if (isDesktopApp && !selectedPath) return { cancelled: true };
     const { blob, warnings: imageWarnings } = await createDocxReport(reportData, logo);
+    let savedPath = "";
     if (isDesktopApp) {
-      const path = await desktopInvoke("save_export_to_path", { filePath: selectedPath, base64Data: await blobToBase64(blob) });
-      showExportResult(label, path);
+      savedPath = await desktopInvoke("save_export_to_path", { filePath: selectedPath, base64Data: await blobToBase64(blob) });
+      showExportResult(label, savedPath);
       showToast(`${label} erfolgreich gespeichert`);
     } else {
       downloadBlob(blob, fileName);
@@ -849,12 +866,16 @@ async function exportDocxReport() {
       showToast("DOCX-Datei erstellt");
     }
     if (imageWarnings.length) alert(`Der DOCX-Bericht wurde erstellt. Folgende Bilder konnten nicht eingebettet werden:\n\n• ${imageWarnings.join("\n• ")}`);
+    return { saved: true, path: savedPath };
   } catch (error) {
     console.error("DOCX-Export fehlgeschlagen");
-    showExportError("Die Datei konnte nicht erstellt oder gespeichert werden.");
+    const msg = errorText(error, "Die Datei konnte nicht erstellt oder gespeichert werden.");
+    showExportError(msg);
     alert(`Die ${label} konnte nicht erstellt werden. Bitte prüfe die Anlagen und versuche den Export erneut.`);
+    return { saved: false, error: msg };
   } finally {
     activeReportExports--;
+    if (typeof DualReport !== "undefined") DualReport.notifyHostBusy?.(false);
     if (button) { button.disabled = false; button.textContent = previousLabel; }
   }
 }
@@ -937,21 +958,28 @@ function keepPdfSectionLeadsTogether(paper) {
 
 async function exportPdfReport() {
   if (typeof DualReport !== "undefined" && DualReport.isClient) {
-    DualReport.flushNow();
     const button = document.querySelector("#systemPrintButton");
     if (button) { button.disabled = true; button.textContent = "PDF wird erstellt …"; }
     try {
-      await DualReport.rpc("exportPdf", { caseId: project?.id || "" });
-      showToast("PDF-Export im Hauptfenster ausgeführt");
+      const res = await DualReport.rpc("exportPdf", { caseId: project?.id || "" });
+      if (res?.error) {
+        showExportError(res.error);
+        showToast(res.error);
+      } else if (res?.saved) {
+        showToast("PDF erfolgreich gespeichert");
+      }
     } catch (error) {
-      showExportError(errorText(error));
+      const msg = errorText(error);
+      showExportError(msg);
+      showToast(msg);
     } finally {
       if (button) { button.disabled = false; button.textContent = "PDF speichern (.pdf)"; }
     }
     return;
   }
-  if (fullBackupActive) return;
+  if (fullBackupActive) return { cancelled: true };
   activeReportExports++;
+  if (typeof DualReport !== "undefined") DualReport.notifyHostBusy?.(true);
   const button = document.querySelector("#systemPrintButton");
   button.disabled = true;
   button.textContent = "PDF wird erstellt …";
@@ -964,7 +992,7 @@ async function exportPdfReport() {
     const { reportData, logo } = await captureReportExportSnapshot();
     const fileName = `OSINT-Bericht_${sanitizeFilename(reportData.caseData.caseNumber || reportData.caseData.subject || "Vorgang")}.pdf`;
     const selectedPath = isDesktopApp ? await chooseDesktopExportPath(fileName, "pdf", "PDF-Bericht") : null;
-    if (isDesktopApp && !selectedPath) return;
+    if (isDesktopApp && !selectedPath) return { cancelled: true };
     stage = document.createElement("div");
     stage.className = "pdf-export-stage";
     const paper = document.createElement("div");
@@ -976,21 +1004,26 @@ async function exportPdfReport() {
     document.body.append(stage);
     await ReportPdf.preloadImages(paper);
     const blob = await ReportPdf.create(paper, REPORT_LAYOUT);
+    let savedPath = "";
     if (isDesktopApp) {
-      const path = await desktopInvoke("save_export_to_path", { filePath: selectedPath, base64Data: await blobToBase64(blob) });
-      showExportResult("PDF-Bericht", path);
+      savedPath = await desktopInvoke("save_export_to_path", { filePath: selectedPath, base64Data: await blobToBase64(blob) });
+      showExportResult("PDF-Bericht", savedPath);
       showToast("PDF erfolgreich gespeichert");
     } else {
       downloadBlob(blob, fileName);
       showExportResult("PDF-Bericht");
       showToast("PDF-Datei erstellt");
     }
+    return { saved: true, path: savedPath };
   } catch (error) {
     console.error("PDF-Export fehlgeschlagen");
-    showExportError(errorText(error, "Die PDF konnte nicht erstellt oder gespeichert werden."));
+    const msg = errorText(error, "Die PDF konnte nicht erstellt oder gespeichert werden.");
+    showExportError(msg);
     alert("Der PDF-Bericht konnte nicht erstellt werden. Bitte prüfe die Anlagen und versuche den Export erneut.");
+    return { saved: false, error: msg };
   } finally {
     activeReportExports--;
+    if (typeof DualReport !== "undefined") DualReport.notifyHostBusy?.(false);
     stage?.remove();
     button.disabled = false;
     button.textContent = "PDF speichern (.pdf)";

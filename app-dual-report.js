@@ -728,14 +728,24 @@ const DualReport = (() => {
           case "exportPdf": {
             if (data.caseId !== project?.id) return reply({ ok: false, error: "Vorgang wurde gewechselt." });
             if (data.changes) handleClientPatch({ sessionId: state.key, caseId: data.caseId, baseRevision: data.baseRevision ?? state.revision, opId: data.opId || createId(), changes: data.changes });
-            await exportPdfReport();
-            return reply({ ok: true });
+            notifyHostBusy(true);
+            try {
+              const res = await exportPdfReport();
+              return reply({ ok: true, revision: state.revision, ...(res && typeof res === "object" ? res : {}) });
+            } finally {
+              notifyHostBusy(false);
+            }
           }
           case "exportDocx": {
             if (data.caseId !== project?.id) return reply({ ok: false, error: "Vorgang wurde gewechselt." });
             if (data.changes) handleClientPatch({ sessionId: state.key, caseId: data.caseId, baseRevision: data.baseRevision ?? state.revision, opId: data.opId || createId(), changes: data.changes });
-            await exportDocxReport();
-            return reply({ ok: true });
+            notifyHostBusy(true);
+            try {
+              const res = await exportDocxReport();
+              return reply({ ok: true, revision: state.revision, ...(res && typeof res === "object" ? res : {}) });
+            } finally {
+              notifyHostBusy(false);
+            }
           }
           case "saveProfiles": {
             if (!isPlainObject(data.store) || !Array.isArray(data.store.profiles)) return reply({ ok: false, error: "Ungültiger Profilbestand." });
@@ -1197,6 +1207,20 @@ const DualReport = (() => {
     } catch {}
   }
 
+  let hostBusyCount = 0;
+  function notifyHostBusy(busy) {
+    if (isClient) return;
+    hostBusyCount = busy ? hostBusyCount + 1 : Math.max(0, hostBusyCount - 1);
+    if (!host) return;
+    try {
+      host.bus.postMessage({
+        type: "host-busy",
+        sessionId: host.key,
+        busy: hostBusyCount > 0,
+      });
+    } catch {}
+  }
+
   function notifyHostProfilesUpdated() {
     if (!host || isClient) return;
     try {
@@ -1404,6 +1428,8 @@ const DualReport = (() => {
       rpcWaiters: new Map(),
       selectionSync: loadSelectionSync(),
       isDesktopHost: false,
+      hostBusy: false,
+      activeLongRpcs: 0,
       lastPong: Date.now(),
       pingTimer: null,
     };
@@ -1492,24 +1518,72 @@ const DualReport = (() => {
       sendQueuedPatch();
     };
 
-    client.rpc = (method, payload = {}) => new Promise((resolve, reject) => {
-      const requestId = createId();
-      const extra = {};
-      if ((method === "exportPdf" || method === "exportDocx") && project && client.baseSnap && project.id === client.caseId) {
-        const diff = buildProjectDelta(client.baseSnap, stripBinaries(project));
-        if (diff.hasChanges) {
-          extra.changes = diff.delta;
-          extra.baseRevision = client.revision;
-          extra.opId = createId();
+    function waitForInFlightOp(timeoutMs = 3000) {
+      if (!client || (!client.inFlightOp && !client.pendingFlush)) return Promise.resolve();
+      return new Promise((resolve) => {
+        const start = Date.now();
+        const check = () => {
+          if (!client || (!client.inFlightOp && !client.pendingFlush) || Date.now() - start >= timeoutMs) {
+            resolve();
+            return;
+          }
+          setTimeout(check, 25);
+        };
+        setTimeout(check, 25);
+      });
+    }
+
+    client.rpc = (method, payload = {}) => {
+      const isExport = method === "exportPdf" || method === "exportDocx";
+      const isLong = isExport || method === "llmGenerate";
+      const dispatch = () => new Promise((resolve, reject) => {
+        const requestId = createId();
+        const extra = {};
+        if (isExport && !client.inFlightOp && project && client.baseSnap && project.id === client.caseId) {
+          const diff = buildProjectDelta(client.baseSnap, stripBinaries(project));
+          if (diff.hasChanges) {
+            extra.changes = diff.delta;
+            extra.baseRevision = client.revision;
+            extra.opId = createId();
+          }
+        }
+        if (isLong) {
+          client.activeLongRpcs++;
+          client.lastPong = Date.now();
+          showClientBanner("");
+        }
+        const finish = () => {
+          if (isLong && client) {
+            client.activeLongRpcs = Math.max(0, client.activeLongRpcs - 1);
+            client.lastPong = Date.now();
+          }
+        };
+        const timer = setTimeout(() => {
+          client.rpcWaiters.delete(requestId);
+          finish();
+          reject(new Error("Zeitüberschreitung bei der Antwort vom Hauptfenster."));
+        }, method === "llmGenerate" ? 180000 : isExport ? 900000 : 15000);
+        client.rpcWaiters.set(requestId, {
+          resolve: (res) => {
+            finish();
+            resolve(res);
+          },
+          reject: (err) => {
+            finish();
+            reject(err);
+          },
+          timer,
+        });
+        send({ type: "rpc", requestId, method, ...payload, ...extra });
+      });
+      if (isExport && project && client.baseSnap && project.id === client.caseId) {
+        client.flushNow();
+        if (client.inFlightOp || client.pendingFlush) {
+          return waitForInFlightOp(3000).then(dispatch);
         }
       }
-      const timer = setTimeout(() => {
-        client.rpcWaiters.delete(requestId);
-        reject(new Error("Zeitüberschreitung bei der Antwort vom Hauptfenster."));
-      }, method === "llmGenerate" ? 180000 : method === "exportPdf" || method === "exportDocx" ? 120000 : 15000);
-      client.rpcWaiters.set(requestId, { resolve, reject, timer });
-      send({ type: "rpc", requestId, method, ...payload, ...extra });
-    });
+      return dispatch();
+    };
 
     client.hydrateAssets = async (owner = project) => {
       if (!owner?.modules || owner.id !== client.caseId) return;
@@ -1771,6 +1845,11 @@ const DualReport = (() => {
         case "pong":
           showClientBanner("");
           break;
+        case "host-busy":
+          client.hostBusy = Boolean(data.busy);
+          client.lastPong = Date.now();
+          showClientBanner("");
+          break;
         case "host-closing":
           showClientBanner("Das Hauptfenster wurde geschlossen. Änderungen können nicht mehr gespeichert werden.", true);
           break;
@@ -1805,7 +1884,7 @@ const DualReport = (() => {
         caseId: client.caseId,
         inFlight: Boolean(client.inFlightOp || client.patchTimer || client.pendingFlush),
       });
-      if (Date.now() - client.lastPong > 12000) {
+      if (!client.hostBusy && client.activeLongRpcs === 0 && Date.now() - client.lastPong > 12000) {
         showClientBanner("Verbindung zum Hauptfenster unterbrochen – bitte Hauptfenster prüfen.", true);
       }
     }, 3000);
@@ -1976,6 +2055,7 @@ const DualReport = (() => {
     notifyHostHistoryRestored,
     notifyHostCaseSwitched,
     notifyHostProfilesUpdated,
+    notifyHostBusy,
     requestClientFlush,
     ensureSynced,
     unlockClientFlush,

@@ -326,3 +326,95 @@ test('v312: canvas & report details stay open, scroll stays anchored, and close 
   expect(report.isClosed()).toBe(true);
   await expect(page.locator('[data-graph-node="syn-acct"]')).toContainText('rubertus-final', { timeout: 5000 });
 });
+
+test('v315: long PDF export / native save dialog does not trigger connection-lost banner', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const mail = data.modules.find((m) => m.id === 'syn-email');
+    mail.values.includeInReport = true;
+    mail.narrative = 'Ausgangstext vor PDF-Export.';
+    mail.autoText = false;
+  });
+
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-email]')).toBeVisible({ timeout: 10000 });
+
+  // Edit text in report right before triggering PDF export (must arrive on host before export runs).
+  await report.evaluate(() => {
+    const field = document.querySelector('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+    field.textContent = 'Aktualisierter Text für PDF-Export.';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+
+  // Instrument host exportPdfReport to simulate a slow native save dialog / heavy PDF render
+  // while blocking outgoing pong messages so we can verify pingTimer does NOT show a false disconnect banner.
+  await page.evaluate(() => {
+    const origPost = BroadcastChannel.prototype.postMessage;
+    window.__origPost315 = origPost;
+    window.__blockPong315 = true;
+    window.__exportedNarrative315 = '';
+    window.__releaseExport315 = null;
+    BroadcastChannel.prototype.postMessage = function(msg) {
+      if (window.__blockPong315 && msg?.type === 'pong') return;
+      return origPost.call(this, msg);
+    };
+    window.__origExportPdf315 = window.eval('exportPdfReport');
+    window.eval(`exportPdfReport = async function() {
+      window.__exportedNarrative315 = project.modules.find(m => m.id === 'syn-email')?.narrative || '';
+      await new Promise(resolve => { window.__releaseExport315 = resolve; setTimeout(resolve, 4000); });
+      return { saved: true, path: '/tmp/synthetic.pdf' };
+    };`);
+  });
+
+  // Advance report's Date.now() by +20s so the 3s pingTimer definitely sees >12s since lastPong!
+  await report.evaluate(() => {
+    const realNow = Date.now.bind(Date);
+    window.__timeOffset315 = 0;
+    window.__realDateNow315 = realNow;
+    Date.now = () => realNow() + window.__timeOffset315;
+  });
+
+  await report.locator('#systemPrintButton').click();
+  await expect(report.locator('#systemPrintButton')).toBeDisabled({ timeout: 5000 });
+  await expect.poll(() => page.evaluate(() => window.__exportedNarrative315), { timeout: 5000 }).toBe('Aktualisierter Text für PDF-Export.');
+
+  // Simulate > 20s passing while host export is busy and pong is blocked -> NO disconnect banner.
+  await report.evaluate(() => { window.__timeOffset315 = 20000; });
+  await page.waitForTimeout(3500);
+  await expect(report.locator('#dualClientBanner')).toHaveCount(0);
+
+  // Wait for export RPC to complete -> button re-enabled and no error banner.
+  await expect(report.locator('#systemPrintButton')).toBeEnabled({ timeout: 8000 });
+  await expect(report.locator('#dualClientBanner')).toHaveCount(0);
+
+  // Verify host-initiated notifyHostBusy(true) also suppresses false disconnect banner while pong is blocked.
+  await page.evaluate(() => {
+    window.eval('DualReport.notifyHostBusy(true)');
+  });
+  await report.evaluate(() => { window.__timeOffset315 = 45000; });
+  await page.waitForTimeout(3500);
+  await expect(report.locator('#dualClientBanner')).toHaveCount(0);
+
+  // Release host busy while pong is STILL blocked and >12s elapsed -> banner SHOULD appear on real outage.
+  await page.evaluate(() => {
+    window.eval('DualReport.notifyHostBusy(false)');
+  });
+  await report.evaluate(() => { window.__timeOffset315 = 70000; });
+  await expect(report.locator('#dualClientBanner')).toContainText('Verbindung zum Hauptfenster unterbrochen', { timeout: 6000 });
+
+  // Restore pong + clock -> banner clears cleanly!
+  await page.evaluate(() => {
+    window.__blockPong315 = false;
+    BroadcastChannel.prototype.postMessage = window.__origPost315;
+    window.eval('exportPdfReport = window.__origExportPdf315;');
+  });
+  await report.evaluate(() => {
+    Date.now = window.__realDateNow315;
+  });
+  await expect(report.locator('#dualClientBanner')).toHaveCount(0, { timeout: 6000 });
+
+  const closedPromise = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closedPromise;
+});
