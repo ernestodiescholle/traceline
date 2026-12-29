@@ -254,13 +254,25 @@ const DualReport = (() => {
     return undefined;
   }
 
+  function assetCacheKey(caseId, workspaceId, asset) {
+    const hash = String(asset?.sha256 || "").trim();
+    if (!caseId || !asset?.id || !hash) return "";
+    const sig = typeof assetStorageSignature === "function" ? assetStorageSignature(asset) : "";
+    return `${String(workspaceId || "")}\0${caseId}\0${asset.id}\0${hash}\0${sig}`;
+  }
+
   function mergeAssetBinaries(targetAssets, existingMap) {
     if (!Array.isArray(targetAssets)) return [];
     return targetAssets.map((asset) => {
       const prev = existingMap.get(asset.id);
       const next = deepClone(asset);
-      if (prev?.dataUrl && !next.dataUrl) next.dataUrl = prev.dataUrl;
-      if (!next.storageRef && prev?.storageRef) next.storageRef = prev.storageRef;
+      const matches = prev && (typeof sameAssetBinaryIdentity === "function"
+        ? sameAssetBinaryIdentity(next, prev)
+        : Boolean(next.sha256 && prev.sha256 && next.sha256 === prev.sha256));
+      if (matches) {
+        if (prev.dataUrl && !next.dataUrl) next.dataUrl = prev.dataUrl;
+        if (!next.storageRef && prev.storageRef) next.storageRef = prev.storageRef;
+      }
       return next;
     });
   }
@@ -631,11 +643,29 @@ const DualReport = (() => {
       try {
         switch (data.method) {
           case "getAsset": {
-            const target = project?.modules?.flatMap((m) => [...(m.images || []), ...(m.attachments || [])]).find((a) => a.id === data.assetId);
+            const hostWorkspace = String(project?.workspaceId || "");
+            if (!project || data.caseId !== project.id || String(data.workspaceId || "") !== hostWorkspace) {
+              return reply({ ok: false, error: "Beleg gehört nicht zum aktuell geöffneten Vorgang." });
+            }
+            const target = project.modules?.flatMap((m) => [...(m.images || []), ...(m.attachments || [])]).find((a) => a.id === data.assetId);
             if (!target) return reply({ ok: false, error: "Beleg nicht gefunden." });
+            const reqHash = String(data.sha256 || "").trim();
+            const curHash = String(target.sha256 || "").trim();
+            if (reqHash && curHash && reqHash !== curHash) {
+              return reply({ ok: false, error: "Beleg-Prüfsumme weicht ab." });
+            }
             if (!target.dataUrl) await hydrateProjectAssets(project);
             if (!target.dataUrl) return reply({ ok: false, error: "Belegdaten nicht verfügbar." });
-            return reply({ ok: true, dataUrl: target.dataUrl, mimeType: target.type || "", name: target.name || "" });
+            return reply({
+              ok: true,
+              caseId: project.id,
+              workspaceId: hostWorkspace,
+              assetId: target.id,
+              sha256: curHash,
+              dataUrl: target.dataUrl,
+              mimeType: target.type || "",
+              name: target.name || "",
+            });
           }
           case "exportPdf": {
             if (data.caseId !== project?.id) return reply({ ok: false, error: "Vorgang wurde gewechselt." });
@@ -1088,6 +1118,8 @@ const DualReport = (() => {
       key: clientChannel,
       bus,
       caseId: "",
+      workspaceId: "",
+      loadGeneration: 0,
       revision: 0,
       baseSnap: null,
       inFlightOp: null,
@@ -1165,12 +1197,15 @@ const DualReport = (() => {
 
     client.hydrateAssets = async (owner = project) => {
       if (!owner?.modules || owner.id !== client.caseId) return;
+      const expectedGen = client.loadGeneration;
+      const expectedCaseId = owner.id;
+      const expectedWorkspaceId = String(owner.workspaceId || "");
       const missing = [];
       for (const mod of owner.modules) {
         for (const asset of [...(mod.images || []), ...(mod.attachments || [])]) {
           if (!asset?.id) continue;
-          const cacheKey = `${owner.id}:${asset.id}:${asset.sha256 || ""}`;
-          if (!asset.dataUrl && client.assetCache.has(cacheKey)) {
+          const cacheKey = assetCacheKey(expectedCaseId, expectedWorkspaceId, asset);
+          if (!asset.dataUrl && cacheKey && client.assetCache.has(cacheKey)) {
             asset.dataUrl = client.assetCache.get(cacheKey);
           }
           if (!asset.dataUrl && !asset.missing) missing.push({ asset, cacheKey });
@@ -1178,11 +1213,27 @@ const DualReport = (() => {
       }
       await Promise.all(missing.map(async ({ asset, cacheKey }) => {
         try {
-          const result = await client.rpc("getAsset", { assetId: asset.id });
-          if (result?.dataUrl && project === owner) {
-            asset.dataUrl = result.dataUrl;
-            client.assetCache.set(cacheKey, result.dataUrl);
-          }
+          const result = await client.rpc("getAsset", {
+            assetId: asset.id,
+            caseId: expectedCaseId,
+            workspaceId: expectedWorkspaceId,
+            sha256: String(asset.sha256 || "").trim(),
+          });
+          if (
+            !result?.dataUrl
+            || client.loadGeneration !== expectedGen
+            || project !== owner
+            || client.caseId !== expectedCaseId
+            || client.workspaceId !== expectedWorkspaceId
+            || result.caseId !== expectedCaseId
+            || String(result.workspaceId || "") !== expectedWorkspaceId
+            || result.assetId !== asset.id
+          ) return;
+          const expectedHash = String(asset.sha256 || "").trim();
+          const replyHash = String(result.sha256 || "").trim();
+          if (expectedHash && replyHash && expectedHash !== replyHash) return;
+          asset.dataUrl = result.dataUrl;
+          if (cacheKey) client.assetCache.set(cacheKey, result.dataUrl);
         } catch { /* Asset stays unavailable without breaking the report. */ }
       }));
     };
@@ -1190,21 +1241,34 @@ const DualReport = (() => {
     async function loadSnapshotIntoEditor(snapshot, caseId, revision, { focusId = null, reason = "init" } = {}) {
       showClientBanner("");
       if (snapshot?.profiles) profileStore = ProfileStore.normalizeStore(snapshot.profiles, createId);
-      const prevAssets = assetLookup(project);
-      project = mergeHydratedAssets(normalizeProject(snapshot), project || { modules: [] });
-      for (const a of [...project.modules.flatMap((m) => [...(m.images || []), ...(m.attachments || [])])]) {
-        const cacheKey = `${caseId}:${a.id}:${a.sha256 || ""}`;
-        if (!a.dataUrl && client.assetCache.has(cacheKey)) a.dataUrl = client.assetCache.get(cacheKey);
-        if (!a.dataUrl && prevAssets.get(a.id)?.dataUrl) a.dataUrl = prevAssets.get(a.id).dataUrl;
+      const normalized = normalizeProject(snapshot);
+      const nextWorkspaceId = String(normalized.workspaceId || "");
+      const sameCaseAndWorkspace = Boolean(
+        project
+        && project.id === normalized.id
+        && String(project.workspaceId || "") === nextWorkspaceId
+        && reason !== "switch"
+      );
+      if (!sameCaseAndWorkspace) {
+        client.assetCache.clear();
+      }
+      client.loadGeneration++;
+      const expectedGen = client.loadGeneration;
+      project = sameCaseAndWorkspace ? mergeHydratedAssets(normalized, project) : normalized;
+      for (const a of project.modules.flatMap((m) => [...(m.images || []), ...(m.attachments || [])])) {
+        const cacheKey = assetCacheKey(project.id, nextWorkspaceId, a);
+        if (!a.dataUrl && cacheKey && client.assetCache.has(cacheKey)) a.dataUrl = client.assetCache.get(cacheKey);
       }
       caseStore = { version: 6, activeCaseId: project.id, cases: [project] };
       client.caseId = project.id;
+      client.workspaceId = nextWorkspaceId;
       client.revision = revision;
       client.baseSnap = stripBinaries(project);
       client.inFlightOp = null;
       client.pendingFlush = false;
       client.optimisticSnap = null;
       await client.hydrateAssets(project);
+      if (client.loadGeneration !== expectedGen) return;
       if (reason === "history" && DocumentEditor.direct()) {
         DocumentEditor.syncOwner?.(project);
         return;
@@ -1233,8 +1297,11 @@ const DualReport = (() => {
           showToast("Vorgang im Hauptfenster gewechselt.");
           break;
         case "case-closed":
+          client.loadGeneration++;
+          client.assetCache.clear();
           project = null;
           client.caseId = "";
+          client.workspaceId = "";
           client.baseSnap = null;
           DocumentEditor.close();
           elements.previewOverlay.hidden = false;

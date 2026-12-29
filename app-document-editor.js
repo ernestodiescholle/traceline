@@ -929,7 +929,7 @@ const DocumentEditor = (() => {
   function renderKey(row) {
     return JSON.stringify([row.title,row.text,row.kind,row.prefix,row.pageBreak,row.figureOffset,project.report.includeConfidenceScores,
       row.modules.map(m => [reportSourceText(m),rawReportSourceText(m),m.values.includeSource !== false,m.values.accessed,m.values.includeAccessed,m.reportAssessmentVisible,
-        m.values.reportColumns,m.images.map(i => [i.id,i.name,i.caption,i.printScale]),m.type !== 'freeText' && confidenceAssessment(m).level])]);
+        m.values.reportColumns,m.images.map(i => [i.id,i.name,i.caption,i.printScale,i.sha256||'',i.size||0,Boolean(i.dataUrl)]),m.type !== 'freeText' && confidenceAssessment(m).level])]);
   }
 
   // Floating tools of one section. They sit outside the text flow and never reach the PDF.

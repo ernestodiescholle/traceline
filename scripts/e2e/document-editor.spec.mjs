@@ -871,6 +871,78 @@ test('dual-monitor protects conflicts, entity deletion, case switch, cursor and 
   expect(await page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-offer').narrative"))).toBe('Geändert im Canvas.');
 });
 
+test('dual-monitor isolates assets across cases A->B->A->C with identical asset IDs and missing checksums',async ({page})=>{
+  const pngA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+  const pngB = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const pngC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  await openSyntheticOsint(page, data=>{
+    const offer = data.modules.find(item=>item.id==='syn-offer');
+    offer.images = [
+      {id:'shared-pic',name:'a.png',type:'image/png',size:68,sha256:'hash-A',dataUrl:pngA,caption:'Bild A',includeInReport:true},
+      {id:'legacy-pic',name:'legacy.png',type:'image/png',size:68,dataUrl:pngA,caption:'Legacy A',includeInReport:true},
+    ];
+    offer.attachments = [{id:'shared-att',name:'beleg-a.txt',type:'text/plain',size:6,sha256:'att-A',dataUrl:'data:text/plain;base64,Q2FzZUE=',includeInReport:true}];
+  });
+  // Create Case B and Case C in caseStore with IDENTICAL asset IDs but different bytes & checksums.
+  await page.evaluate(([b, c])=>window.eval(`(()=>{
+    const cloneFor = (id, subject, png, hash, attHash, attB64) => {
+      const copy = JSON.parse(JSON.stringify(project));
+      copy.id = id;
+      copy.case.subject = subject;
+      const m = copy.modules.find(x=>x.id==='syn-offer');
+      m.images = [
+        {id:'shared-pic',name:id+'.png',type:'image/png',size:70,sha256:hash,dataUrl:png,caption:'Bild '+id,includeInReport:true},
+        {id:'legacy-pic',name:'legacy.png',type:'image/png',size:70,dataUrl:png,caption:'Legacy '+id,includeInReport:true},
+      ];
+      m.attachments = [{id:'shared-att',name:'beleg-'+id+'.txt',type:'text/plain',size:6,sha256:attHash,dataUrl:'data:text/plain;base64,'+attB64,includeInReport:true}];
+      return copy;
+    };
+    caseStore.cases.push(cloneFor('case-B','Fall B',${JSON.stringify(b)},'hash-B','att-B','Q2FzZUI='));
+    caseStore.cases.push(cloneFor('case-C','Fall C',${JSON.stringify(c)},'hash-C','att-C','Q2FzZUM='));
+    writeCaseStore();
+  })()`), [pngB, pngC]);
+
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-offer] figure img').first()).toHaveAttribute('src', pngA, { timeout: 10000 });
+  await expect(report.locator('[data-live-id=syn-offer] figure img').nth(1)).toHaveAttribute('src', pngA);
+
+  // Switch A -> B: Case B must show pngB (never pngA!) for both hashed and legacy-unhashed assets.
+  await page.evaluate(()=>window.eval("openCase('case-B')"));
+  await expect(report.locator('[data-live-id=syn-offer] figure img').first()).toHaveAttribute('src', pngB, { timeout: 10000 });
+  await expect(report.locator('[data-live-id=syn-offer] figure img').nth(1)).toHaveAttribute('src', pngB);
+  expect(await report.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-offer').attachments[0].dataUrl"))).toBe('data:text/plain;base64,Q2FzZUI=');
+
+  // Verify PDF DOM in report matches Case B exclusively for syn-offer.
+  const pdfSrcsB = await report.evaluate(()=>window.eval(`(()=>{
+    const root=document.createElement('article');
+    renderPrintReport(collectReportData(),null,root);
+    const offer=[...root.querySelectorAll('article.module-report')].find(a=>a.textContent.includes('Verkaufsanzeige'));
+    return offer ? [...offer.querySelectorAll('img')].map(i=>i.src) : [];
+  })()`));
+  expect(pdfSrcsB).toEqual([pngB, pngB]);
+
+  // Rapid switch B -> A -> C: Case C must end up with ONLY pngC (no stale responses from A/B).
+  await page.evaluate(()=>window.eval("openCase('syn-osint'); setTimeout(()=>openCase('case-C'), 20);"));
+  await expect(report.locator('[data-live-id=syn-offer] figure img').first()).toHaveAttribute('src', pngC, { timeout: 10000 });
+  await expect(report.locator('[data-live-id=syn-offer] figure img').nth(1)).toHaveAttribute('src', pngC);
+
+  // Switch back to A: Case A shows pngA cleanly.
+  await page.evaluate(()=>window.eval("openCase('syn-osint')"));
+  await expect(report.locator('[data-live-id=syn-offer] figure img').first()).toHaveAttribute('src', pngA, { timeout: 10000 });
+
+  // Replace image with same asset ID in Case A -> report updates to new bytes.
+  await page.evaluate((nextPng)=>window.eval(`(()=>{
+    const m=project.modules.find(x=>x.id==='syn-offer');
+    m.images[0]={id:'shared-pic',name:'replaced.png',type:'image/png',size:72,sha256:'hash-A-v2',dataUrl:${JSON.stringify(nextPng)},caption:'Ersetzt A',includeInReport:true};
+    scheduleSave();
+  })()`), pngB);
+  await expect(report.locator('[data-live-id=syn-offer] figure img').first()).toHaveAttribute('src', pngB, { timeout: 10000 });
+
+  await report.close();
+});
+
 test('header profile management returns to draft',async ({page})=>{
   await openEditor(page);
   await openSettings(page,'Kopfzeile & Logo');

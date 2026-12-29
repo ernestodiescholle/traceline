@@ -7,12 +7,43 @@ function projectHistorySnapshot() {
   return serializeWithoutBinaries({ ...project, updatedAt: "" });
 }
 
+function assetStorageSignature(asset) {
+  const ref = asset?.storageRef;
+  if (!ref || typeof ref !== "object") return "";
+  return `${String(ref.kind || "")}\0${String(ref.path || "")}\0${String(ref.key || "")}`;
+}
+
+function sameAssetBinaryIdentity(a, b) {
+  if (!a || !b || !a.id || a.id !== b.id) return false;
+  const hashA = String(a.sha256 || "").trim();
+  const hashB = String(b.sha256 || "").trim();
+  if (hashA || hashB) {
+    if (!hashA || !hashB || hashA !== hashB) return false;
+  }
+  const refA = assetStorageSignature(a);
+  const refB = assetStorageSignature(b);
+  if (refA && refB && refA !== refB) return false;
+  if (a.size != null && b.size != null && Number(a.size) !== Number(b.size)) return false;
+  if (a.type && b.type && String(a.type) !== String(b.type)) return false;
+  if (!hashA && !hashB) {
+    // Legacy assets without checksums: require matching storageRef or matching metadata.
+    if (refA || refB) return Boolean(refA && refA === refB);
+    return String(a.name || "") === String(b.name || "")
+      && a.size != null && b.size != null && Number(a.size) === Number(b.size)
+      && String(a.addedAt || "") === String(b.addedAt || "");
+  }
+  return true;
+}
+
 function mergeHydratedAssets(target, source) {
+  if (!target || !source || !target.id || target.id !== source.id) return target;
+  if (String(target.workspaceId || "") !== String(source.workspaceId || "")) return target;
   const sourceAssets = new Map(projectAssets(source).map(({ asset }) => [asset.id, asset]));
   projectAssets(target).forEach(({ asset }) => {
     const existing = sourceAssets.get(asset.id);
-    if (existing?.dataUrl) asset.dataUrl = existing.dataUrl;
-    if (!asset.storageRef && existing?.storageRef) asset.storageRef = existing.storageRef;
+    if (!existing || !sameAssetBinaryIdentity(asset, existing)) return;
+    if (existing.dataUrl && !asset.dataUrl) asset.dataUrl = existing.dataUrl;
+    if (!asset.storageRef && existing.storageRef) asset.storageRef = existing.storageRef;
   });
   return target;
 }
