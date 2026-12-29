@@ -726,8 +726,18 @@ const DualReport = (() => {
             return reply({ ok: true, revision: state.revision, added: addedImgs.length + addedAtts.length });
           }
           case "exportPdf": {
-            if (data.caseId !== project?.id) return reply({ ok: false, error: "Vorgang wurde gewechselt." });
-            if (data.changes) handleClientPatch({ sessionId: state.key, caseId: data.caseId, baseRevision: data.baseRevision ?? state.revision, opId: data.opId || createId(), changes: data.changes });
+            if (!project || data.caseId !== project.id || (data.workspaceId !== undefined && String(data.workspaceId || "") !== String(project.workspaceId || ""))) {
+              return reply({ ok: false, error: "Vorgang wurde gewechselt. Bitte den Export erneut starten." });
+            }
+            if (data.changes) {
+              const patchRes = handleClientPatch({ sessionId: state.key, caseId: data.caseId, baseRevision: data.baseRevision ?? state.revision, opId: data.opId || createId(), changes: data.changes });
+              if (patchRes?.mismatch) return reply({ ok: false, error: "Vorgang wurde gewechselt. Export wurde angehalten." });
+              if (patchRes?.error) return reply({ ok: false, error: "Export angehalten: " + patchRes.error });
+              if (patchRes?.conflicts?.length) return reply({ ok: false, error: "Export angehalten: Gleichzeitige Änderung erkannt – bitte zuerst den Konflikt im Berichtsfenster klären." });
+            }
+            if (Number.isInteger(data.expectedRevision) && state.revision < data.expectedRevision) {
+              return reply({ ok: false, error: "Export angehalten: Der Stand im Hauptfenster ist noch nicht vollständig synchronisiert. Bitte erneut versuchen." });
+            }
             notifyHostBusy(true);
             try {
               const res = await exportPdfReport();
@@ -737,8 +747,18 @@ const DualReport = (() => {
             }
           }
           case "exportDocx": {
-            if (data.caseId !== project?.id) return reply({ ok: false, error: "Vorgang wurde gewechselt." });
-            if (data.changes) handleClientPatch({ sessionId: state.key, caseId: data.caseId, baseRevision: data.baseRevision ?? state.revision, opId: data.opId || createId(), changes: data.changes });
+            if (!project || data.caseId !== project.id || (data.workspaceId !== undefined && String(data.workspaceId || "") !== String(project.workspaceId || ""))) {
+              return reply({ ok: false, error: "Vorgang wurde gewechselt. Bitte den Export erneut starten." });
+            }
+            if (data.changes) {
+              const patchRes = handleClientPatch({ sessionId: state.key, caseId: data.caseId, baseRevision: data.baseRevision ?? state.revision, opId: data.opId || createId(), changes: data.changes });
+              if (patchRes?.mismatch) return reply({ ok: false, error: "Vorgang wurde gewechselt. Export wurde angehalten." });
+              if (patchRes?.error) return reply({ ok: false, error: "Export angehalten: " + patchRes.error });
+              if (patchRes?.conflicts?.length) return reply({ ok: false, error: "Export angehalten: Gleichzeitige Änderung erkannt – bitte zuerst den Konflikt im Berichtsfenster klären." });
+            }
+            if (Number.isInteger(data.expectedRevision) && state.revision < data.expectedRevision) {
+              return reply({ ok: false, error: "Export angehalten: Der Stand im Hauptfenster ist noch nicht vollständig synchronisiert. Bitte erneut versuchen." });
+            }
             notifyHostBusy(true);
             try {
               const res = await exportDocxReport();
@@ -1407,6 +1427,7 @@ const DualReport = (() => {
     elements.previewContent.textContent = "Verbindung zum Hauptfenster wird hergestellt …";
     elements.saveStatus.textContent = "Mit Hauptfenster verbunden";
 
+    const BUSY_WARN_MS = 180000;
     const bus = new BroadcastChannel("tl-report-" + clientChannel);
     client = {
       key: clientChannel,
@@ -1430,6 +1451,7 @@ const DualReport = (() => {
       isDesktopHost: false,
       hostBusy: false,
       activeLongRpcs: 0,
+      lastSyncError: "",
       lastPong: Date.now(),
       pingTimer: null,
     };
@@ -1518,27 +1540,67 @@ const DualReport = (() => {
       sendQueuedPatch();
     };
 
-    function waitForInFlightOp(timeoutMs = 3000) {
-      if (!client || (!client.inFlightOp && !client.pendingFlush)) return Promise.resolve();
-      return new Promise((resolve) => {
-        const start = Date.now();
-        const check = () => {
-          if (!client || (!client.inFlightOp && !client.pendingFlush) || Date.now() - start >= timeoutMs) {
-            resolve();
-            return;
+    async function syncBeforeExport(timeoutMs = 15000) {
+      if (!client || !project || !client.baseSnap || project.id !== client.caseId) {
+        throw new Error("Kein aktiver Vorgang zum Exportieren verbunden.");
+      }
+      if (document.getElementById("dualConflictDialog")) {
+        throw new Error("Export angehalten: Bitte zuerst den offenen Konflikt im Berichtsfenster klären.");
+      }
+      const expectedCaseId = project.id;
+      const expectedWorkspaceId = String(project.workspaceId || "");
+      const expectedGen = client.loadGeneration;
+      client.lastSyncError = "";
+      const deadline = Date.now() + timeoutMs;
+      while (true) {
+        if (
+          !client || !project || !client.baseSnap
+          || project.id !== expectedCaseId
+          || String(project.workspaceId || "") !== expectedWorkspaceId
+          || client.loadGeneration !== expectedGen
+        ) {
+          throw new Error("Export angehalten: Der Vorgang wurde gewechselt.");
+        }
+        if (document.getElementById("dualConflictDialog")) {
+          throw new Error("Export angehalten: Gleichzeitige Änderung erkannt – bitte zuerst den Konflikt klären.");
+        }
+        if (client.lastSyncError) {
+          throw new Error("Export angehalten: " + client.lastSyncError);
+        }
+        if (client.patchTimer) {
+          clearTimeout(client.patchTimer);
+          client.patchTimer = null;
+        }
+        if (!client.inFlightOp) {
+          const { hasChanges } = buildProjectDelta(client.baseSnap, stripBinaries(project));
+          if (hasChanges || client.pendingFlush) {
+            sendQueuedPatch();
+          } else {
+            return {
+              ok: true,
+              caseId: expectedCaseId,
+              workspaceId: expectedWorkspaceId,
+              revision: client.revision,
+            };
           }
-          setTimeout(check, 25);
-        };
-        setTimeout(check, 25);
-      });
+        }
+        if (Date.now() >= deadline) {
+          throw new Error("Export angehalten: Die letzten Änderungen wurden vom Hauptfenster noch nicht bestätigt. Dein Entwurf bleibt erhalten – bitte kurz warten und den Export erneut versuchen.");
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
     }
 
     client.rpc = (method, payload = {}) => {
       const isExport = method === "exportPdf" || method === "exportDocx";
       const isLong = isExport || method === "llmGenerate";
-      const dispatch = () => new Promise((resolve, reject) => {
+      const dispatch = (syncInfo = null) => new Promise((resolve, reject) => {
         const requestId = createId();
         const extra = {};
+        if (syncInfo) {
+          extra.workspaceId = syncInfo.workspaceId;
+          extra.expectedRevision = syncInfo.revision;
+        }
         if (isExport && !client.inFlightOp && project && client.baseSnap && project.id === client.caseId) {
           const diff = buildProjectDelta(client.baseSnap, stripBinaries(project));
           if (diff.hasChanges) {
@@ -1561,6 +1623,7 @@ const DualReport = (() => {
         const timer = setTimeout(() => {
           client.rpcWaiters.delete(requestId);
           finish();
+          if (isExport && client) client.hostBusy = false;
           reject(new Error("Zeitüberschreitung bei der Antwort vom Hauptfenster."));
         }, method === "llmGenerate" ? 180000 : isExport ? 900000 : 15000);
         client.rpcWaiters.set(requestId, {
@@ -1576,11 +1639,11 @@ const DualReport = (() => {
         });
         send({ type: "rpc", requestId, method, ...payload, ...extra });
       });
-      if (isExport && project && client.baseSnap && project.id === client.caseId) {
-        client.flushNow();
-        if (client.inFlightOp || client.pendingFlush) {
-          return waitForInFlightOp(3000).then(dispatch);
-        }
+      if (isExport) {
+        const timeoutMs = Number.isFinite(payload.syncTimeoutMs) && payload.syncTimeoutMs > 0
+          ? payload.syncTimeoutMs
+          : 15000;
+        return syncBeforeExport(timeoutMs).then((syncInfo) => dispatch(syncInfo));
       }
       return dispatch();
     };
@@ -1789,6 +1852,7 @@ const DualReport = (() => {
         case "case-mismatch":
           client.inFlightOp = null;
           client.optimisticSnap = null;
+          client.lastSyncError = "Der Vorgang wurde im Hauptfenster gewechselt.";
           client.pendingFlushRequests.length = 0;
           client.pendingFlushSnaps.clear();
           showToast("Der Vorgang wurde im Hauptfenster gewechselt. Ungesicherte Änderung wurde nicht auf den falschen Vorgang angewendet.");
@@ -1865,6 +1929,7 @@ const DualReport = (() => {
         case "error":
           client.inFlightOp = null;
           client.optimisticSnap = null;
+          client.lastSyncError = data.message || "Synchronisierung fehlgeschlagen.";
           showToast(data.message || "Fehler bei der Synchronisierung.");
           break;
         default:
@@ -1884,7 +1949,12 @@ const DualReport = (() => {
         caseId: client.caseId,
         inFlight: Boolean(client.inFlightOp || client.patchTimer || client.pendingFlush),
       });
-      if (!client.hostBusy && client.activeLongRpcs === 0 && Date.now() - client.lastPong > 12000) {
+      const elapsed = Date.now() - client.lastPong;
+      if (client.hostBusy || client.activeLongRpcs > 0) {
+        if (elapsed > BUSY_WARN_MS) {
+          showClientBanner("Hauptfenster antwortet derzeit nicht (möglicherweise ist noch ein Speicherdialog offen oder die Verbindung wurde unterbrochen). Dein Entwurf bleibt erhalten – bitte Hauptfenster prüfen.", false);
+        }
+      } else if (elapsed > 12000) {
         showClientBanner("Verbindung zum Hauptfenster unterbrochen – bitte Hauptfenster prüfen.", true);
       }
     }, 3000);

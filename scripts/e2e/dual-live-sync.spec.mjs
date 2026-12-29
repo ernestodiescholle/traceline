@@ -418,3 +418,178 @@ test('v315: long PDF export / native save dialog does not trigger connection-los
   await report.locator('#closePreviewButton').click();
   await closedPromise;
 });
+
+test('v316 P1 regression: delayed sync (4.4s) waits for BRAVO in real PDF and aborts on persistent sync timeout/conflict', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const mail = data.modules.find((m) => m.id === 'syn-email');
+    mail.values.includeInReport = true;
+    mail.narrative = 'Initialer Text.';
+    mail.autoText = false;
+  });
+
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-email]')).toBeVisible({ timeout: 10000 });
+
+  // Intercept first ack (delay 4400 ms) and capture the real PDF blob produced by ReportPdf.create.
+  await page.evaluate(() => {
+    const origPost = BroadcastChannel.prototype.postMessage;
+    window.__origPost316 = origPost;
+    window.__ackDelayed316 = false;
+    window.__ackBlock316 = false;
+    window.__heldAcks316 = [];
+    window.__capturedPdfText316 = '';
+    window.__capturedPdfDone316 = false;
+    BroadcastChannel.prototype.postMessage = function(msg) {
+      if (msg?.type === 'ack' && window.__ackBlock316) {
+        window.__heldAcks316.push({ ctx: this, msg });
+        return;
+      }
+      if (msg?.type === 'ack' && !window.__ackDelayed316) {
+        window.__ackDelayed316 = true;
+        setTimeout(() => origPost.call(this, msg), 4400);
+        return;
+      }
+      return origPost.call(this, msg);
+    };
+    window.__origDownloadBlob316 = window.eval('downloadBlob');
+    window.eval(`downloadBlob = function(blob) {
+      (async () => {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const pdfjs = await loadPdfJs();
+        const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+        let out = '';
+        for (let p = 1; p <= doc.numPages; p++) {
+          const pg = await doc.getPage(p);
+          const tc = await pg.getTextContent();
+          out += ' ' + tc.items.map(i => i.str).join(' ');
+        }
+        window.__capturedPdfText316 = out;
+        window.__capturedPdfDone316 = true;
+      })();
+    };`);
+  });
+
+  // 1. Type ALPHA and wait until host has generated & delayed the first ack.
+  await report.evaluate(() => {
+    const field = document.querySelector('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+    field.textContent = 'Version ALPHA';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+  await expect.poll(() => page.evaluate(() => window.__ackDelayed316), { timeout: 5000 }).toBe(true);
+
+  // 2. Type BRAVO and immediately click PDF export.
+  await report.evaluate(() => {
+    const field = document.querySelector('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+    field.textContent = 'Version BRAVO';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+  await report.locator('#systemPrintButton').click();
+
+  // Wait for real PDF to be generated & parsed.
+  await expect.poll(() => page.evaluate(() => window.__capturedPdfDone316), { timeout: 20000 }).toBe(true);
+  const pdfText = await page.evaluate(() => window.__capturedPdfText316);
+  expect(pdfText).toContain('Version BRAVO');
+  expect(pdfText).not.toContain('Version ALPHA');
+  await expect(report.locator('#systemPrintButton')).toBeEnabled({ timeout: 5000 });
+
+  // 3. Block acks persistently, type CHARLIE, and verify export aborts without calling host exportPdfReport.
+  await page.evaluate(() => {
+    window.__ackBlock316 = true;
+    window.__exportCalls316 = 0;
+    window.__origExportPdf316 = window.eval('exportPdfReport');
+    window.eval(`exportPdfReport = async function() { window.__exportCalls316++; return { saved: true }; };`);
+  });
+  await report.evaluate(() => {
+    const field = document.querySelector('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+    field.textContent = 'Version CHARLIE';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+  const rpcErr = await report.evaluate(async () => {
+    try {
+      await DualReport.rpc('exportPdf', { caseId: project.id, syncTimeoutMs: 400 });
+      return '';
+    } catch (e) {
+      return e.message || String(e);
+    }
+  });
+  expect(rpcErr).toContain('Export angehalten');
+  expect(await page.evaluate(() => window.__exportCalls316)).toBe(0);
+  await expect(report.locator('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]')).toContainText('Version CHARLIE');
+
+  // Restore host hooks, deliver held acks, and verify clean close with CHARLIE saved.
+  await page.evaluate(() => {
+    window.__ackBlock316 = false;
+    BroadcastChannel.prototype.postMessage = window.__origPost316;
+    for (const item of window.__heldAcks316) {
+      window.__origPost316.call(item.ctx, item.msg);
+    }
+    window.__heldAcks316 = [];
+    window.eval('downloadBlob = window.__origDownloadBlob316; exportPdfReport = window.__origExportPdf316;');
+  });
+  const closedPromise = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closedPromise;
+  expect(await page.evaluate(() => window.eval("project.modules.find(m => m.id === 'syn-email')?.narrative"))).toBe('Version CHARLIE');
+});
+
+test('v316 P2 regression: silent host outage during host-busy shows neutral warning after grace period', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const mail = data.modules.find((m) => m.id === 'syn-email');
+    mail.values.includeInReport = true;
+    mail.narrative = 'Ausgangstext.';
+    mail.autoText = false;
+  });
+
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-email]')).toBeVisible({ timeout: 10000 });
+
+  await report.evaluate(() => {
+    const realNow = Date.now.bind(Date);
+    window.__timeOffset316 = 0;
+    window.__realDateNow316 = realNow;
+    Date.now = () => realNow() + window.__timeOffset316;
+  });
+
+  // Host marks itself busy, then goes completely silent (no host-closing, no busy=false).
+  await page.evaluate(() => {
+    window.eval('DualReport.notifyHostBusy(true)');
+    const origPost = BroadcastChannel.prototype.postMessage;
+    window.__origPostBusy316 = origPost;
+    window.__blockAllHost316 = true;
+    BroadcastChannel.prototype.postMessage = function(msg) {
+      if (window.__blockAllHost316) return;
+      return origPost.call(this, msg);
+    };
+  });
+
+  // Short silence (+20s) during busy dialog -> NO warning.
+  await report.evaluate(() => { window.__timeOffset316 = 20000; });
+  await page.waitForTimeout(3500);
+  await expect(report.locator('#dualClientBanner')).toHaveCount(0);
+
+  // Prolonged silence (+30 min) -> neutral warning preserving draft.
+  await report.evaluate(() => { window.__timeOffset316 = 1800000; });
+  const banner = report.locator('#dualClientBanner');
+  await expect(banner).toContainText('Hauptfenster antwortet derzeit nicht', { timeout: 6000 });
+  await expect(banner).toContainText('Entwurf bleibt erhalten');
+  expect(await banner.evaluate((el) => el.classList.contains('error'))).toBe(false);
+
+  // Restore host communication and clock -> banner clears cleanly.
+  await page.evaluate(() => {
+    window.__blockAllHost316 = false;
+    BroadcastChannel.prototype.postMessage = window.__origPostBusy316;
+    window.eval('DualReport.notifyHostBusy(false)');
+  });
+  await report.evaluate(() => {
+    Date.now = window.__realDateNow316;
+  });
+  await expect(report.locator('#dualClientBanner')).toHaveCount(0, { timeout: 6000 });
+
+  const closedPromise = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closedPromise;
+});
