@@ -292,6 +292,7 @@ const DocumentEditor = (() => {
       else openSide(session.side.kind,m);
     }
     session.place?.();
+    requestAnimationFrame(() => { if (active() && session.id === id) session.place?.(); });
     if (scroll) {
       block.scrollIntoView({ block:'center' });
       revealHeading(block);
@@ -467,6 +468,19 @@ const DocumentEditor = (() => {
         layout.value = module.values.reportColumns || 1;
         layout.onchange = () => commit(image.printScale, Number(layout.value));
         tools.append(layout);
+      }
+      if (isDocumentBlock(module)) {
+        tools.append(button('Entfernen', async () => {
+          if (!valid()) return;
+          if (!await confirmAction(`Bild „${image.name || 'Bild'}“ aus diesem Berichtsabschnitt entfernen?`)) return;
+          if (!valid()) return;
+          flushNoteSave();
+          lastHistoryAt = 0;
+          module.images = module.images.filter(i => i.id !== image.id);
+          session.imageId = null;
+          save();
+          refresh(null);
+        }));
       }
       tools.append(button('×',()=>{ figure.querySelectorAll('.image-tools,.scale-grip').forEach(el=>el.remove()); session.imageId = null; }));
       figure.append(tools);
@@ -953,6 +967,7 @@ const DocumentEditor = (() => {
     const chapter = ['chapter','sub'].includes(paragraph.kind);
     if (!isDocumentBlock(m)) strip.append(tool('Details','Details öffnen',() => openSide('details',m)));
     if (!chapter) strip.append(tool('Mit KI','Mit KI bearbeiten',() => openSide('ai',m)));
+    strip.append(tool('Bild','Bild hinzufügen',() => pickImagesForSection(m)));
     strip.append(tool('Einfügen','Danach einfügen',() => insert(m.id)));
     const more = tool('Mehr ▾','Weitere Aktionen',() => {
       menu.hidden = !menu.hidden;
@@ -994,6 +1009,30 @@ const DocumentEditor = (() => {
     return [strip,handle];
   }
 
+  function pickImagesForSection(m) {
+    if (!active() || !m || !project.modules.includes(m)) return;
+    let input = document.querySelector('#reportSectionImageInput');
+    if (!input) {
+      input = document.createElement('input');
+      input.id = 'reportSectionImageInput';
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.multiple = true;
+      input.className = 'visually-hidden';
+      elements.previewOverlay.append(input);
+    }
+    input.value = '';
+    input.onchange = async () => {
+      const files = [...(input.files || [])];
+      input.value = '';
+      if (!files.length || !active() || !project.modules.includes(m)) return;
+      flushNoteSave();
+      lastHistoryAt = 0;
+      await addModuleFiles(m, files, { includeInReport: true, imagesOnly: true });
+    };
+    input.click();
+  }
+
   function bindPaper(data) {
     bindHeader();
     session.blocks.clear();
@@ -1031,7 +1070,11 @@ const DocumentEditor = (() => {
       block._renderKey = renderKey(paragraph);
       block.dataset.liveId = m.id;
       block.ondblclick = event => { if (!isDocumentBlock(m) && !event.target.closest('[contenteditable]')) openSide('details',m); };
-      block.onfocusin = block.onclick = () => focusModule(m.id);
+      block.onclick = () => focusModule(m.id);
+      if (!block._hasFocusIn) {
+        block._hasFocusIn = true;
+        block.addEventListener('focusin', () => focusModule(m.id));
+      }
       const heading = block.querySelector('.document-heading');
       if (heading) edit(heading, 'Überschrift', value => {
         m.values.reportHeading = value;
@@ -1951,8 +1994,11 @@ const DocumentEditor = (() => {
       buildOutline();
       showChanges();
       session.updateCheck?.();
-      document.activeElement.addEventListener('blur', () => {
-        if (active() && !editing()) refresh(null);
+      document.activeElement.addEventListener('blur', (event) => {
+        if (event.relatedTarget?.closest?.('article[data-live-id]')) return;
+        setTimeout(() => {
+          if (active() && !editing()) refresh(null);
+        }, 0);
       }, { once: true });
       return;
     }
@@ -2030,7 +2076,11 @@ const DocumentEditor = (() => {
     block._renderKey = renderKey(paragraph);
     block.dataset.liveId = m.id;
     block.ondblclick = event => { if (!isDocumentBlock(m) && !event.target.closest('[contenteditable]')) openSide('details', m); };
-    block.onfocusin = block.onclick = () => focusModule(m.id);
+    block.onclick = () => focusModule(m.id);
+      if (!block._hasFocusIn) {
+        block._hasFocusIn = true;
+        block.addEventListener('focusin', () => focusModule(m.id));
+      }
     const nameRow = title => {
       const nav = session.rows.get(m.id)?.querySelector('[data-target]');
       if (nav) nav.textContent = nav._prefix + title;

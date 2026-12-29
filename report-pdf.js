@@ -86,16 +86,24 @@
       const protect = box => { if (box.h > 0 && box.h <= pageHeight) keep.push({ start: box.y, end: box.y + box.h }); };
       const metrics = document.createElement('canvas').getContext('2d');
       if (!metrics) throw new Error('PDF-Schrift konnte nicht vermessen werden');
-      const seenGlyphs = new Set();
-      function verifyGlyphs(value, bold) {
+      const RTL_OR_BIDI_RE = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u;
+      const glyphSupportCache = new Map();
+      function needsRasterText(value, bold) {
+        if (RTL_OR_BIDI_RE.test(value)) return true;
         pdf.setFont('Report', bold ? 'bold' : 'normal');
         const font = pdf.internal.getFont().metadata;
         for (const char of value) {
-          const key = bold + char;
-          if (/\s/u.test(char) || seenGlyphs.has(key)) continue;
-          if (!font.characterToGlyph(char.codePointAt(0))) throw new Error('PDF-Schrift unterstützt dieses Zeichen nicht: ' + char + '. Bitte das Zeichen ersetzen.');
-          seenGlyphs.add(key);
+          if (/\s/u.test(char)) continue;
+          const key = (bold ? '1' : '0') + char;
+          let ok = glyphSupportCache.get(key);
+          if (ok === undefined) {
+            const cp = char.codePointAt(0);
+            ok = cp <= 0xFFFF && Boolean(font.characterToGlyph(cp));
+            glyphSupportCache.set(key, ok);
+          }
+          if (!ok) return true;
         }
+        return false;
       }
       function textNode(node, style) {
         const size = number(style.fontSize), bold = Number(style.fontWeight) >= 600;
@@ -104,20 +112,28 @@
         const range = document.createRange();
         const runs = [];
         let current = null;
+        const lineTolerance = Math.max(1.5, size * 0.25);
         for (let offset = 0; offset < node.length;) {
           const char = String.fromCodePoint(node.textContent.codePointAt(offset));
           range.setStart(node, offset); range.setEnd(node, offset + char.length); offset += char.length;
           const box = rect(range.getBoundingClientRect());
-          // Collapsed whitespace has no painted width; preserve visible spaces.
-          if (box.w < .01 || box.h < .01) continue;
+          // Collapsed whitespace has no painted width; preserve combining marks / ZWJ inside open runs.
+          if (box.w < .01 || box.h < .01) {
+            if (current && !/\s/u.test(char)) current.endOffset = offset;
+            continue;
+          }
           const value = /\s/u.test(char) ? ' ' : char;
-          if (current && Math.abs(current.y - box.y) < .25 && box.x <= current.x + current.w + 1) {
-            current.value += value; current.w = box.x + box.w - current.x;
+          if (current && Math.abs(current.y - box.y) < lineTolerance && box.x <= current.x + current.w + 2 && box.x + box.w >= current.x - 2) {
+            const right = Math.max(current.x + current.w, box.x + box.w);
+            current.x = Math.min(current.x, box.x);
+            current.w = right - current.x;
+            current.value += value;
             current.endOffset = offset;
           } else {
             const ascent = Number.isFinite(m.fontBoundingBoxAscent)
               ? m.fontBoundingBoxAscent : box.h * .81;
             current = { kind: 'text', ...box, value, size, bold,
+              fontFamily: style.fontFamily, direction: style.direction || 'ltr',
               italic: style.fontStyle === 'italic', decoration: style.textDecorationLine || '', color: rgb(style.color) || [0, 0, 0], baseline: box.y + ascent, startOffset: offset - char.length, endOffset: offset };
             items.push(current); runs.push(current); protect(box);
           }
@@ -125,8 +141,15 @@
         // WebKit rounds single-character rectangles differently from a whole
         // line. Use characters only to discover wraps, then measure each run.
         for (const run of runs) {
+          run.value = node.textContent.slice(run.startOffset, run.endOffset).replace(/\s+/gu, ' ');
           range.setStart(node, run.startOffset); range.setEnd(node, run.endOffset);
-          const box = rect(range.getBoundingClientRect());
+          const rects = [...range.getClientRects()].map(rect).filter(r => r.w > 0.01 && r.h > 0.01);
+          const box = rects.length ? {
+            x: Math.min(...rects.map(r => r.x)),
+            y: Math.min(...rects.map(r => r.y)),
+            w: Math.max(...rects.map(r => r.x + r.w)) - Math.min(...rects.map(r => r.x)),
+            h: Math.max(...rects.map(r => r.y + r.h)) - Math.min(...rects.map(r => r.y)),
+          } : rect(range.getBoundingClientRect());
           run.baseline += box.y - run.y;
           Object.assign(run, box);
           delete run.startOffset; delete run.endOffset;
@@ -215,7 +238,7 @@
         const start = sign.y + sign.h - ending.y <= pageHeight ? ending.y : (lines.at(-2)?.y ?? lines.at(-1)?.y ?? sign.y);
         protect({ y: start, h: sign.y + sign.h - start });
       }
-      for (const item of items) if (item.kind === 'text') verifyGlyphs(item.value, item.bold);
+      for (const item of items) if (item.kind === 'text') item.rasterText = needsRasterText(item.value, item.bold);
       // Text ink is slightly shorter than its CSS line box. Ending at the ink
       // would falsely cut a keep-group even on the final page and orphan its
       // last line/signature. Include protected layout extents as well.
@@ -257,20 +280,64 @@
         canvas.width = 0; canvas.height = 0;
         imageCache.set(image.src, result); return result;
       }
+      const rasterTextCache = new Map();
+      function rasterTextData(item) {
+        const key = `${item.value}|${item.size}|${item.bold}|${item.italic}|${item.color.join(',')}|${item.direction}|${Math.round(item.w * 10)}|${Math.round(item.h * 10)}`;
+        if (rasterTextCache.has(key)) return rasterTextCache.get(key);
+        const scale = 4;
+        const padX = Math.max(2, Math.ceil(item.size * 0.25));
+        const padY = Math.max(2, Math.ceil(item.size * 0.35));
+        const cssW = Math.max(1, item.w + padX * 2);
+        const cssH = Math.max(1, item.h + padY * 2);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.ceil(cssW * scale));
+        canvas.height = Math.max(1, Math.ceil(cssH * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Textabschnitt konnte nicht für PDF vorbereitet werden');
+        ctx.scale(scale, scale);
+        ctx.font = `${item.italic ? 'italic ' : ''}${item.bold ? '700 ' : '400 '}${item.size}px ${item.fontFamily || '"Report Sans", sans-serif'}`;
+        ctx.fillStyle = `rgb(${item.color.join(',')})`;
+        ctx.textBaseline = 'alphabetic';
+        if ('direction' in ctx) ctx.direction = item.direction || 'ltr';
+        const measured = ctx.measureText(item.value).width;
+        const scaleX = measured > 0.5 && item.w > 0.5 ? Math.min(1.15, Math.max(0.75, item.w / measured)) : 1;
+        const baselineY = (item.baseline - item.y) + padY;
+        ctx.save();
+        ctx.translate(padX, baselineY);
+        if (Math.abs(scaleX - 1) > 0.01) ctx.scale(scaleX, 1);
+        ctx.fillText(item.value, 0, 0);
+        ctx.restore();
+        const result = { data: canvas.toDataURL('image/png'), padX, padY, cssW, cssH };
+        canvas.width = 0; canvas.height = 0;
+        rasterTextCache.set(key, result);
+        return result;
+      }
       function paint(item, offset) {
         const x = item.x * MM_PER_PX, y = (item.y + offset) * MM_PER_PX;
         if (item.kind === 'text') {
-          pdf.setFont('Report', item.bold ? 'bold' : 'normal'); pdf.setFontSize(item.size * .75); pdf.setTextColor(...item.color);
-          const measuredWidth = pdf.getTextWidth(item.value);
           const baseline = (item.baseline + offset) * MM_PER_PX;
-          if (item.italic) {
-            // Shear the embedded face about the measured baseline (PDF points).
-            const origin = (pdf.internal.pageSize.getHeight() - baseline) * pdf.internal.scaleFactor;
-            pdf.saveGraphicsState();
-            pdf.setCurrentTransformationMatrix(new pdf.Matrix(1,0,.2,1,-.2 * origin,0));
+          if (item.rasterText) {
+            const rendered = rasterTextData(item);
+            pdf.addImage(
+              rendered.data,
+              'PNG',
+              (item.x - rendered.padX) * MM_PER_PX,
+              (item.y + offset - rendered.padY) * MM_PER_PX,
+              rendered.cssW * MM_PER_PX,
+              rendered.cssH * MM_PER_PX
+            );
+          } else {
+            pdf.setFont('Report', item.bold ? 'bold' : 'normal'); pdf.setFontSize(item.size * .75); pdf.setTextColor(...item.color);
+            const measuredWidth = pdf.getTextWidth(item.value);
+            if (item.italic) {
+              // Shear the embedded face about the measured baseline (PDF points).
+              const origin = (pdf.internal.pageSize.getHeight() - baseline) * pdf.internal.scaleFactor;
+              pdf.saveGraphicsState();
+              pdf.setCurrentTransformationMatrix(new pdf.Matrix(1,0,.2,1,-.2 * origin,0));
+            }
+            pdf.text(item.value, x, baseline, { horizontalScale: measuredWidth ? item.w * MM_PER_PX / measuredWidth : 1 });
+            if (item.italic) pdf.restoreGraphicsState();
           }
-          pdf.text(item.value, x, baseline, { horizontalScale: measuredWidth ? item.w * MM_PER_PX / measuredWidth : 1 });
-          if (item.italic) pdf.restoreGraphicsState();
           if (item.decoration.includes('underline') || item.decoration.includes('line-through')) {
             pdf.setFillColor(...item.color);
             if (item.decoration.includes('underline')) pdf.rect(x,baseline + .4,item.w * MM_PER_PX,.2,'F');

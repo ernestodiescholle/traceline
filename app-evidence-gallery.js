@@ -67,7 +67,8 @@ function evidenceGallerySource(entry) {
 
 function evidenceGallerySearchText(entry) {
   const source = evidenceGallerySource(entry);
-  return [entry.file.name, moduleTitle(entry.module), moduleDisplayLabel(entry.module), evidenceGalleryTypeLabel(entry), source.source, source.url]
+  const reportOnly = isDocumentBlock(entry.module) ? `Berichtsabschnitt Nur Bericht ${usedReportHeading(entry.module) || "Freier Absatz"}` : "";
+  return [entry.file.name, moduleTitle(entry.module), moduleDisplayLabel(entry.module), evidenceGalleryTypeLabel(entry), source.source, source.url, reportOnly]
     .join(" ").toLocaleLowerCase("de-DE");
 }
 
@@ -89,15 +90,17 @@ function evidenceGalleryTile(entry) {
   const selected = entry.key === evidenceGallerySelectedKey;
   const size = formatFileSize(Number(entry.file.size));
   const meta = [evidenceGalleryTypeLabel(entry), size].filter(Boolean).join(" · ");
-  return `<li class="evidence-tile ${selected ? "selected" : ""}" data-evidence-key="${escapeHtml(entry.key)}">
+  const reportOnly = isDocumentBlock(entry.module);
+  const cardLabel = reportOnly ? `Berichtsabschnitt · ${usedReportHeading(entry.module) || "Freier Absatz"}` : moduleTitle(entry.module);
+  return `<li class="evidence-tile ${selected ? "selected" : ""}" data-evidence-key="${escapeHtml(entry.key)}"${reportOnly ? ' data-evidence-report-only="true"' : ""}>
     <button type="button" class="evidence-tile-preview" data-evidence-details aria-pressed="${selected}" aria-controls="evidenceGalleryDetail" title="Klick für Details, Doppelklick für Vorschau: ${escapeHtml(entry.file.name || "Anlage")}">
       <span class="visually-hidden">Details anzeigen für </span><span class="evidence-thumb">${evidenceGalleryThumb(entry)}</span>
-      <span class="evidence-tile-text"><strong>${escapeHtml(entry.file.name || "Unbenannte Datei")}</strong><small>${escapeHtml(meta)}</small><small class="evidence-tile-card">${escapeHtml(moduleTitle(entry.module))}</small></span>
+      <span class="evidence-tile-text"><strong>${escapeHtml(entry.file.name || "Unbenannte Datei")}</strong><small>${escapeHtml(meta)}</small><small class="evidence-tile-card">${reportOnly ? '<span class="evidence-report-only-badge">Nur Bericht</span> ' : ""}${escapeHtml(cardLabel)}</small></span>
       ${entry.file.missing ? '<span class="evidence-missing">Datei fehlt</span>' : ""}
     </button>
     <div class="evidence-tile-actions">
       <button type="button" class="button secondary small" data-evidence-preview>Vorschau</button>
-      <button type="button" class="button secondary small" data-evidence-card>${entry.module.type === "freeText" && entry.module.values.documentOnly === true ? "Zum Absatz" : "Zum Kärtchen"}</button>
+      <button type="button" class="button secondary small" data-evidence-card>${reportOnly ? "Zum Absatz" : "Zum Kärtchen"}</button>
     </div>
   </li>`;
 }
@@ -105,10 +108,16 @@ function evidenceGalleryTile(entry) {
 function evidenceGalleryDetail(entry) {
   if (!entry) return `<p class="evidence-detail-empty">Wähle einen Beleg aus, um Quelle, Abrufzeit und Prüfsumme zu sehen.</p>`;
   const source = evidenceGallerySource(entry);
+  const reportOnly = isDocumentBlock(entry.module);
   const rows = [
     ["Dateityp", evidenceGalleryTypeLabel(entry)],
     ["Größe", formatFileSize(Number(entry.file.size))],
-    [entry.module.type === "docCard" ? "Kärtchen" : "Karte", `${moduleTitle(entry.module)} (${moduleDisplayLabel(entry.module)})`],
+    ...(reportOnly
+      ? [
+        ["Zuordnung", "Berichtsabschnitt (nur im Bericht, nicht im Canvas)"],
+        ["Abschnitt", usedReportHeading(entry.module) || "Freier Absatz"],
+      ]
+      : [[entry.module.type === "docCard" ? "Kärtchen" : "Karte", `${moduleTitle(entry.module)} (${moduleDisplayLabel(entry.module)})`]]),
     ["Quelle", source.source],
     ["Quellen-URL", source.url],
     ["Abrufzeit", source.accessed],
@@ -122,7 +131,7 @@ function evidenceGalleryDetail(entry) {
     ${source.source || source.url || source.accessed ? '<p class="evidence-detail-hint">Quelle und Abrufzeit stammen aus der zugehörigen Karte.</p>' : ""}
     <div class="evidence-detail-actions">
       <button type="button" class="button primary small" data-evidence-detail-preview>Vorschau öffnen</button>
-      <button type="button" class="button secondary small" data-evidence-detail-card>${entry.module.type === "freeText" && entry.module.values.documentOnly === true ? "Zum Absatz" : "Zum Kärtchen"}</button>
+      <button type="button" class="button secondary small" data-evidence-detail-card>${reportOnly ? "Zum Absatz" : "Zum Kärtchen"}</button>
     </div>`;
 }
 

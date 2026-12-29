@@ -2602,6 +2602,7 @@ body.case-mode-documentation [data-canvas-start] { display: none !important; }
 .evidence-tile-text small { color: var(--text-secondary); font-size: var(--ui-small); }
 .evidence-missing, .evidence-missing-note { color: var(--danger); font-size: var(--ui-small); font-weight: 700; }
 .evidence-missing { position: absolute; top: calc(var(--space-2) + var(--space-1)); left: calc(var(--space-2) + var(--space-1)); padding: 2px var(--space-2); border-radius: var(--radius-small); background: var(--danger-soft); }
+.evidence-report-only-badge { display: inline-block; padding: 1px 6px; border-radius: var(--radius-small); background: var(--accent-soft, rgba(37, 99, 235, 0.12)); color: var(--accent, #1d4ed8); font-size: 0.72rem; font-weight: 600; vertical-align: middle; }
 .evidence-tile-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0 var(--space-2) var(--space-2); }
 .evidence-tile-actions .button { flex: 1 1 auto; }
 .evidence-gallery-empty { grid-column: 1 / -1; display: grid; gap: var(--space-1); padding: var(--space-5); border: 1px dashed var(--separator-strong); border-radius: var(--radius-medium); color: var(--text-secondary); text-align: center; }

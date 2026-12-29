@@ -672,6 +672,59 @@ const DualReport = (() => {
               name: target.name || "",
             });
           }
+          case "addModuleAssets": {
+            const hostWorkspace = String(project?.workspaceId || "");
+            if (!project || data.caseId !== project.id || String(data.workspaceId || "") !== hostWorkspace) {
+              return reply({ ok: false, error: "Vorgang wurde gewechselt – Bild wurde nicht dem falschen Vorgang zugeordnet." });
+            }
+            const targetMod = project.modules.find((m) => m.id === data.moduleId);
+            if (!targetMod) return reply({ ok: false, error: "Zielabschnitt wurde nicht gefunden." });
+            const sanitizeAssets = (list) => (Array.isArray(list) ? list : []).filter((a) =>
+              a && typeof a === "object" && typeof a.id === "string" && a.id
+              && typeof a.dataUrl === "string" && /^data:/i.test(a.dataUrl)
+              && (!a.size || Number(a.size) <= 50 * 1024 * 1024)
+            ).map((a) => ({
+              id: a.id,
+              name: String(a.name || "Bild"),
+              caption: String(a.caption || ""),
+              dataUrl: a.dataUrl,
+              addedAt: typeof a.addedAt === "string" ? a.addedAt : new Date().toISOString(),
+              type: String(a.type || ""),
+              size: Number(a.size) || 0,
+              lastModified: Number(a.lastModified) || 0,
+              sha256: String(a.sha256 || ""),
+              ...(a.includeInReport !== undefined ? { includeInReport: Boolean(a.includeInReport) } : {}),
+            }));
+            const newImages = sanitizeAssets(data.images);
+            const newAttachments = sanitizeAssets(data.attachments);
+            targetMod.images ||= [];
+            targetMod.attachments ||= [];
+            const existingImgIds = new Set(targetMod.images.map((i) => i.id));
+            const existingAttIds = new Set(targetMod.attachments.map((i) => i.id));
+            const addedImgs = newImages.filter((i) => !existingImgIds.has(i.id));
+            const addedAtts = newAttachments.filter((i) => !existingAttIds.has(i.id));
+            targetMod.images.push(...addedImgs);
+            targetMod.attachments.push(...addedAtts);
+            if (addedImgs.length || addedAtts.length) {
+              try { await persistProjectAssets(project); } catch (e) { console.error("persistProjectAssets failed:", e); }
+              state.revision++;
+              state.baseSnap = stripBinaries(project);
+              suppressLocalSync = true;
+              try {
+                scheduleSave();
+              } finally {
+                suppressLocalSync = false;
+              }
+              renderModules?.();
+              if (selectedModuleId === targetMod.id && !elements.inspector?.contains(document.activeElement)) {
+                renderInspector?.();
+              }
+              if (elements.evidenceGalleryOverlay && !elements.evidenceGalleryOverlay.hidden) {
+                renderEvidenceGallery?.();
+              }
+            }
+            return reply({ ok: true, revision: state.revision, added: addedImgs.length + addedAtts.length });
+          }
           case "exportPdf": {
             if (data.caseId !== project?.id) return reply({ ok: false, error: "Vorgang wurde gewechselt." });
             if (data.changes) handleClientPatch({ sessionId: state.key, caseId: data.caseId, baseRevision: data.baseRevision ?? state.revision, opId: data.opId || createId(), changes: data.changes });
@@ -1836,6 +1889,25 @@ const DualReport = (() => {
     }, 1500);
   }
 
+  async function addModuleAssets(module, { images = [], attachments = [] } = {}) {
+    if (!client || !project || !module) throw new Error("Kein Hauptfenster verbunden.");
+    const workspaceId = String(project.workspaceId || "");
+    for (const a of [...images, ...attachments]) {
+      const key = assetCacheKey(project.id, workspaceId, a);
+      if (key && a.dataUrl) client.assetCache.set(key, a.dataUrl);
+    }
+    const res = await client.rpc("addModuleAssets", {
+      caseId: project.id,
+      workspaceId,
+      moduleId: module.id,
+      images,
+      attachments,
+    });
+    if (res?.revision) client.revision = Math.max(client.revision, res.revision);
+    client.baseSnap = stripBinaries(project);
+    return res;
+  }
+
   return {
     isClient,
     isHostOpen: () => Boolean(host),
@@ -1845,6 +1917,7 @@ const DualReport = (() => {
     closeHost,
     startClient,
     requestCloseFromClient,
+    addModuleAssets,
     queuePatch: (immediate = false) => client?.queuePatch?.(immediate),
     flushNow: () => client?.flushNow?.(),
     hydrateAssets: (owner) => client?.hydrateAssets?.(owner),

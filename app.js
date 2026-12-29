@@ -926,8 +926,8 @@ function explorerItemMarkup(id, icon, title, subtitle = "", file = false) {
 
 function renderCaseExplorer() {
   if (!elements.caseExplorerTree) return;
-  const findings = project.modules.filter((module) => !module.values.canvasNote && module.type !== "freeText");
-  const notes = project.modules.filter((module) => module.values.canvasNote || module.type === "freeText");
+  const findings = project.modules.filter((module) => !isDocumentBlock(module) && !module.values.canvasNote && module.type !== "freeText");
+  const notes = project.modules.filter((module) => !isDocumentBlock(module) && (module.values.canvasNote || module.type === "freeText"));
   const files = project.modules.flatMap((module) => [
     ...module.images.map((file) => ({ module, file, icon: "IMG" })),
     ...(module.attachments || []).map((file) => ({ module, file, icon: attachmentExtension(file.name).slice(0, 4).toUpperCase() || "DAT" })),
@@ -935,10 +935,15 @@ function renderCaseExplorer() {
   const section = (label, items, open = true, lead = "") => `<details class="explorer-section" ${open ? "open" : ""}><summary>${escapeHtml(label)}<span class="explorer-count">${items.length}</span></summary><div class="explorer-items">${lead}${items.join("") || '<div class="canvas-context-empty">Noch keine Einträge</div>'}</div></details>`;
   elements.caseExplorerTree.innerHTML = `${isDocumentationCase() ? "" : explorerItemMarkup(CASE_ROOT_ID, "i", "Informationsgrundlage", caseDisplayTitle(project))}
     ${section(isDocumentationCase() ? "Kärtchen" : "Recherchefunde", findings.map((module) => explorerItemMarkup(module.id, moduleDisplayIcon(module), moduleTitle(module), moduleDisplayLabel(module))))}
-    ${section("Dateien und Anhänge", files.map(({ module, file, icon }) => explorerItemMarkup(module.id, icon, file.name, moduleTitle(module), true)), true,
+    ${section("Dateien und Anhänge", files.map(({ module, file, icon }) => explorerItemMarkup(module.id, icon, file.name, isDocumentBlock(module) ? `Nur Bericht · ${usedReportHeading(module) || "Freier Absatz"}` : moduleTitle(module), true)), true,
       `<button type="button" class="explorer-gallery-button" data-open-evidence-gallery><span aria-hidden="true">▦</span>Beleggalerie öffnen</button>`)}
     ${section("Notizen", notes.map((module) => explorerItemMarkup(module.id, "¶", moduleTitle(module), "Canvas-Notiz")), false)}`;
-  elements.caseExplorerTree.querySelectorAll("[data-explorer-node]").forEach((button) => button.addEventListener("click", () => focusCanvasNode(button.dataset.explorerNode)));
+  elements.caseExplorerTree.querySelectorAll("[data-explorer-node]").forEach((button) => button.addEventListener("click", () => {
+    const id = button.dataset.explorerNode;
+    const mod = project.modules.find((item) => item.id === id);
+    if (isDocumentBlock(mod)) showReportDocumentBlock(id);
+    else focusCanvasNode(id);
+  }));
   elements.caseExplorerTree.querySelector("[data-open-evidence-gallery]")?.addEventListener("click", openEvidenceGallery);
 }
 
@@ -4613,13 +4618,13 @@ async function trackAssetImport(operation) {
   activeAssetImports++;
   try { return await operation(); } finally { activeAssetImports--; }
 }
-function addModuleFiles(module, files) {
-  return trackAssetImport(() => addModuleFilesData(module, files));
+function addModuleFiles(module, files, options = {}) {
+  return trackAssetImport(() => addModuleFilesData(module, files, options));
 }
-async function addModuleFilesData(module, files) {
+async function addModuleFilesData(module, files, { includeInReport = undefined, imagesOnly = false } = {}) {
   const owner = project;
-  const supportedFiles = files.filter(isSupportedCanvasFile);
-  if (!supportedFiles.length) return showToast("Kein unterstütztes Bild, Video oder Dokument erkannt");
+  const supportedFiles = files.filter(imagesOnly ? isImageFile : isSupportedCanvasFile);
+  if (!supportedFiles.length) return showToast(imagesOnly ? "Kein unterstütztes Bild erkannt" : "Kein unterstütztes Bild, Video oder Dokument erkannt");
   const maxBytes = 50 * 1024 * 1024;
   const images = [], attachments = [];
   for (const file of supportedFiles) {
@@ -4629,7 +4634,11 @@ async function addModuleFilesData(module, files) {
     }
     if (isImageFile(file)) {
       const [dataUrl, sha256] = await Promise.all([readAsDataUrl(file), hashFile(file)]);
-      images.push({ id: createId(), name: file.name, caption: "", dataUrl, addedAt: new Date().toISOString(), type: file.type, size: file.size, lastModified: file.lastModified, sha256 });
+      images.push({
+        id: createId(), name: file.name, caption: "", dataUrl, addedAt: new Date().toISOString(),
+        type: file.type, size: file.size, lastModified: file.lastModified, sha256,
+        ...(includeInReport !== undefined ? { includeInReport: Boolean(includeInReport) } : {}),
+      });
     } else {
       attachments.push(await createAttachment(file));
     }
@@ -4640,13 +4649,29 @@ async function addModuleFilesData(module, files) {
   if (!count) return;
   module.images.push(...images);
   (module.attachments ||= []).push(...attachments);
+  if (typeof DualReport !== "undefined" && DualReport.isClient) {
+    try {
+      await DualReport.addModuleAssets(module, { images, attachments });
+    } catch (error) {
+      // Roll back locally if host rejected the asset (e.g. case switched).
+      module.images = module.images.filter((i) => !images.includes(i));
+      module.attachments = module.attachments.filter((a) => !attachments.includes(a));
+      return showToast(`Bild konnte nicht im Hauptfenster gespeichert werden: ${errorText(error)}`);
+    }
+    if (project !== owner || !owner.modules.includes(module)) return;
+    renderInspector();
+    DocumentEditor?.syncRemote?.({ changedIds: [module.id] });
+    showToast(`${count} ${imagesOnly ? (count === 1 ? "Bild" : "Bilder") : (count === 1 ? "Datei" : "Dateien")} hinzugefügt`);
+    return;
+  }
   try { await persistProjectAssets(owner); } catch (error) { showToast(`Anlage konnte noch nicht ausgelagert werden: ${errorText(error)}`); }
   if (project !== owner || !owner.modules.includes(module)) return;
   renderInspector();
   renderModules();
   scheduleSave();
+  DocumentEditor?.syncRemote?.({ changedIds: [module.id] });
   if (module.type === "docCard") readCardContents(module);
-  showToast(`${count} Datei${count === 1 ? "" : "en"} hinzugefügt`);
+  showToast(`${count} ${imagesOnly ? (count === 1 ? "Bild" : "Bilder") : (count === 1 ? "Datei" : "Dateien")} hinzugefügt`);
 }
 
 function formatFileSize(bytes) {
