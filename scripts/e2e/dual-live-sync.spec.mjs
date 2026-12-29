@@ -4,7 +4,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './workspace-test-fixture.mjs';
 import { openSyntheticOsint } from './synthetic-osint-fixture.mjs';
-import { openTools } from './live-report-helpers.mjs';
+import { openTools, sectionTool } from './live-report-helpers.mjs';
 
 test('bidirectional live sync via real UI: 3-screenshot workflow, sources, details->canvas, editorial separation and sync-off', async ({ page }) => {
   const dataUrl = `data:image/png;base64,${(await readFile('assets/qa.png')).toString('base64')}`;
@@ -260,4 +260,69 @@ test('v311 Codex counter-probes: P1-1 last-edit race, P1-2 workspace switch, P2-
   await expect(report.locator('[data-live-id=syn-email]')).toContainText('Text aus Team B.', { timeout: 10000 });
 
   await report.close();
+});
+
+test('v312: canvas & report details stay open, scroll stays anchored, and close button closes window', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    data.modules.push(
+      { id: 'syn-p1', type: 'freeText', narrative: 'Langer Abschnitt 1.\n\n'.repeat(12), values: { includeInReport: true, heading: 'Abschnitt 1', reportHeading: 'Abschnitt 1', text: 'Langer Abschnitt 1.\n\n'.repeat(12), narrativeProvider: 'manual' }, images: [], attachments: [] },
+      { id: 'syn-p2', type: 'freeText', narrative: 'Langer Abschnitt 2.\n\n'.repeat(12), values: { includeInReport: true, heading: 'Abschnitt 2', reportHeading: 'Abschnitt 2', text: 'Langer Abschnitt 2.\n\n'.repeat(12), narrativeProvider: 'manual' }, images: [], attachments: [] },
+      { id: 'syn-acct', type: 'usernameEntity', narrative: 'Konto rubertus32.', values: { includeInReport: true, username: 'rubertus32', source: '' }, images: [], attachments: [] },
+    );
+  });
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-acct]')).toBeVisible({ timeout: 10000 });
+
+  // 1. Canvas fullscreen Details open on "Bericht" tab -> editing "Text im Bericht" keeps Canvas Details open.
+  await page.evaluate(() => {
+    document.body.classList.add('canvas-fullscreen', 'canvas-details-open');
+    window.eval("selectedModuleId = 'syn-acct'; inspectorTab = 'report'; renderInspector();");
+  });
+  const reportTextInput = page.locator('#module-narrative');
+  await expect(reportTextInput).toBeVisible();
+  await reportTextInput.click();
+  await reportTextInput.fill('Konto rubertus32 live bearbeitet.');
+  await expect(report.locator('[data-live-id=syn-acct]')).toContainText('Konto rubertus32 live bearbeitet.', { timeout: 5000 });
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => document.body.classList.contains('canvas-details-open'))).toBe(true);
+  await expect(reportTextInput).toBeFocused();
+
+  // Exit fullscreen for clean second check.
+  await page.evaluate(() => document.body.classList.remove('canvas-fullscreen', 'canvas-details-open'));
+
+  // 2. Report Details side panel open while scrolled down -> editing keeps Details open & scroll anchored (even across ping/resync).
+  await report.locator('[data-live-id=syn-acct]').scrollIntoViewIfNeeded();
+  const scrollBefore = await report.evaluate(() => document.querySelector('#previewContent').parentElement.scrollTop);
+  expect(scrollBefore).toBeGreaterThan(80);
+  await sectionTool(report, 'syn-acct', 'Details öffnen');
+  const tools = report.locator('#liveReportTools');
+  await expect(tools).toBeVisible();
+  const usernameInput = tools.locator('input[data-field="username"], #field-username').first();
+  await expect(usernameInput).toBeVisible();
+  await usernameInput.click();
+  await usernameInput.fill('rubertus-neu');
+  await expect(page.locator('[data-graph-node="syn-acct"]')).toContainText('rubertus-neu', { timeout: 5000 });
+
+  // Simulate a stale-revision ping / resync snapshot arriving while editing in Report Details.
+  await report.evaluate(() => {
+    const ch = new URLSearchParams(location.search).get('channel');
+    const bc = new BroadcastChannel('tl-report-' + ch);
+    bc.postMessage({ type: 'ping', sessionId: ch, caseId: window.eval('project.id'), clientRevision: 0, inFlight: false });
+    bc.close();
+  });
+  await report.waitForTimeout(400);
+  await expect(tools).toBeVisible();
+  await expect(usernameInput).toBeFocused();
+  const scrollAfter = await report.evaluate(() => document.querySelector('#previewContent').parentElement.scrollTop);
+  expect(scrollAfter).toBeGreaterThan(80);
+
+  // 3. Clicking "Fenster schließen" flushes pending edit and actually closes the report window.
+  await usernameInput.fill('rubertus-final');
+  const closedPromise = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closedPromise;
+  expect(report.isClosed()).toBe(true);
+  await expect(page.locator('[data-graph-node="syn-acct"]')).toContainText('rubertus-final', { timeout: 5000 });
 });

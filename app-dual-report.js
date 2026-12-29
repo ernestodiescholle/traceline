@@ -753,7 +753,7 @@ const DualReport = (() => {
       switch (data.type) {
         case "ping":
           send({ type: "pong", revision: state.revision, caseId: project?.id || "" });
-          if (project && data.caseId === project.id && Number.isInteger(data.clientRevision) && data.clientRevision < state.revision) {
+          if (!data.inFlight && project && data.caseId === project.id && Number.isInteger(data.clientRevision) && data.clientRevision < state.revision) {
             sendSnapshot("resync");
           }
           break;
@@ -827,12 +827,20 @@ const DualReport = (() => {
         case "select": {
           state.selectionSync = data.selectionSync !== false;
           saveSelectionSync(state.selectionSync);
-          if (state.selectionSync && data.caseId === project?.id && data.id) {
+          const canvasEditing = (elements.inspector?.contains(document.activeElement) || elements.caseForm?.contains(document.activeElement))
+            && document.activeElement?.matches("input,textarea,select,[contenteditable]");
+          if (state.selectionSync && !canvasEditing && data.caseId === project?.id && data.id) {
             const exists = project.modules.some((m) => m.id === data.id && !isDocumentBlock(m));
             if (exists) {
               suppressSelectBroadcast = true;
               try {
-                if (typeof showReportCardOnCanvas === "function") showReportCardOnCanvas(data.id);
+                if (workView === "canvas") {
+                  if (selectedModuleId !== data.id && typeof focusCanvasNode === "function") {
+                    focusCanvasNode(data.id, { fitTarget: false });
+                  }
+                } else if (typeof showReportCardOnCanvas === "function") {
+                  showReportCardOnCanvas(data.id);
+                }
               } finally {
                 suppressSelectBroadcast = false;
               }
@@ -840,6 +848,9 @@ const DualReport = (() => {
           }
           break;
         }
+        case "request-close-window":
+          void handleNativeReportCloseRequest();
+          break;
         case "selection-sync":
           state.selectionSync = Boolean(data.enabled);
           saveSelectionSync(state.selectionSync);
@@ -1513,6 +1524,26 @@ const DualReport = (() => {
         elements.printReport?.replaceChildren();
         elements.previewContent.textContent = "Vorgang wird geladen …";
       }
+      if (sameCaseAndWorkspace && reason === "resync" && DocumentEditor.direct()) {
+        const expectedGen = client.loadGeneration;
+        client.revision = Math.max(client.revision, revision);
+        const diff = buildProjectDelta(stripBinaries(project), stripBinaries(normalized));
+        if (diff.hasChanges) {
+          const preserved = assetLookup(project);
+          const activeField = DocumentEditor.activeEditField?.();
+          const safeDelta = activeField ? preserveActiveField(project, diff.delta, activeField) : diff.delta;
+          const result = applyProjectDelta(project, safeDelta, { preservedAssets: preserved });
+          client.baseSnap = stripBinaries(project);
+          await client.hydrateAssets(project);
+          if (client.loadGeneration !== expectedGen) return;
+          syncReportGraph({ notify: false });
+          if (result.removedIds.length) DocumentEditor.handleRemovedModules?.(result.removedIds);
+          DocumentEditor.syncRemote?.(result);
+        } else {
+          client.baseSnap = stripBinaries(project);
+        }
+        return;
+      }
       client.loadGeneration++;
       const expectedGen = client.loadGeneration;
       project = sameCaseAndWorkspace ? mergeHydratedAssets(normalized, project) : normalized;
@@ -1531,7 +1562,7 @@ const DualReport = (() => {
       setClientFlushLock(false);
       await client.hydrateAssets(project);
       if (client.loadGeneration !== expectedGen) return;
-      if (reason === "history" && DocumentEditor.direct()) {
+      if (sameCaseAndWorkspace && reason === "history" && DocumentEditor.direct()) {
         DocumentEditor.syncOwner?.(project);
         return;
       }
@@ -1704,7 +1735,12 @@ const DualReport = (() => {
 
     client.pingTimer = setInterval(() => {
       if (!client) return;
-      send({ type: "ping", clientRevision: client.revision, caseId: client.caseId });
+      send({
+        type: "ping",
+        clientRevision: client.revision,
+        caseId: client.caseId,
+        inFlight: Boolean(client.inFlightOp || client.patchTimer || client.pendingFlush),
+      });
       if (Date.now() - client.lastPong > 12000) {
         showClientBanner("Verbindung zum Hauptfenster unterbrochen – bitte Hauptfenster prüfen.", true);
       }
@@ -1712,7 +1748,12 @@ const DualReport = (() => {
 
     document.addEventListener("visibilitychange", () => {
       if (!client || document.hidden) return;
-      send({ type: "ping", clientRevision: client.revision, caseId: client.caseId });
+      send({
+        type: "ping",
+        clientRevision: client.revision,
+        caseId: client.caseId,
+        inFlight: Boolean(client.inFlightOp || client.patchTimer || client.pendingFlush),
+      });
     });
 
     window.addEventListener("pagehide", () => {
@@ -1772,6 +1813,29 @@ const DualReport = (() => {
     } catch {}
   }
 
+  function requestCloseFromClient() {
+    if (!client) {
+      window.close();
+      return;
+    }
+    clearTimeout(client.patchTimer);
+    client.patchTimer = null;
+    try {
+      client.bus.postMessage({
+        type: "request-close-window",
+        sessionId: client.key,
+        caseId: client.caseId,
+      });
+    } catch {}
+    // Fallback if host is unreachable or already gone (e.g. after host-closing).
+    setTimeout(() => {
+      if (!window.closed) {
+        try { window.__TAURI__?.window?.getCurrentWindow?.()?.close?.(); } catch {}
+        try { window.close(); } catch {}
+      }
+    }, 1500);
+  }
+
   return {
     isClient,
     isHostOpen: () => Boolean(host),
@@ -1780,6 +1844,7 @@ const DualReport = (() => {
     openHost,
     closeHost,
     startClient,
+    requestCloseFromClient,
     queuePatch: (immediate = false) => client?.queuePatch?.(immediate),
     flushNow: () => client?.flushNow?.(),
     hydrateAssets: (owner) => client?.hydrateAssets?.(owner),

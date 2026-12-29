@@ -902,7 +902,7 @@ async function loadReportPreview(focusId, direct = false) {
 
 function closePreview({ restoreFocus = true } = {}) {
   if (typeof DualReport !== "undefined" && DualReport.isClient) {
-    window.close();
+    DualReport.requestCloseFromClient?.();
     return;
   }
   previewLoadToken++;

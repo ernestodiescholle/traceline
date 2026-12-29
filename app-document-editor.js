@@ -269,7 +269,7 @@ const DocumentEditor = (() => {
     if (!editing()) jumpTo(id);
   }
 
-  function focusModule(id, scroll = false) {
+  function focusModule(id, scroll = false, { broadcast = true } = {}) {
     if (!active()) return;
     const block = session.blocks.get(id);
     if (!block) return;
@@ -285,7 +285,7 @@ const DocumentEditor = (() => {
     for (const [key, el] of session.blocks) el.classList.toggle('document-current', key === id);
     selectRow(id);
     if (workView === 'report' && !(typeof DualReport !== 'undefined' && DualReport.isClient)) selectReportContext(id);
-    if (typeof DualReport !== 'undefined' && DualReport.isClient) DualReport.selectFromReport(id);
+    if (broadcast && typeof DualReport !== 'undefined' && DualReport.isClient) DualReport.selectFromReport(id);
     if (session.side?.id && session.side.id !== id) {
       const m = project.modules.find(item => item.id === id);
       if (isDocumentBlock(m) && session.side.kind !== 'ai') closeSide();
@@ -352,7 +352,7 @@ const DocumentEditor = (() => {
     if (anchor && session.blocks.has(anchor[0])) viewport.scrollTop += session.blocks.get(anchor[0]).getBoundingClientRect().top-top;
     session.updateCheck?.();
     renderPreviewReview(session.direct);
-    if (session.blocks.has(id || session.id)) focusModule(id || session.id,!!id);
+    if (session.blocks.has(id || session.id)) focusModule(id || session.id, !!id, { broadcast: false });
     else session.id = null;
   }
 
@@ -1813,7 +1813,7 @@ const DocumentEditor = (() => {
       } finally { paper().inert = false; }
     }
     paper().parentElement.scrollTop = 0;
-    if (focusId) focusModule(focusId, true);
+    if (focusId) focusModule(focusId, true, { broadcast: false });
   }
 
   function close() {
@@ -1860,11 +1860,20 @@ const DocumentEditor = (() => {
     if (first) reviewChange(first.id,first.key);
   }
 
-  function syncOwner(nextProject) {
+  function syncOwner(nextProject, { preserveSide = false } = {}) {
     if (!session || !nextProject) return;
     session.owner = nextProject;
-    closeSide();
+    if (!preserveSide) {
+      closeSide();
+    } else if (session.side?.id && !project.modules.some(m => m.id === session.side.id)) {
+      closeSide();
+    }
     refresh(null);
+    if (preserveSide && session.side?.kind === 'details' && session.side.id) {
+      const inspectorFocused = byId('inspector')?.contains(document.activeElement)
+        && document.activeElement?.matches('input,textarea,select,[contenteditable]');
+      if (!inspectorFocused) renderInspector();
+    }
   }
 
   function syncRemote(result) {
@@ -2076,7 +2085,7 @@ const DocumentEditor = (() => {
       return;
     }
     if (session.blocks.has(id)) {
-      focusModule(id, true);
+      focusModule(id, true, { broadcast: false });
     } else {
       const m = project.modules.find(item => item.id === id);
       if (m) openReview(m, true);
