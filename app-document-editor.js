@@ -1026,35 +1026,7 @@ const DocumentEditor = (() => {
         const nav = session.rows.get(m.id)?.querySelector('[data-target]');
         if (nav) nav.textContent = nav._prefix + title;
       };
-      block.querySelector('.pending-source')?.remove();
-      const shown = paragraph.modules[0];
-      const acceptedRaw = typeof shown.printSource === 'string' ? shown.printSource.trim() : null;
-      const currentRaw = rawReportSourceText(m);
-      if (m.values.includeSource !== false && acceptedRaw !== null && acceptedRaw !== currentRaw) {
-        const notice = document.createElement('aside');
-        notice.className = 'pending-source';
-        const message = document.createElement('span');
-        message.textContent = acceptedRaw && !currentRaw
-          ? `Bisherige Quelle „${acceptedRaw}“ bleibt wegen einer offenen Änderung im Bericht. Aktueller Stand: entfernt (leer).`
-          : acceptedRaw && currentRaw
-            ? `Bisherige Quelle „${acceptedRaw}“ bleibt wegen einer offenen Änderung im Bericht. Aktueller Stand: „${currentRaw}“.`
-            : `Neue Quelle „${currentRaw}“ noch nicht im Bericht/PDF, da eine Änderung offen ist.`;
-        const actions = document.createElement('span');
-        actions.className = 'pending-source-actions';
-        const reviewBtn = button('Änderung prüfen', () => reviewChange(m.id));
-        const hideBtn = button('Quelle ausblenden', () => {
-          flushNoteSave();
-          lastHistoryAt = 0;
-          m.values.includeSource = false;
-          save();
-          refresh(null);
-          if (session.side?.kind === 'details' && session.side.id === m.id) renderInspector();
-        });
-        reviewBtn.onmousedown = hideBtn.onmousedown = event => event.preventDefault();
-        actions.append(reviewBtn, ...(acceptedRaw ? [hideBtn] : []));
-        notice.append(message, actions);
-        block.append(notice);
-      }
+      updatePendingSourceNotice(block, paragraph, m);
       block._owner = project;
       block._renderKey = renderKey(paragraph);
       block.dataset.liveId = m.id;
@@ -1897,33 +1869,75 @@ const DocumentEditor = (() => {
 
   function syncRemote(result) {
     if (!active()) return;
+    if (result && Object.hasOwn(result, 'logo')) session.logo = result.logo;
     const typing = editing();
     if (session.side?.id && !project.modules.some(m => m.id === session.side.id)) {
       closeSide();
     }
     if (typing) {
       // Never rebuild the active editable node under the caret. Other sections
-      // whose renderKey changed update live without touching focus or selection.
+      // update, insert or disappear live while keeping scroll anchored to the caret.
+      const viewport = paper().parentElement;
       const activeArticle = document.activeElement?.closest?.('article[data-live-id]');
       const activeId = activeArticle?.dataset?.liveId || null;
-      const changedIds = new Set([...(result?.changedIds || []), ...(result?.addedIds || []), ...(result?.removedIds || [])]);
+      const activeTop = activeArticle?.getBoundingClientRect().top;
       const data = collectReportData();
       const stage = document.createElement('article');
       renderPrintReport(data, session.logo, stage);
-      const section = stage.querySelectorAll(':scope > .report-section')[3];
-      const fresh = section?.querySelectorAll('article') || [];
-      const freshById = new Map(data.reportParagraphs.map((row, idx) => [row.id, { row, node: fresh[idx] }]));
-      for (const id of changedIds) {
+      const liveSection = paper().querySelectorAll(':scope > .report-section')[3];
+      const stageSection = stage.querySelectorAll(':scope > .report-section')[3];
+      const fresh = stageSection?.querySelectorAll('article') || [];
+      const freshById = new Map(data.reportParagraphs.map((row, idx) => [row.id, { row, node: fresh[idx], index: idx }]));
+      const expectedIds = new Set(data.reportParagraphs.map(row => row.id));
+      // Remove excluded/deleted blocks other than the active one.
+      for (const [id, old] of [...session.blocks.entries()]) {
         if (id === activeId) continue;
-        const old = session.blocks.get(id);
-        const replacement = freshById.get(id);
-        if (old && replacement && old._renderKey !== renderKey(replacement.row)) {
-          const newNode = replacement.node;
-          old.replaceWith(newNode);
-          session.blocks.set(id, newNode);
-          bindSingleBlock(newNode, replacement.row, data);
+        if (!expectedIds.has(id)) {
+          old.remove();
+          session.blocks.delete(id);
         }
       }
+      // Update existing blocks or insert newly included/added blocks in order.
+      let prevNode = liveSection?.querySelector(':scope > .report-intro') || null;
+      for (const row of data.reportParagraphs) {
+        const id = row.id;
+        const old = session.blocks.get(id);
+        const replacement = freshById.get(id);
+        if (id === activeId) {
+          const activeMod = project.modules.find(item => item.id === id);
+          if (old && replacement && activeMod) updatePendingSourceNotice(old, replacement.row, activeMod);
+          prevNode = old || prevNode;
+          continue;
+        }
+        if (old && replacement) {
+          if (old._renderKey !== renderKey(replacement.row)) {
+            const newNode = replacement.node;
+            old.replaceWith(newNode);
+            session.blocks.set(id, newNode);
+            bindSingleBlock(newNode, replacement.row, data);
+            prevNode = newNode;
+          } else {
+            prevNode = old;
+          }
+        } else if (!old && replacement && liveSection) {
+          const newNode = replacement.node;
+          if (prevNode && prevNode.parentElement === liveSection) prevNode.after(newNode);
+          else liveSection.append(newNode);
+          session.blocks.set(id, newNode);
+          bindSingleBlock(newNode, replacement.row, data);
+          prevNode = newNode;
+        }
+      }
+      // Keep evidence appendix synchronized without touching the active paragraph.
+      const liveAppendix = paper().querySelector('section.evidence-appendix');
+      const freshAppendix = stage.querySelector('section.evidence-appendix');
+      if (liveAppendix && freshAppendix) liveAppendix.replaceWith(freshAppendix);
+      else if (liveAppendix && !freshAppendix) liveAppendix.remove();
+      else if (!liveAppendix && freshAppendix) paper().append(freshAppendix);
+      if (activeArticle && Number.isFinite(activeTop)) {
+        viewport.scrollTop += activeArticle.getBoundingClientRect().top - activeTop;
+      }
+      buildOutline();
       showChanges();
       session.updateCheck?.();
       document.activeElement.addEventListener('blur', () => {
@@ -1940,6 +1954,39 @@ const DocumentEditor = (() => {
     } else if (session.side?.kind === 'changes' || session.side?.kind === 'graph') {
       const m = session.side.id ? project.modules.find(item => item.id === session.side.id) : null;
       openSide(session.side.kind, m);
+    }
+  }
+
+  function updatePendingSourceNotice(block, paragraph, m) {
+    block.querySelector('.pending-source')?.remove();
+    const shown = paragraph?.modules?.[0];
+    if (!shown) return;
+    const acceptedRaw = typeof shown.printSource === 'string' ? shown.printSource.trim() : null;
+    const currentRaw = rawReportSourceText(m);
+    if (m.values.includeSource !== false && acceptedRaw !== null && acceptedRaw !== currentRaw) {
+      const notice = document.createElement('aside');
+      notice.className = 'pending-source';
+      const message = document.createElement('span');
+      message.textContent = acceptedRaw && !currentRaw
+        ? `Bisherige Quelle „${acceptedRaw}“ bleibt wegen einer offenen Änderung im Bericht. Aktueller Stand: entfernt (leer).`
+        : acceptedRaw && currentRaw
+          ? `Bisherige Quelle „${acceptedRaw}“ bleibt wegen einer offenen Änderung im Bericht. Aktueller Stand: „${currentRaw}“.`
+          : `Neue Quelle „${currentRaw}“ noch nicht im Bericht/PDF, da eine Änderung offen ist.`;
+      const actions = document.createElement('span');
+      actions.className = 'pending-source-actions';
+      const reviewBtn = button('Änderung prüfen', () => reviewChange(m.id));
+      const hideBtn = button('Quelle ausblenden', () => {
+        flushNoteSave();
+        lastHistoryAt = 0;
+        m.values.includeSource = false;
+        save();
+        refresh(null);
+        if (session.side?.kind === 'details' && session.side.id === m.id) renderInspector();
+      });
+      reviewBtn.onmousedown = hideBtn.onmousedown = event => event.preventDefault();
+      actions.append(reviewBtn, ...(acceptedRaw ? [hideBtn] : []));
+      notice.append(message, actions);
+      block.append(notice);
     }
   }
 
@@ -1971,6 +2018,7 @@ const DocumentEditor = (() => {
     edit(text, 'Absatz bearbeiten', value => setReportModuleText(m, value, 'manual'), true, 'module:' + m.id);
     const images = m.images.filter(image => image.includeInReport !== false);
     block.querySelectorAll('figure').forEach((figure, j) => bindFigure(figure, images[j], paragraph.modules[0].images[j], m.id));
+    updatePendingSourceNotice(block, paragraph, m);
     block.append(...sectionTools(m, paragraph, paragraphs, idx));
   }
 

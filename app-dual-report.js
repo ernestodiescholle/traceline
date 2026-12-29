@@ -588,11 +588,11 @@ const DualReport = (() => {
               suppressLocalSync = false;
             }
             // Refresh main canvas / inspector without losing canvas typing focus.
-            const canvasEditing = elements.caseForm?.contains(document.activeElement)
-              || elements.inspector?.contains(document.activeElement);
-            renderCaseForm?.();
+            const caseFormEditing = elements.caseForm?.contains(document.activeElement);
+            const inspectorEditing = elements.inspector?.contains(document.activeElement);
+            if (workingDelta.case && !caseFormEditing) renderCaseForm?.();
             renderModules?.();
-            if (!canvasEditing && selectedModuleId && project.modules.some((m) => m.id === selectedModuleId)) {
+            if (!inspectorEditing && selectedModuleId && project.modules.some((m) => m.id === selectedModuleId)) {
               renderInspector?.();
             } else if (selectedModuleId && !project.modules.some((m) => m.id === selectedModuleId)) {
               selectedModuleId = null;
@@ -751,6 +751,9 @@ const DualReport = (() => {
       switch (data.type) {
         case "ping":
           send({ type: "pong", revision: state.revision, caseId: project?.id || "" });
+          if (project && data.caseId === project.id && Number.isInteger(data.clientRevision) && data.clientRevision < state.revision) {
+            sendSnapshot("resync");
+          }
           break;
         case "patch":
           handleClientPatch(data);
@@ -1526,6 +1529,10 @@ const DualReport = (() => {
           syncReportGraph({ notify: false });
           if (result.removedIds.length) DocumentEditor.handleRemovedModules?.(result.removedIds);
           if (data.originOpId !== undefined) return;
+          const logoChanged = Boolean(data.changes?.case && (Object.hasOwn(data.changes.case, "logo") || Object.hasOwn(data.changes.case, "reportProfileId")));
+          if (logoChanged && typeof availableReportLogo === "function") {
+            result.logo = await availableReportLogo(project.case);
+          }
           DocumentEditor.syncRemote?.(result);
           break;
         }
@@ -1609,11 +1616,16 @@ const DualReport = (() => {
 
     client.pingTimer = setInterval(() => {
       if (!client) return;
-      send({ type: "ping" });
+      send({ type: "ping", clientRevision: client.revision, caseId: client.caseId });
       if (Date.now() - client.lastPong > 12000) {
         showClientBanner("Verbindung zum Hauptfenster unterbrochen – bitte Hauptfenster prüfen.", true);
       }
     }, 3000);
+
+    document.addEventListener("visibilitychange", () => {
+      if (!client || document.hidden) return;
+      send({ type: "ping", clientRevision: client.revision, caseId: client.caseId });
+    });
 
     window.addEventListener("pagehide", () => {
       if (!client) return;
