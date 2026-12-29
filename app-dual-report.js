@@ -437,6 +437,8 @@ const DualReport = (() => {
       activeFlushes: new Map(),
       dirtyFlushIds: new Set(),
       pendingFocusId: focusId || selectedModuleId || null,
+      clientConnected: false,
+      startupTimer: null,
       closed: false,
       lastSeen: Date.now(),
     };
@@ -813,7 +815,11 @@ const DualReport = (() => {
       try {
       if (!data || host !== state || state.closed) return;
       state.lastSeen = Date.now();
+      if (data.sessionId !== state.key) return;
       if (data.type === "client-ready") {
+        state.clientConnected = true;
+        clearTimeout(state.startupTimer);
+        state.startupTimer = null;
         if (!project || !hasOsintReport()) {
           send({ type: "case-closed" });
           return;
@@ -832,7 +838,7 @@ const DualReport = (() => {
         state.pendingFocusId = null;
         return;
       }
-      if (data.sessionId !== state.key) return;
+      if (!state.clientConnected) return;
       switch (data.type) {
         case "ping":
           send({ type: "pong", revision: state.revision, caseId: project?.id || "" });
@@ -963,6 +969,12 @@ const DualReport = (() => {
     try {
       if (isDesktopApp) {
         await desktopInvoke("companion_report", { channel: key });
+        state.startupTimer = setTimeout(() => {
+          if (host === state && !state.closed && !state.clientConnected) {
+            showToast("Das Berichtsfenster konnte nicht geöffnet werden. Bitte erneut versuchen.");
+            closeHost(true);
+          }
+        }, 8000);
       } else {
         const popup = window.open("index.html?dual=report&channel=" + key, "traceline-report", "popup,width=1360,height=900");
         if (!popup) throw new Error("Zweites Fenster bitte im Browser erlauben.");
@@ -972,6 +984,7 @@ const DualReport = (() => {
         }, 500);
       }
     } catch (error) {
+      if (host !== state || state.clientConnected) return host === state;
       closeHost(false);
       showToast(errorText(error));
       return false;
@@ -989,6 +1002,8 @@ const DualReport = (() => {
     host = null;
     state.closed = true;
     clearInterval(state.tick);
+    clearTimeout(state.startupTimer);
+    state.startupTimer = null;
     window.removeEventListener("pagehide", handleMainPageHide);
     const waiters = state.flushWaiters.splice(0);
     waiters.forEach((resolve) => resolve());
@@ -1027,7 +1042,7 @@ const DualReport = (() => {
   }
 
   function notifyHostHistoryRestored() {
-    if (!host || isClient || !project) return;
+    if (!host?.clientConnected || isClient || !project) return;
     host.caseId = project.id;
     host.revision++;
     host.fieldVersions.clear();
@@ -1141,6 +1156,19 @@ const DualReport = (() => {
 
   async function ensureSynced(actionLabel = "Vorgangswechsel", { timeoutMs = 6000, interactive = true, keepLocked = false } = {}) {
     if (!host || isClient) return true;
+    if (!host.clientConnected) {
+      closeHost(true);
+      if (!project || projectIsDetached) return true;
+      let saved = false;
+      try {
+        saved = Boolean(await saveDraft());
+      } catch { saved = false; }
+      if (!saved) {
+        showToast("Ausstehende Änderungen im Hauptfenster konnten nicht gespeichert werden.");
+        return false;
+      }
+      return true;
+    }
     let dirtyRetries = 0;
     while (host) {
       const result = await requestClientFlush({ timeoutMs, reason: actionLabel, keepLocked });
@@ -1183,6 +1211,7 @@ const DualReport = (() => {
       const ok = host ? await ensureSynced("TraceLine beenden", { keepLocked: true }) : await saveDraft();
       if (!ok) return;
       if (host) closeHost(true);
+      else if (isDesktopApp) await desktopInvoke("companion_report", { channel: "" }).catch(() => {});
       if (isDesktopApp) await desktopInvoke("companion_main_confirm_close").catch(() => {});
     } finally { nativeCloseBusy = false; }
   }
@@ -1193,13 +1222,14 @@ const DualReport = (() => {
       if (typeof listen !== "function") return;
       listen("dual-report-close-requested", () => { void handleNativeReportCloseRequest(); }).catch(() => {});
       listen("dual-main-close-requested", () => { void handleNativeMainCloseRequest(); }).catch(() => {});
+      listen("dual-report-destroyed", () => { closeHost(false); }).catch(() => {});
     };
     if (document.readyState === "loading") window.addEventListener("DOMContentLoaded", bindNativeClose, { once: true });
     else bindNativeClose();
   }
 
   function notifyHostCaseSwitched({ closed = false } = {}) {
-    if (!host || isClient) return;
+    if (!host?.clientConnected || isClient) return;
     const noOpenCase = closed || Boolean(elements.caseWorkarea?.hidden) || projectIsDetached || !project || !hasOsintReport();
     if (noOpenCase) {
       host.caseId = "";

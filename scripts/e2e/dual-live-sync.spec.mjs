@@ -593,3 +593,76 @@ test('v316 P2 regression: silent host outage during host-busy shows neutral warn
   await report.locator('#closePreviewButton').click();
   await closedPromise;
 });
+
+test('v317: a report that never starts cannot block shutdown or a new attempt', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const mail = data.modules.find((m) => m.id === 'syn-email');
+    mail.values.includeInReport = true;
+    mail.narrative = 'Ausgangstext im Canvas.';
+    mail.autoText = false;
+  });
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    window.open = () => {
+      window.open = open;
+      return open('about:blank', '_blank');
+    };
+  });
+  const blank = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const stalled = await blank;
+
+  // Pending Canvas edit made while the unconnected popup is open MUST be saved via saveDraft().
+  await page.evaluate(() => {
+    window.eval("project.modules.find(m => m.id === 'syn-email').values.source = 'Canvas-Quelle-v317'; scheduleSave();");
+  });
+  expect(await page.evaluate(() => DualReport.ensureSynced('TraceLine beenden', {
+    timeoutMs: 200, interactive: false, keepLocked: true,
+  }))).toBe(true);
+  await expect.poll(() => stalled.isClosed()).toBe(true);
+  expect(await page.evaluate(() => DualReport.isHostOpen())).toBe(false);
+  const savedSource = await page.evaluate(() => window.eval(`({
+    timerActive: Boolean(saveTimer),
+    persisted: JSON.parse(localStorage.getItem(CASE_STORE_KEY) || '{}').cases?.find(c => c.id === project.id)?.modules?.find(m => m.id === 'syn-email')?.values?.source,
+  })`));
+  expect(savedSource).toEqual({ timerActive: false, persisted: 'Canvas-Quelle-v317' });
+
+  // If saveDraft() fails on an unconnected report window, ensureSynced() MUST return false.
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    window.open = () => {
+      window.open = open;
+      return open('about:blank', '_blank');
+    };
+    window.__origSaveDraft317 = window.eval('saveDraft');
+    window.eval('saveDraft = async () => false;');
+  });
+  const blank2 = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const stalled2 = await blank2;
+  expect(await page.evaluate(() => DualReport.ensureSynced('TraceLine beenden', {
+    timeoutMs: 200, interactive: false, keepLocked: true,
+  }))).toBe(false);
+  await expect.poll(() => stalled2.isClosed()).toBe(true);
+  await page.evaluate(() => { window.eval('saveDraft = window.__origSaveDraft317;'); });
+
+  // A genuinely connected report with an edit that drops flushed MUST still protect data and return false.
+  const retry = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await retry;
+  await expect(report.locator('[data-live-id=syn-email]')).toBeVisible();
+  await report.evaluate(() => {
+    const field = document.querySelector('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+    field.textContent = 'Ungesicherter Berichtstext';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    const post = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (msg) {
+      if (msg.type !== 'flushed') return post.call(this, msg);
+    };
+  });
+  expect(await page.evaluate(() => DualReport.ensureSynced('TraceLine beenden', {
+    timeoutMs: 300, interactive: false,
+  }))).toBe(false);
+  expect(report.isClosed()).toBe(false);
+  await expect(report.locator('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]')).toContainText('Ungesicherter Berichtstext');
+});

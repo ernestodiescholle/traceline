@@ -1891,6 +1891,17 @@ async fn companion_main_confirm_close(window: tauri::WebviewWindow) -> Result<()
     window.close().map_err(|e| e.to_string())
 }
 
+fn main_window_browser_args(config: &tauri::Config) -> Option<&str> {
+    config
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .and_then(|window| window.additional_browser_args.as_deref())
+        .map(str::trim)
+        .filter(|args| !args.is_empty())
+}
+
 #[tauri::command]
 async fn companion_report(window: tauri::WebviewWindow, channel: String) -> Result<(), String> {
     if window.label() != "main" {
@@ -1911,7 +1922,7 @@ async fn companion_report(window: tauri::WebviewWindow, channel: String) -> Resu
         existing.set_focus().map_err(|e| e.to_string())?;
         return Ok(());
     }
-    tauri::WebviewWindowBuilder::new(
+    let mut builder = tauri::WebviewWindowBuilder::new(
         app,
         "report-window",
         tauri::WebviewUrl::App(format!("index.html?dual=report&channel={channel}").into()),
@@ -1919,9 +1930,11 @@ async fn companion_report(window: tauri::WebviewWindow, channel: String) -> Resu
     .title("TraceLine · Bericht")
     .inner_size(1360.0, 900.0)
     .min_inner_size(900.0, 600.0)
-    .disable_drag_drop_handler()
-    .build()
-    .map_err(|e| e.to_string())?;
+    .disable_drag_drop_handler();
+    if let Some(args) = main_window_browser_args(app.config()) {
+        builder = builder.additional_browser_args(args);
+    }
+    builder.build().map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -1967,6 +1980,11 @@ pub fn run() {
                 {
                     api.prevent_close();
                 }
+            }
+            tauri::WindowEvent::Destroyed if window.label() == "report-window" => {
+                let _ = window
+                    .app_handle()
+                    .emit_to("main", "dual-report-destroyed", ());
             }
             tauri::WindowEvent::Destroyed if window.label() == "main" => {
                 if let Some(child) = window.app_handle().get_webview_window("report-window") {
@@ -3098,5 +3116,15 @@ mod tests {
         let result = llm_protocol::decode_response(&bytes, "rust-native-synthetic").unwrap();
         assert!(result.contains("synthetische Profil"));
         assert!(!result.contains("<berichtstext>"));
+    }
+
+    #[test]
+    fn companion_report_reuses_main_window_browser_args() {
+        let config: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("tauri.conf.json should parse");
+        let args = main_window_browser_args(&config)
+            .expect("main window must define non-empty additionalBrowserArgs");
+        assert!(args.contains("--disable-features="));
+        assert!(args.contains("--disable-background-networking"));
     }
 }
