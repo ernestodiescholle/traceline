@@ -1880,6 +1880,34 @@ async fn local_llm_test(app: AppHandle, slot: Option<String>) -> Result<String, 
     .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+async fn companion_canvas(window: tauri::WebviewWindow, channel: String) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Nur im Hauptfenster verfügbar".into());
+    }
+    let app = window.app_handle();
+    if let Some(old) = app.get_webview_window("companion") {
+        old.destroy().map_err(|e| e.to_string())?;
+    }
+    if channel.is_empty() {
+        return Ok(());
+    }
+    if channel.len() != 32 || !channel.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Ungültige Fensterkennung".into());
+    }
+    tauri::WebviewWindowBuilder::new(
+        app,
+        "companion",
+        tauri::WebviewUrl::App(format!("dual.html?channel={channel}").into()),
+    )
+    .title("TraceLine · Recherche-Canvas")
+    .inner_size(1150.0, 800.0)
+    .disable_drag_drop_handler()
+    .build()
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn application_context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
@@ -1889,6 +1917,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(child) = window.app_handle().get_webview_window("companion") {
+                    let _ = child.destroy();
+                }
+            }
+        })
         .setup(|app| {
             let path = app_storage_base(app.handle())?.join("instance.lock");
             reject_links(&path)?;
@@ -1912,6 +1947,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            companion_canvas,
             desktop_storage_info,
             desktop_storage_generation,
             create_full_backup,

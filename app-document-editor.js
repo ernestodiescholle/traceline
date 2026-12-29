@@ -274,6 +274,13 @@ const DocumentEditor = (() => {
     const block = session.blocks.get(id);
     if (!block) return;
     if (session.id !== id) session.typing = false;
+    if (session.id !== id) {
+      session.highlight?.(id);
+      if (!block.querySelector('.image-tools')) {
+        session.imageId = null;
+        paper().querySelectorAll('.image-tools,.scale-grip').forEach(el=>el.remove());
+      }
+    }
     session.id = id;
     for (const [key, el] of session.blocks) el.classList.toggle('document-current', key === id);
     selectRow(id);
@@ -421,8 +428,79 @@ const DocumentEditor = (() => {
     dialog.addEventListener('close', () => marker.remove());
   }
 
-  // Only the caption is text. Images themselves are managed on their card.
+  function imageTools(figure, image, id) {
+    const img = figure.querySelector('img');
+    if (img.complete) ReportPdf.limitImageHeight(img);
+    else img.onload = () => ReportPdf.limitImageHeight(img);
+    img.tabIndex = 0;
+    img.title = 'Bildgröße und Anordnung ändern · Doppelklick für Standardgröße';
+    const module = project.modules.find(item => item.id === id);
+    const valid = () => active() && figure.isConnected && module.images.includes(image);
+    function commit(scale, columns) {
+      if (!valid()) return;
+      flushNoteSave();
+      lastHistoryAt = 0;
+      if (scale == null) delete image.printScale;
+      else image.printScale = scale;
+      if (columns === 1) delete module.values.reportColumns;
+      else if (columns) module.values.reportColumns = columns;
+      session.imageId = image.id;
+      save();
+      refresh(null);
+    }
+    function select() {
+      if (!valid()) return;
+      paper().querySelectorAll('.image-tools,.scale-grip').forEach(el=>el.remove());
+      session.imageId = image.id;
+      const tools = document.createElement('div');
+      tools.className = 'image-tools';
+      const scale = () => Math.min(100,Math.max(25,Math.round(img.getBoundingClientRect().width / figure.clientWidth * 100)));
+      const width = document.createElement('output');
+      width.textContent = scale() + ' %';
+      tools.append(button('−',()=>commit(Math.max(25,scale()-5))),width,
+        button('+',()=>commit(Math.min(100,scale()+5))),button('Standard',()=>commit(null)));
+      if (module.images.filter(i=>i.includeInReport !== false).length > 1) {
+        const layout = document.createElement('select');
+        layout.setAttribute('aria-label','Bilder pro Reihe in dieser Entität');
+        for (const n of [1,2,3]) layout.add(new Option(n+' pro Reihe',n));
+        layout.value = module.values.reportColumns || 1;
+        layout.onchange = () => commit(image.printScale, Number(layout.value));
+        tools.append(layout);
+      }
+      tools.append(button('×',()=>{ figure.querySelectorAll('.image-tools,.scale-grip').forEach(el=>el.remove()); session.imageId = null; }));
+      figure.append(tools);
+      for (const side of [-1,1]) {
+        const handle = document.createElement('span');
+        handle.className = 'scale-grip';
+        handle.dataset.side = side;
+        handle.style.left = (50 + side * scale()/2)+'%';
+        handle.onpointerdown = event => {
+          event.preventDefault();
+          handle.setPointerCapture(event.pointerId);
+          const start = scale(), x = event.clientX, original = img.style.cssText;
+          let value = start;
+          handle.onpointermove = move => {
+            value = Math.max(25,Math.min(100,Math.round(start + side*200*(move.clientX-x)/figure.clientWidth)));
+            img.style.cssText = 'height:auto;max-height:none;max-width:100%;width:'+value+'%';
+            ReportPdf.limitImageHeight(img);
+            width.textContent = scale()+' %';
+            for (const grip of figure.querySelectorAll('.scale-grip')) grip.style.left = (50 + Number(grip.dataset.side)*scale()/2)+'%';
+          };
+          handle.onpointercancel = () => { handle.onpointermove = null; img.style.cssText = original; width.textContent = start+' %'; };
+          handle.onpointerup = () => { handle.onpointermove = null; commit(value); };
+        };
+        figure.append(handle);
+      }
+    }
+    img.onclick = select;
+    img.onkeydown = e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); select(); } };
+    img.ondblclick = e => { e.stopPropagation(); commit(null); };
+    if (session.imageId === image.id) requestAnimationFrame(()=>{ if (active() && session.imageId === image.id) select(); });
+  }
+
+
   function bindFigure(figure, image, shown, id) {
+    imageTools(figure, image, id);
     const caption = figure.querySelector('figcaption');
     const prefix = caption.textContent.match(/^Abbildung \d+: /)?.[0] || '';
     const span = document.createElement('span');
@@ -547,9 +625,7 @@ const DocumentEditor = (() => {
       const collapsed = elements.reportContextBody.hidden;
       node.before(marker);
       body.append(node);
-      body.addEventListener('input', event => {
-        if (event.target.matches('[data-image-caption],[data-attachment-caption]')) refresh(null);
-      });
+
       session.restorePanel = () => {
         marker.replaceWith(node);
         if (!inspector && collapsed !== elements.reportContextBody.hidden) toggleReportContext();
@@ -852,7 +928,7 @@ const DocumentEditor = (() => {
   function renderKey(row) {
     return JSON.stringify([row.title,row.text,row.kind,row.prefix,row.pageBreak,row.figureOffset,project.report.includeConfidenceScores,
       row.modules.map(m => [reportSourceText(m),m.values.accessed,m.values.includeAccessed,m.reportAssessmentVisible,
-        m.images.map(i => [i.id,i.name,i.caption]),m.type !== 'freeText' && confidenceAssessment(m).level])]);
+        m.values.reportColumns,m.images.map(i => [i.id,i.name,i.caption,i.printScale]),m.type !== 'freeText' && confidenceAssessment(m).level])]);
   }
 
   // Floating tools of one section. They sit outside the text flow and never reach the PDF.
@@ -949,6 +1025,14 @@ const DocumentEditor = (() => {
         const nav = session.rows.get(m.id)?.querySelector('[data-target]');
         if (nav) nav.textContent = nav._prefix + title;
       };
+      block.querySelector('.pending-source')?.remove();
+      const shown = paragraph.modules[0];
+      if (typeof shown.printSource === 'string' && shown.printSource !== reportSourceText(m)) {
+        const notice = document.createElement('aside');
+        notice.className = 'pending-source';
+        notice.textContent = 'Neue Quelle · noch nicht im PDF: ' + (reportSourceText(m) || 'entfernt');
+        block.append(notice);
+      }
       block._owner = project;
       block._renderKey = renderKey(paragraph);
       block.dataset.liveId = m.id;
@@ -1505,6 +1589,94 @@ const DocumentEditor = (() => {
     };
   }
 
+  // Only the owning session handles edits, undo, graph updates and persistence.
+  async function toggleCanvas(control) {
+    const owner = session;
+    if (owner.disconnect) return owner.disconnect();
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+    const bus = new BroadcastChannel('tl-'+key);
+    const picker = document.createElement('select');
+    picker.innerHTML = entityPickerOptions();
+    const types = [...picker.options].filter(o=>o.value && !o.disabled).map(o=>[o.value,o.textContent]);
+    let child, timer, tick;
+    const valid = () => owner === session && active() && owner.disconnect === disconnect;
+    function disconnect(notify = true) {
+      if (owner.disconnect !== disconnect) return;
+      clearTimeout(timer);
+      clearInterval(tick);
+      window.removeEventListener('pagehide',disconnect);
+      owner.publish = owner.disconnect = owner.highlight = null;
+      control.textContent = 'Canvas-Fenster öffnen';
+      if (notify) {
+        bus.postMessage({close:true});
+        if (isDesktopApp) desktopInvoke('companion_canvas',{channel:''}).catch(()=>{});
+        else child?.close();
+      }
+      bus.close();
+    }
+    function publish() {
+      if (!valid()) return disconnect();
+      ensureCanvasPositions();
+      const cards = project.modules.filter(m=>!isDocumentBlock(m));
+      const ids = new Set(cards.map(m=>m.id));
+      const nodes = [{id:CASE_ROOT_ID,title:'Informationsgrundlage',kind:'Vorgang'},
+        ...cards.map(m=>({id:m.id,kind:moduleDisplayLabel(m),title:moduleTitle(m),editable:true}))];
+      for (const n of nodes) {
+        const pos = project.canvas.positions[n.id];
+        n.x = pos?.x ?? -160;
+        n.y = pos?.y ?? 0;
+      }
+      const edges = canvasConnections(ids).map(({sourceId,targetId,label})=>({sourceId,targetId,label}));
+      bus.postMessage({nodes,edges,types,selected:owner.id});
+    }
+    owner.disconnect = disconnect;
+    owner.publish = () => { clearTimeout(timer); timer=setTimeout(publish,60); };
+    owner.highlight = selected => bus.postMessage({selected});
+    bus.onmessage = ({data}) => {
+      if (!valid()) return disconnect();
+      if (data.action === 'closed') return disconnect(false);
+      if (data.action === 'ready') return publish();
+      if (applyingHistory || document.querySelector('dialog[open]') || !elements.profileOverlay.hidden) return;
+      const card = id => project.modules.find(m=>m.id===id && !isDocumentBlock(m));
+      const m = card(data.id);
+      if (data.action === 'select' && m) {
+        if (owner.blocks.has(m.id)) focusModule(m.id,true);
+        else openReview(m,true);
+        return;
+      }
+      if (data.action === 'details' && m) return openReview(m,true);
+      if (!['connect','move','add'].includes(data.action)) return;
+      flushNoteSave();
+      lastHistoryAt = 0;
+      if (data.action === 'connect' && m && (card(data.from) || data.from===CASE_ROOT_ID)) {
+        closeSide();
+        connectCanvasNodes(data.from,m.id);
+        openReview(m,true);
+      } else if ([data.x,data.y].every(n=>Number.isFinite(n) && Math.abs(n)<100000)) {
+        const pos = {x:Math.round(data.x),y:Math.round(data.y)};
+        if (data.action === 'move' && (m || data.id===CASE_ROOT_ID)) {
+          project.canvas.positions[data.id]=pos;
+          scheduleSave();
+        } else if (data.action === 'add' && types.some(([key])=>key===data.type)) {
+          closeSide();
+          const added=addEntitySelection(data.type,pos);
+          if (added) { refresh(null); openReview(added,true); }
+        }
+      }
+      publish();
+    };
+    window.addEventListener('pagehide',disconnect);
+    control.textContent = 'Canvas-Fenster schließen';
+    try {
+      if (isDesktopApp) await desktopInvoke('companion_canvas',{channel:key});
+      else {
+        child = window.open('dual.html?channel='+key,'_blank','popup,width=1150,height=800');
+        if (!child) throw new Error('Zweites Fenster im Browser erlauben');
+        tick=setInterval(()=>{if(child.closed) disconnect(false);},500);
+      }
+    } catch (error) { disconnect(false); showToast(errorText(error)); }
+  }
+
   function open(data, logo, focusId, direct = false) {
     close();
     if (isDocumentationCase()) return;
@@ -1536,6 +1708,9 @@ const DocumentEditor = (() => {
     session.stopPlacement = () => listeners.abort();
     const outlineButton = panelButton('Gliederung', 'documentOutline', nav => { nav.hidden = !nav.hidden; session.size(undefined,false,!nav.hidden); });
     tools.replaceChildren(outlineButton);
+    const dual = button('Canvas-Fenster öffnen',()=>toggleCanvas(dual));
+    dual.id = 'openCompanionCanvas';
+    if (direct && typeof BroadcastChannel !== 'undefined') tools.append(dual);
     mountWritingTools();
     session.togglePhrases = panelButton('Bausteine', 'documentPhrases', session.toggle);
     session.togglePhrases.title = 'Formulierungsbausteine';
@@ -1575,7 +1750,7 @@ const DocumentEditor = (() => {
         refresh(null);
         paper().parentElement.scrollTop = 0;
       });
-    }),button('Exporteinstellungen',() => openSide('layout')),byId('previewCasesButton'));
+    }),button('Profile verwalten',openProfileManager),button('Exporteinstellungen',() => openSide('layout')),byId('previewCasesButton'));
     entries.addEventListener('click',() => showSettings(false),{signal});
     settings.append(settingsButton,entries);
 
@@ -1707,6 +1882,7 @@ const DocumentEditor = (() => {
         await (redo ? redoProject() : undoProject());
         if (current !== session || project.id !== current.owner.id) return;
         current.owner = project;
+        current.publish?.();
         lastHistoryAt = 0;
         refresh(null);
       } finally { paper().inert = false; }
@@ -1718,6 +1894,7 @@ const DocumentEditor = (() => {
   function close() {
     if (!session) return;
     const { owner, timer } = session;
+    session.disconnect?.();
     session.stopPlacement?.();
     session.cleanupCheck?.();
     session.revision++;
@@ -1758,5 +1935,16 @@ const DocumentEditor = (() => {
     if (first) reviewChange(first.id,first.key);
   }
 
-  return { open, close, escape, focusPanel, reviewChange, reviewProposals, changed: change => session?.changed?.(change), direct: () => session?.direct && !elements.previewOverlay.hidden, openReview, selectedId: () => active() ? session.id : null };
+  function saved() {
+    if (!active()) return;
+    session.publish?.();
+    if (session.side?.kind !== 'details' || session.pendingRefresh) return;
+    const owner = session;
+    owner.pendingRefresh = true;
+    queueMicrotask(() => {
+      owner.pendingRefresh = false;
+      if (active() && owner === session && !editing()) refresh(null);
+    });
+  }
+  return { saved, open, close, escape, focusPanel, reviewChange, reviewProposals, changed: change => session?.changed?.(change), direct: () => session?.direct && !elements.previewOverlay.hidden, openReview, selectedId: () => active() ? session.id : null };
 })();

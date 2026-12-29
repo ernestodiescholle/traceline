@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.27.0 · Testfassung
+
+- Änderungen in den Entitätsdetails erscheinen direkt im Bericht. Offene Vorschläge bleiben prüfbar.
+- Das zweite Canvas-Fenster unterstützt verschiebbare Karten, Verbindungen und eine optionale gemeinsame Auswahl.
+- In der Kopfzeile lassen sich Profile verwalten und anlegen. Berichtsbilder können skaliert und in bis zu drei Spalten angeordnet werden.
+
 ## 0.26.0 · 23.12.2026 · macOS und Windows
 
 - „Bericht“ öffnet direkt das Dokument mit Gliederung, Entitätsdetails, Formulierungsbausteinen und Exportprüfung.

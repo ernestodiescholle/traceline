@@ -113,6 +113,7 @@ function scheduleSave() {
   noteSaveTimer = null;
   syncReportGraph({ notify: true });
   recordHistoryChange();
+  if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.();
   elements.saveStatus.textContent = "Ungesicherte Änderung …";
   updateCaseContext();
   if (!projectIsDetached) {

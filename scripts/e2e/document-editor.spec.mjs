@@ -668,3 +668,90 @@ test('live matrix covers draft conflicts, section actions, settings, outline and
   await page.locator('#documentOutlineDivider').press('ArrowRight');
   await expect(page.locator('#documentOutline')).toHaveCSS('width','256px');
 });
+
+test('live details update images, layout survives transfer without touching originals', async ({page}) => {
+  const dataUrl = 'data:image/png;base64,'+(await readFile('assets/qa.png')).toString('base64');
+  await openEditor(page, data => {
+    data.modules.find(m=>m.id==='syn-offer').images = [1,2,3].map(i=>({id:'pic'+i,name:'Test '+i,type:'image/png',dataUrl}));
+  });
+  const block=page.locator('[data-live-id=syn-offer]');
+  const first=block.locator('figure img').first();
+  await first.click();
+  await block.locator('.image-tools select').selectOption('3');
+  await expect(block.locator('.figure-row figure')).toHaveCount(3);
+  const expected=await first.evaluate(img=>Math.max(25,Math.round(100*img.getBoundingClientRect().width/img.closest('figure').clientWidth)-5));
+  await block.locator('.image-tools').getByText('−',{exact:true}).click();
+  await expect(first).toHaveAttribute('style',new RegExp('width: *'+expected+'%'));
+  const copy=await page.evaluate(async ()=>{
+    const p=normalizeProject(await portableProjectSnapshot(window.eval('project')));
+    const m=p.modules.find(m=>m.id==='syn-offer');
+    return [m.values.reportColumns,m.images[0].printScale,m.images[0].dataUrl];
+  });
+  expect(copy).toEqual([3,expected,dataUrl]);
+  await page.locator('#documentActions [aria-label="Rückgängig"]').click();
+  await expect(first).not.toHaveAttribute('style',/width:/);
+  await page.locator('#documentActions [aria-label="Wiederholen"]').click();
+  await expect(first).toHaveAttribute('style',new RegExp('width: *'+expected+'%'));
+  expect(await page.evaluate(async ()=>{
+    const target=document.createElement('article');
+    renderPrintReport(collectReportData(),null,target);
+    const pdf=await ReportPdf.create(target,window.eval('REPORT_LAYOUT'));
+    return [target.querySelectorAll('.figure-row figure').length,pdf.size>1000];
+  })).toEqual([3,true]);
+  await page.evaluate(()=>window.eval("DocumentEditor.openReview(project.modules.find(m=>m.id==='syn-offer'),true); inspectorTab='evidence';renderInspector()"));
+  const checkbox=page.locator('[data-evidence-report=pic2]');
+  await checkbox.uncheck();
+  await expect(block.locator('figure')).toHaveCount(2);
+  await checkbox.check();
+  await expect(block.locator('figure')).toHaveCount(3);
+});
+
+test('second canvas selects the same case and closes with the editor',async ({page})=>{
+  await openEditor(page);
+  const popup=page.waitForEvent('popup');
+  await page.getByText('Canvas-Fenster öffnen',{exact:true}).click();
+  const canvas=await popup;
+  await expect(canvas.locator('article.active')).toHaveCount(1);
+  await canvas.locator('#details').click();
+  await expect(page.locator('#liveReportTools')).toBeVisible();
+  await canvas.locator('#sync').uncheck();
+  const before=await canvas.locator('article').count();
+  await canvas.locator('select').selectOption('email');
+  await canvas.locator('#add').click();
+  await expect(canvas.locator('article')).toHaveCount(before+1);
+  await expect(page.locator('#inspector [data-field=email]').first()).toBeVisible();
+  await page.getByText('Canvas-Fenster schließen',{exact:true}).click();
+  await expect.poll(()=>canvas.isClosed()).toBe(true);
+});
+
+test('header profile management returns to draft',async ({page})=>{
+  await openEditor(page);
+  await openSettings(page,'Kopfzeile & Logo');
+  await page.locator('dialog[open] [data-field=authority]').fill('QA Draft');
+  await page.locator('[data-manage-profiles]').click();
+  await page.locator('#closeProfilesButton').click();
+  await expect(page.locator('dialog[open] [data-field=authority]')).toHaveValue('QA Draft');
+  await page.locator('[data-save-profile]').click();
+  await page.locator('dialog[open] [name=name]').fill('QA Kopfzeile');
+  await page.locator('dialog[open]').last().locator('[type=submit]').click();
+  await expect(page.locator('#headerProfile option:checked')).toHaveText('QA Kopfzeile');
+  await expect(page.locator('#previewContent')).not.toContainText('QA Draft');
+});
+
+test('email source changes appear live while manual prose stays intact',async ({page})=>{
+  await openEditor(page, data=>{
+    const m=data.modules.find(item=>item.id==='syn-email');
+    m.values.includeInReport=true;
+    m.narrative='Eigene QA-Formulierung';
+    m.autoText=false;
+  });
+  const block=page.locator('[data-live-id=syn-email]');
+  await block.locator('h3').click();
+  await openTools(block);
+  await block.getByTitle('Details öffnen').click();
+  const field=page.locator('#inspector [data-field=source]').first();
+  await field.fill('Neue QA-Fundstelle');
+  await expect(block).toContainText('Neue QA-Fundstelle');
+  await expect(block).toContainText('Eigene QA-Formulierung');
+  await expect(field).toBeFocused();
+});

@@ -3308,6 +3308,8 @@ function closeProfileManager() {
   elements.profileOverlay.hidden = true;
   unlockBackgroundAfterOverlay();
   restoreOverlayFocus(profileReturnFocus, document.querySelector("#manageProfilesButton"));
+  // Let the overlay observer unlock the report before reopening a modal header draft.
+  queueMicrotask(() => elements.profileOverlay.dispatchEvent(new Event("profilesclosed")));
 }
 
 function finishCaseOnboarding() {
@@ -4718,6 +4720,7 @@ function hasOsintReport(item = project) {
 }
 
 function applyCaseMode() {
+  document.getElementById('dualReportButton').hidden = !isDesktopApp || !hasOsintReport() || typeof BroadcastChannel === 'undefined';
   document.body.classList.toggle("case-mode-documentation", isDocumentationCase());
   elements.canvasQuickAddButton.title = isDocumentationCase() ? "Kärtchen, Notiz, Checkliste, Person oder Datei hinzufügen" : "Entität, Notiz, Checkliste oder Datei hinzufügen";
   const overviewName = isDocumentationCase() ? "Vorgangsübersicht" : "Rechercheübersicht";
@@ -5126,6 +5129,13 @@ document.querySelector('#canvasOverviewSelect').addEventListener('change', event
 elements.canvasTextSmallerButton.addEventListener("click", () => stepCanvasTextScale(-1));
 elements.canvasTextSizeButton.addEventListener("click", () => setCanvasTextScale(1));
 elements.canvasTextLargerButton.addEventListener("click", () => stepCanvasTextScale(1));
+document.getElementById('dualReportButton').onclick = async () => {
+  if (!hasOsintReport() || !elements.previewOverlay.hidden) return;
+  const owner = project;
+  await openLiveReport();
+  if (owner === project && DocumentEditor.direct()) document.getElementById('openCompanionCanvas')?.click();
+};
+
 function openLiveReport() {
   return loadReportPreview(null, true);
 }

@@ -373,8 +373,25 @@ function renderPrintParagraph(paragraph, includeConfidenceScores = true) {
     ${paragraphs(paragraph.text)}
     ${includeConfidenceScores ? renderConfidenceScores(paragraph.modules) : ""}
     ${paragraph.modules.filter(module => !module.images.length).map(renderReportSource).join('')}
-    ${figures.map(({ module, image }, imageIndex) => `<figure class="evidence-figure"><img src="${escapeHtml(localAssetSource(image.dataUrl || image.source))}" alt="Beleg: ${escapeHtml(image.name || 'Bild')}" /><figcaption>Abbildung ${paragraph.figureOffset + imageIndex + 1}: ${escapeHtml(image.caption || image.name)}</figcaption>${renderReportSource(module)}</figure>`).join("")}
+    ${renderFigureRows(figures, paragraph)}
   </article>`;
+}
+
+function renderFigureRows(figures, paragraph) {
+  const rows = [];
+  for (let i = 0; i < figures.length;) {
+    const first = figures[i];
+    const count = [2,3].includes(first.module.values.reportColumns) ? first.module.values.reportColumns : 1;
+    const cells = [];
+    while (cells.length < count && figures[i]?.module === first.module) {
+      const imageIndex = i;
+      const {module, image} = figures[i++];
+      const scale = Number.isFinite(image.printScale) ? Math.min(100, Math.max(25, image.printScale)) : null;
+      cells.push(`<figure class="evidence-figure"><img ${scale ? `style="width:${scale}%;height:auto;max-height:none;max-width:100%"` : ""} src="${escapeHtml(localAssetSource(image.dataUrl || image.source))}" alt="Beleg: ${escapeHtml(image.name || 'Bild')}" /><figcaption>Abbildung ${paragraph.figureOffset + imageIndex + 1}: ${escapeHtml(image.caption || image.name)}</figcaption>${renderReportSource(module)}</figure>`);
+    }
+    rows.push(count === 1 ? cells[0] : `<div class="figure-row" style="--columns:${count}">${cells.join("")}</div>`);
+  }
+  return rows.join("");
 }
 
 function reportSourceText(module) {

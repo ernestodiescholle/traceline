@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<title>TraceLine · Recherche-Canvas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px system-ui;color:#17283f;background:#f5f7fa;display:flex;flex-direction:column;height:100vh}
+header{background:white;border-bottom:1px solid #d6dee7;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px}
+strong{margin-right:auto}button,select{font:inherit;background:white;border:1px solid #bccadb;border-radius:8px;color:inherit;padding:7px;cursor:pointer}
+main{flex:1;overflow:hidden;position:relative;background:radial-gradient(#bbc8d6 1px,transparent 1px) 0 0/24px 24px;cursor:grab;touch-action:none}
+section{position:absolute;transform-origin:0 0}svg{position:absolute;overflow:visible;pointer-events:none}
+article{position:absolute;width:245px;height:118px;background:white;border:1px solid #cbd6df;border-top:4px solid #438e99;box-shadow:0 3px 8px #18345912;border-radius:11px;padding:12px;cursor:move;user-select:none;overflow:hidden}
+article.active,button.active{outline:3px solid #2767ad;background:#edf6ff}
+small{display:block;color:#486178;margin-bottom:7px}b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+footer{padding:10px;background:white}
+</style>
+<header><strong>Recherche-Canvas</strong><select aria-label="Entität"></select><button id="add">Hinzufügen</button><button id="details">Details</button><button id="link">Verbinden</button><label><input id="sync" type="checkbox" checked> Auswahl synchronisieren</label><button id="fit">Einpassen</button></header>
+<main><section></section></main>
+<footer>Verbindung zum Bericht wird hergestellt …</footer>
+<script src="dual.js"></script>
+</html>

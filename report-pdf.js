@@ -35,6 +35,10 @@
       if (image.complete) loaded();
     })));
   }
+  // Reserve room on A4 for captions. Constrain width to preserve the original aspect ratio.
+  function limitImageHeight(img) {
+    if (img.style.width && img.naturalHeight) img.style.maxWidth = 'min(100%, ' + (190 * img.naturalWidth / img.naturalHeight) + 'mm)';
+  }
   const MM_PER_PX = 25.4 / 96;
   const number = value => Number.parseFloat(value) || 0;
   const rgb = value => {
@@ -52,7 +56,7 @@
     const paper = document.createElement('article');
     paper.className = 'preview-paper';
     paper.innerHTML = source.innerHTML;
-    paper.querySelectorAll('.document-block-tools,.live-block-actions,.live-review,.live-section-action,.section-strip,.section-handle').forEach(tool => tool.remove());
+    paper.querySelectorAll('.pending-source,.image-tools,.scale-grip,.document-block-tools,.live-block-actions,.live-review,.live-section-action,.section-strip,.section-handle').forEach(tool => tool.remove());
     paper.querySelectorAll('.live-draft-shell').forEach(block => {
       if (!block.querySelector('[data-format-key]')?.textContent.trim()) block.remove();
     });
@@ -64,6 +68,7 @@
     stage.append(paper); document.body.append(stage);
     try {
       await preloadImages(paper);
+      for (const img of paper.querySelectorAll('.evidence-figure img')) limitImageHeight(img);
       const fontData = await fonts();
       await Promise.all([400, 700].map(weight => document.fonts.load(weight + ' 14px "Report Sans"')));
       const pdf = new root.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true, putOnlyUsedFonts: true });
@@ -149,7 +154,7 @@
           }
         }
         if (element.matches('.evidence-appendix,.document-page-break')) forced.push(box.y);
-        if (element.matches('.report-page-header,.report-meta,.facts,.report-intro,.confidence-score,.signature-block,.evidence-figure,.investigation-export-paragraph,tr,li')) protect(box);
+        if (element.matches('.report-page-header,.report-meta,.facts,.report-intro,.confidence-score,.signature-block,.figure-row,.evidence-figure,.investigation-export-paragraph,tr,li')) protect(box);
         if (element.matches('p')) {
           if (box.h <= pageHeight / 3) protect(box);
           else {
@@ -303,5 +308,5 @@
       stage.remove();
     }
   }
-  root.ReportPdf = Object.freeze({ preloadImages, create });
+  root.ReportPdf = Object.freeze({ preloadImages, limitImageHeight, create });
 })(globalThis);

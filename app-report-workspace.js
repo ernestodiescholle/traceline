@@ -749,10 +749,10 @@ function bindReportRedactionActions(container = elements.reportCanvas) {
   container.querySelectorAll("[data-restore-redaction-order]").forEach((button) => button.addEventListener("click", restoreRedactionOrder));
 }
 
-function openReportHeaderEditor(onSaved) {
+function openReportHeaderEditor(onSaved, previous) {
   const owner = project;
   const fields = [...organizationProfileFields, ...caseFields.filter(f => ["author", "extension", "date"].includes(f.key))];
-  const draft = { ...owner.case };
+  const draft = { ...(previous || owner.case) };
   const options = profileStore.profiles.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join("");
   const dialog = smallCanvasDialog("Kopfzeile bearbeiten", `
     <div class="header-layout">
@@ -763,6 +763,10 @@ function openReportHeaderEditor(onSaved) {
       <section class="header-controls">
         <div class="field"><label for="headerProfile">Profil als Vorlage</label>
           <select id="headerProfile"><option value="">Manuell bearbeiten</option>${options}</select></div>
+        <div class="profile-logo-actions">
+          <button type="button" class="button secondary small" data-manage-profiles>Profile verwalten</button>
+          <button type="button" class="button secondary small" data-save-profile>Als neues Profil speichern</button>
+        </div>
         ${fields.map(f => fieldTemplate(f, draft[f.key], "header")).join("")}
         <div class="profile-logo-actions">
           <input type="file" accept="image/png,image/jpeg" hidden />
@@ -796,6 +800,35 @@ function openReportHeaderEditor(onSaved) {
     find("[data-logo-clear]").hidden = !logo;
     for (const button of dialog.querySelectorAll('select, [data-logo-add], [data-logo-clear], [type="submit"]')) button.disabled = busy;
   }
+  find("[data-manage-profiles]").onclick = () => {
+    if (busy) return;
+    dialog.close();
+    elements.profileOverlay.addEventListener("profilesclosed", () => {
+      if (project === owner && DocumentEditor.direct()) openReportHeaderEditor(onSaved, draft);
+    }, {once:true});
+    openProfileManager();
+  };
+  find("[data-save-profile]").onclick = () => {
+    if (busy) return;
+    smallCanvasDialog("Kopfzeile als Profil speichern", '<label>Profilname<input name="name" required maxlength="100"></label>', form => {
+      const name = String(form.get("name")).trim();
+      if (!name) return false;
+      const id = createId();
+      const values = Object.fromEntries(fields.filter(f => f.key !== "date").map(({key}) => [key, draft[key] || ""]));
+      values.logo = cloneProfileLogo(caseProfileLogo(draft));
+      const next = {id, name, values};
+      profileStore.profiles.push(next);
+      busy = true;
+      persistProfiles().then(() => {
+        profile.add(new Option(name,id));
+        profile.value = draft.reportProfileId = id;
+        showToast("Profil gespeichert");
+      }).catch(() => {
+        profileStore.profiles = profileStore.profiles.filter(item => item !== next);
+        error.textContent = "Profil konnte nicht gespeichert werden.";
+      }).finally(() => { busy = false; refresh(); });
+    });
+  };
   profile.value = draft.reportProfileId || "";
   profile.onchange = () => {
     const chosen = profileStore.profiles.find(p => p.id === profile.value);
