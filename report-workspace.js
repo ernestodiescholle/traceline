@@ -39,7 +39,7 @@
       : candidate?.includeEvidence !== false;
     const includeConfidenceScores = candidate?.includeConfidenceScores !== false;
     return {
-      ...Object.fromEntries(["numberChapters", "numberSubs", "numberEntities", "chapterPages"].filter(key => candidate?.[key] === true).map(key => [key, true])),
+      ...Object.fromEntries(["numberChapters", "numberSubs", "numberEntities", "chapterPages", "autoConfirmReportText"].filter(key => candidate?.[key] === true).map(key => [key, true])),
       ...normalizeFormats(candidate?.formats),
       intro: normalizeBlock(candidate?.intro),
       conclusion: normalizeBlock(candidate?.conclusion),

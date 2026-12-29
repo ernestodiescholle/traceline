@@ -8,7 +8,11 @@ import vm from 'node:vm';
 
 const root = new URL('../', import.meta.url);
 const read = file => readFile(new URL(file, root), 'utf8');
-assert.deepEqual((await readdir(new URL('assets/', root))).sort(), ['app-icon.svg', 'qa.png']);
+assert.deepEqual((await readdir(new URL('assets/', root))).sort(), ['app-icon.svg', 'qa.png', 'wiki']);
+assert.deepEqual((await readdir(new URL('assets/wiki/', root))).sort(), [
+  '01-dashboard.png', '02-workspaces.png', '03-canvas.png', '04-inspector.png',
+  '05-evidence-gallery.png', '06-report-editor.png', '07-dual-monitor.png', '08-settings.png', '09-documentation.png',
+]);
 assert.doesNotMatch(await read('index.html'), /sampleMenu|dashboard(?:Doc|ExampleProject)Button|Musterfälle/);
 assert.doesNotMatch(await read('src-tauri/src/lib.rs'), /save_packaged_osint_example/);
 const scripts = await Promise.all(['app.js', 'app-storage.js', 'app-documentation.js', 'investigation-report.js'].map(read));

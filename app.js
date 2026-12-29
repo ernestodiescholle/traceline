@@ -1941,6 +1941,8 @@ const elements = {
   profileList: document.querySelector("#profileList"),
   profileForm: document.querySelector("#profileForm"),
   settingsOverlay: document.querySelector("#settingsOverlay"),
+  wikiOverlay: document.querySelector("#wikiOverlay"),
+  openWikiButton: document.querySelector("#openWikiButton"),
   aboutOverlay: document.querySelector("#aboutOverlay"),
   aboutDocument: document.querySelector("#aboutDocument"),
   phraseLibraryOverlay: document.querySelector("#phraseLibraryOverlay"),
@@ -5439,6 +5441,11 @@ for (const type of ["pointerup", "pointercancel"]) document.addEventListener(typ
 window.addEventListener("keydown", async (event) => {
   // Native overview/group dialogs own their keyboard; never edit the canvas behind them.
   if (document.querySelector('dialog[open]')) return;
+  if (event.key === "F1" && elements.wikiOverlay?.hidden) {
+    event.preventDefault();
+    window.openWikiForCurrentContext?.();
+    return;
+  }
   const overlay = appOverlayStack().find(([element]) => !element.hidden);
   if (overlay) {
     // Inside the report editor Escape leaves the field, then the panel. The document closes only through "Zum Canvas".

@@ -596,7 +596,49 @@ const DocumentEditor = (() => {
       const item = list[index];
       session.changeIndex = index;
       session.change = item?.key;
-      if (!item) body.innerHTML = '<p class="hint">Keine offenen Änderungen. Alle Texte im Bericht sind bestätigt.</p>';
+
+      const controls = document.createElement('div');
+      controls.className = 'report-changes-controls';
+      const toggleLabel = document.createElement('label');
+      toggleLabel.className = 'report-changes-toggle';
+      const toggleBox = document.createElement('input');
+      toggleBox.type = 'checkbox';
+      toggleBox.id = 'reportAutoConfirmToggle';
+      toggleBox.checked = project.report?.autoConfirmReportText !== true;
+      toggleBox.onchange = () => {
+        if (toggleBox.checked) delete project.report.autoConfirmReportText;
+        else project.report.autoConfirmReportText = true;
+        save();
+        showChanges();
+        session.updateCheck?.();
+        refresh(null);
+        openSide('changes');
+      };
+      const toggleText = document.createElement('span');
+      toggleText.innerHTML = '<strong>Änderungsprüfung aktiv</strong><small>Ausgeschaltet bleiben bestehende Texte automatisch bestätigt (KI-Prüfung bleibt aktiv).</small>';
+      toggleLabel.append(toggleBox, toggleText);
+      controls.append(toggleLabel);
+      const confirmableCount = list.filter((entry) => entry.source === 'Recherche' && !entry.missing).length;
+      if (confirmableCount > 0) {
+        const confirmAll = button(confirmableCount === 1 ? 'Offenen Text bestätigen' : `Alle ${confirmableCount} offenen Texte bestätigen`, () => {
+          flushNoteSave();
+          lastHistoryAt = 0;
+          const count = confirmAllOpenReportTexts();
+          if (count) {
+            save();
+            showChanges();
+            session.updateCheck?.();
+            renderModules();
+            openSide('changes');
+            showToast(count === 1 ? 'Text als bestätigt markiert.' : `${count} Texte als bestätigt markiert.`);
+          }
+        });
+        confirmAll.id = 'confirmAllReportChangesButton';
+        controls.append(confirmAll);
+      }
+      body.append(controls);
+
+      if (!item) body.insertAdjacentHTML('beforeend', `<p class="hint">${project.report?.autoConfirmReportText === true ? 'Änderungsprüfung deaktiviert. Bestehende Texte bleiben automatisch bestätigt.' : 'Keine offenen Änderungen. Alle Texte im Bericht sind bestätigt.'}</p>`);
       else {
         const steps = document.createElement('div');
         steps.className = 'change-steps';
@@ -681,9 +723,16 @@ const DocumentEditor = (() => {
       options.onchange = event => {
         const box = event.target;
         const key = box.dataset.layoutKey || (box.hasAttribute('data-report-confidence-scores') ? 'includeConfidenceScores' : 'includeEvidenceAppendix');
-        project.report[key] = box.checked;
+        if (box.dataset.layoutInvert === 'true') {
+          if (box.checked) delete project.report[key];
+          else project.report[key] = true;
+        } else {
+          project.report[key] = box.checked;
+        }
         save();
         refresh(null);
+        showChanges();
+        session.updateCheck?.();
       };
     } else {
       if (kind === 'intro' || kind === 'conclusion') {
@@ -969,8 +1018,13 @@ const DocumentEditor = (() => {
     if (!chapter) strip.append(tool('Mit KI','Mit KI bearbeiten',() => openSide('ai',m)));
     strip.append(tool('Bild','Bild hinzufügen',() => pickImagesForSection(m)));
     strip.append(tool('Einfügen','Danach einfügen',() => insert(m.id)));
+    const dismissImageTools = () => {
+      paper().querySelectorAll('.image-tools,.scale-grip').forEach(el => el.remove());
+      if (session) session.imageId = null;
+    };
     const more = tool('Mehr ▾','Weitere Aktionen',() => {
       menu.hidden = !menu.hidden;
+      if (!menu.hidden) dismissImageTools();
       more.setAttribute('aria-expanded',String(!menu.hidden));
       menu.classList.toggle('upwards',!menu.hidden && menu.getBoundingClientRect().bottom > innerHeight - 8);
     });
@@ -1005,6 +1059,7 @@ const DocumentEditor = (() => {
     }
     const handle = button('Aktionen',() => {
       strip.hidden = !strip.hidden;
+      if (!strip.hidden) dismissImageTools();
       menu.hidden = true;
       strip.classList.add('expanded');
     });
@@ -1038,6 +1093,31 @@ const DocumentEditor = (() => {
       await addModuleFiles(m, files, { includeInReport: true, imagesOnly: true });
     };
     input.click();
+  }
+
+  function bindModuleParagraphText(text, m) {
+    text._autoConfirmModule = m;
+    text._autoConfirmDirty = false;
+    edit(text, 'Absatz bearbeiten', value => {
+      text._autoConfirmDirty = true;
+      setReportModuleText(text._autoConfirmModule, value, 'manual');
+    }, true, 'module:' + m.id);
+    if (!text._autoConfirmBlurBound) {
+      text._autoConfirmBlurBound = true;
+      text.addEventListener('blur', () => {
+        if (!text._autoConfirmDirty) return;
+        text._autoConfirmDirty = false;
+        const target = text._autoConfirmModule;
+        if (!target || !active() || !reportModuleText(target).trim() || project.report?.autoConfirmReportText === true) return;
+        const entry = project.report.graph?.sections[target.id];
+        const hasPending = reportParagraphNeedsReview(target) || (entry?.proposal && !paragraphReviewed(target, entry));
+        if (hasPending && confirmParagraphReview(target)) {
+          save();
+          showChanges();
+          session.updateCheck?.();
+        }
+      });
+    }
   }
 
   function bindPaper(data) {
@@ -1097,7 +1177,7 @@ const DocumentEditor = (() => {
       if (!text.parentElement) block.insertBefore(text,title ? title.nextSibling : block.firstChild);
       lines.forEach(line => line.remove());
       text.textContent = paragraph.text;
-      edit(text, 'Absatz bearbeiten', value => setReportModuleText(m, value, 'manual'), true, 'module:' + m.id);
+      bindModuleParagraphText(text, m);
       const images = m.images.filter(image => image.includeInReport !== false);
       block.querySelectorAll('figure').forEach((figure, j) => bindFigure(figure, images[j], paragraph.modules[0].images[j], m.id));
       block.append(...sectionTools(m,paragraph,paragraphs,i));
@@ -1683,6 +1763,12 @@ const DocumentEditor = (() => {
       dual.setAttribute('aria-label', 'Bericht in eigenem Fenster öffnen');
       tools.append(dual);
     }
+    const wikiHelp = button('?', () => window.openWiki?.(inDualClient ? 'zweimonitor' : 'bericht'));
+    wikiHelp.className = 'button secondary small wiki-context-button';
+    wikiHelp.dataset.wikiTopic = inDualClient ? 'zweimonitor' : 'bericht';
+    wikiHelp.title = inDualClient ? 'Hilfe zum Zweimonitorbetrieb (F1)' : 'Hilfe zum Berichtseditor (F1)';
+    wikiHelp.setAttribute('aria-label', inDualClient ? 'Hilfe zum Zweimonitorbetrieb' : 'Hilfe zum Berichtseditor');
+    tools.append(wikiHelp);
     mountWritingTools();
     session.togglePhrases = panelButton('Bausteine', 'documentPhrases', session.toggle);
     session.togglePhrases.title = 'Formulierungsbausteine';
@@ -1695,7 +1781,7 @@ const DocumentEditor = (() => {
       control.classList.add('editor-history');
       tools.append(control);
     }
-    tools.append(gap('editor-gap'));
+    tools.append(gap('editor-line'));
 
     // Rarely used settings share one menu.
     const settings = document.createElement('div'), entries = document.createElement('div');
@@ -1722,7 +1808,7 @@ const DocumentEditor = (() => {
         refresh(null);
         paper().parentElement.scrollTop = 0;
       });
-    }),button('Profile verwalten',openProfileManager),button('Exporteinstellungen',() => openSide('layout')),byId('previewCasesButton'));
+    }),button('Profile verwalten',openProfileManager),button('Exporteinstellungen',() => openSide('layout')),button('Handbuch zum Berichtseditor',() => window.openWiki?.(inDualClient ? 'zweimonitor' : 'bericht')),byId('previewCasesButton'));
     entries.addEventListener('click',() => showSettings(false),{signal});
     settings.append(settingsButton,entries);
 
@@ -1815,10 +1901,17 @@ const DocumentEditor = (() => {
       },true);
       elements.previewOverlay.append(dialog);
       session.cleanupCheck = () => { dialog.close(); marker.replaceWith(review); dialog.remove(); };
-      tools.append(changes,show);
+      const endGroup = document.createElement('div');
+      endGroup.className = 'editor-end-group';
+      endGroup.append(changes, show, settings);
+      tools.append(endGroup);
       session.updateCheck();
+    } else {
+      const endGroup = document.createElement('div');
+      endGroup.className = 'editor-end-group';
+      endGroup.append(settings);
+      tools.append(endGroup);
     }
-    tools.append(settings);
     byId('previewCasesButton').hidden = false;
     bindPaper(data);
     const current = session;
@@ -2053,6 +2146,7 @@ const DocumentEditor = (() => {
 
   function updatePendingSourceNotice(block, paragraph, m) {
     block.querySelector('.pending-source')?.remove();
+    if (project.report?.autoConfirmReportText === true) return;
     const shown = paragraph?.modules?.[0];
     if (!shown) return;
     const acceptedRaw = typeof shown.printSource === 'string' ? shown.printSource.trim() : null;
@@ -2113,7 +2207,7 @@ const DocumentEditor = (() => {
     if (!text.parentElement) block.insertBefore(text, title ? title.nextSibling : block.firstChild);
     lines.forEach(line => line.remove());
     text.textContent = paragraph.text;
-    edit(text, 'Absatz bearbeiten', value => setReportModuleText(m, value, 'manual'), true, 'module:' + m.id);
+    bindModuleParagraphText(text, m);
     const images = m.images.filter(image => image.includeInReport !== false);
     block.querySelectorAll('figure').forEach((figure, j) => bindFigure(figure, images[j], paragraph.modules[0].images[j], m.id));
     updatePendingSourceNotice(block, paragraph, m);

@@ -18,6 +18,9 @@ function buildReportReview() {
       ? ' Bewertung jetzt ' + confidenceAssessment(module).level + '/3, Text noch auf altem Stand.' : ''), module,
   }));
   const checks = [...analysis.issues.filter(item => item.level !== "info"), ...basisHints, ...analysis.issues.filter(item => item.level === "info")];
+  if (project.report?.autoConfirmReportText === true) {
+    checks.push({ level: "info", message: "Die Änderungsprüfung für Berichtstexte ist in diesem Vorgang deaktiviert. Bestehende Texte werden bei Rechercheänderungen automatisch als bestätigt geführt." });
+  }
   if (!analysis.summary.errorCount && !analysis.summary.warningCount && !basisHints.length) checks.unshift({ level: "ok", message: "Pflichtangaben, Quellen, Texte und Verkettungen sind formal plausibel" });
   // Without confirmed text a section is not printed; its pictures stay out as well.
   const silent = reportIncludedModules().filter(m => !isDocumentBlock(m) && !reportModuleText(m).trim()).length;

@@ -695,7 +695,7 @@ test('v318: section-menu stays above hovered next section and canvas narrative e
     const r = target.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, articleZ: getComputedStyle(menuEl.closest('article')).zIndex };
   });
-  expect(menuTarget.articleZ).toBe('6');
+  expect(Number(menuTarget.articleZ)).toBeGreaterThan(9);
   // Move pointer directly over the next section's exposed area (no scroll!) so :hover activates on syn-email.
   const emailBox = await report.locator('[data-live-id=syn-email]').boundingBox();
   if (emailBox) await report.mouse.move(emailBox.x + 20, Math.min(980, emailBox.y + 10));
@@ -765,6 +765,107 @@ test('v318: section-menu stays above hovered next section and canvas narrative e
   });
   await expect.poll(() => page.evaluate(() => window.eval("project.modules.find(m => m.id === 'syn-email')?.narrative")), { timeout: 6000 }).toBe('Lokaler Text vor Resync.');
 
+  const closedPromise = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closedPromise;
+});
+
+test('v319: section-menu clears image grips/overlays, toolbar end-group aligns, and Änderungsprüfung toggle/bulk-confirm/auto-confirm-on-blur work', async ({ page }) => {
+  const dataUrl = `data:image/png;base64,${(await readFile('assets/qa.png')).toString('base64')}`;
+  await openSyntheticOsint(page, (data) => {
+    const offer = data.modules.find((m) => m.id === 'syn-offer');
+    offer.values.includeInReport = true;
+    offer.narrative = 'Ausgangstext Angebot.';
+    offer.autoText = false;
+    offer.images = [{
+      id: 'v319-shot', name: 'v319-shot.png', type: 'image/png', size: 120, sha256: 'sha-v319-shot',
+      dataUrl, caption: 'V319 Screenshot', includeInReport: true,
+    }];
+    const mail = data.modules.find((m) => m.id === 'syn-email');
+    mail.values.includeInReport = true;
+    mail.values.email = 'start@example.org';
+    mail.narrative = 'Ausgangstext E-Mail.';
+    mail.autoText = false;
+  });
+
+  await page.evaluate(() => { window.eval('syncReportGraph()'); });
+  await page.locator('#liveReportButton').click();
+  await expect(page.locator('#previewOverlay')).toBeVisible();
+
+  // 1. Toolbar right-hand group holds Änderungen, Exportprüfung, Einstellungen together
+  await expect(page.locator('#documentActions .editor-end-group')).toBeVisible();
+  await expect(page.locator('#documentActions .editor-end-group')).toContainText('Änderungen');
+  await expect(page.locator('#documentActions .editor-end-group')).toContainText('Exportprüfung');
+  await expect(page.locator('#documentActions .editor-end-group')).toContainText('Einstellungen');
+
+  // 2. Opening image-tools/scale-grip and then clicking Mehr ▾ removes grips & keeps menu hit-testable
+  const offerBlock = page.locator('[data-live-id=syn-offer]');
+  await offerBlock.locator('figure img').click();
+  await expect(offerBlock.locator('.image-tools')).toBeVisible();
+  await expect(offerBlock.locator('.scale-grip').first()).toBeVisible();
+  await offerBlock.locator('h3').click();
+  await openTools(offerBlock);
+  await offerBlock.getByText('Mehr ▾').click();
+  await expect(offerBlock.locator('.section-menu')).toBeVisible();
+  await expect(page.locator('#previewContent .image-tools, #previewContent .scale-grip')).toHaveCount(0);
+  const topHitOk = await page.evaluate(() => {
+    const menu = document.querySelector('[data-live-id=syn-offer] .section-menu');
+    const item = menu?.querySelector('button');
+    if (!item) return false;
+    const r = item.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return Boolean(hit && menu.contains(hit));
+  });
+  expect(topHitOk).toBe(true);
+  await page.keyboard.press('Escape');
+
+  // 3. Create 2 stale research changes (syn-offer + syn-email)
+  await page.evaluate(() => {
+    window.eval(`
+      project.modules.find(m => m.id === 'syn-offer').values.title = 'Geänderte Anzeige';
+      project.modules.find(m => m.id === 'syn-email').values.email = 'neu@example.org';
+      syncReportGraph();
+      DocumentEditor.changed('test');
+    `);
+  });
+  await expect(page.locator('[data-live-id=syn-offer] > .live-review')).toBeVisible();
+  await expect(page.locator('[data-live-id=syn-email] > .live-review')).toBeVisible();
+
+  // 4. Directly typing in syn-offer and blurring auto-confirms ONLY syn-offer
+  const offerField = offerBlock.locator('[data-edit-label="Absatz bearbeiten"]');
+  await offerField.click();
+  await offerField.fill('Selbst angepasster Angebotstext.');
+  // Still focused -> review mark remains visible until blur (preserves live-v300 behavior)
+  await expect(offerBlock.locator('> .live-review')).toBeVisible();
+  await offerField.blur();
+  await expect(offerBlock.locator('> .live-review')).toHaveCount(0);
+  await expect(page.locator('[data-live-id=syn-email] > .live-review')).toBeVisible();
+
+  // 5. Open Änderungen -> disable Änderungsprüfung aktiv -> hides live-review & adds info in Exportprüfung
+  await page.locator('#documentActions .editor-end-group button', { hasText: 'Änderungen' }).click();
+  await expect(page.locator('#reportAutoConfirmToggle')).toBeChecked();
+  await page.locator('#reportAutoConfirmToggle').uncheck();
+  await expect(page.locator('[data-live-id=syn-email] > .live-review')).toHaveCount(0);
+  expect(await page.evaluate(() => window.eval('project.report.autoConfirmReportText === true'))).toBe(true);
+  const reviewMessages = await page.evaluate(() => window.eval('buildReportReview().map(c => c.message).join(" | ")'));
+  expect(reviewMessages).toContain('Änderungsprüfung für Berichtstexte ist in diesem Vorgang deaktiviert');
+
+  // Re-enable -> syn-email review comes back, then confirm via bulk button without altering text
+  await page.locator('#reportAutoConfirmToggle').check();
+  await expect(page.locator('[data-live-id=syn-email] > .live-review')).toBeVisible();
+  const mailBefore = await page.evaluate(() => window.eval("project.modules.find(m => m.id === 'syn-email').narrative"));
+  await page.locator('#confirmAllReportChangesButton').click();
+  await expect(page.locator('[data-live-id=syn-email] > .live-review')).toHaveCount(0);
+  expect(await page.evaluate(() => window.eval("project.modules.find(m => m.id === 'syn-email').narrative"))).toBe(mailBefore);
+  expect(await page.evaluate(() => window.eval('normalizeProject(project).report.autoConfirmReportText'))).toBeUndefined();
+
+  // Dual-Report sync of autoConfirmReportText persists & propagates live
+  await page.locator('#reportAutoConfirmToggle').uncheck();
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#openDualReportWindow').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-offer]')).toBeVisible({ timeout: 10000 });
+  expect(await report.evaluate(() => window.eval('project.report.autoConfirmReportText === true'))).toBe(true);
   const closedPromise = report.waitForEvent('close', { timeout: 8000 });
   await report.locator('#closePreviewButton').click();
   await closedPromise;

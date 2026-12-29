@@ -21,12 +21,16 @@ function paragraphReviewed(module, entry) {
 
 function openReportChanges() {
   const changes = [];
+  const autoConfirm = project.report?.autoConfirmReportText === true;
   for (const m of reportIncludedModules()) {
     if (isDocumentBlock(m)) continue;
     const entry = project.report.graph?.sections[m.id];
     const text = reportModuleText(m);
-    if ((entry?.proposal && !paragraphReviewed(m,entry)) || reportParagraphNeedsReview(m) || !text.trim())
-      changes.push({key:'research:' + m.id,id:m.id,source:'Recherche',title:usedReportHeading(m),missing:!text.trim(),proposal:Boolean(entry?.proposal)});
+    if (!text.trim()) {
+      changes.push({key:'research:' + m.id,id:m.id,source:'Recherche',title:usedReportHeading(m),missing:true,proposal:Boolean(entry?.proposal)});
+    } else if (!autoConfirm && ((entry?.proposal && !paragraphReviewed(m,entry)) || reportParagraphNeedsReview(m))) {
+      changes.push({key:'research:' + m.id,id:m.id,source:'Recherche',title:usedReportHeading(m),missing:false,proposal:Boolean(entry?.proposal)});
+    }
   }
   if (reportRedactionSession?.projectId === project.id) {
     const included = new Set(['intro','conclusion',...reportIncludedModules().map(m => m.id)]);
@@ -34,6 +38,27 @@ function openReportChanges() {
       if (included.has(job.key)) changes.push({key:'ai:' + job.key,id:job.key,source:'KI',title:job.label,index});
   }
   return changes;
+}
+
+function confirmParagraphReview(module) {
+  if (!module) return false;
+  syncReportGraph();
+  const entry = project.report.graph?.sections[module.id];
+  if (!entry || !reportModuleText(module).trim()) return false;
+  const key = paragraphReviewKey(module, entry);
+  if (entry.reviewedParagraph === key) return false;
+  entry.reviewedParagraph = key;
+  return true;
+}
+
+function confirmAllOpenReportTexts() {
+  let count = 0;
+  for (const item of openReportChanges()) {
+    if (item.source !== 'Recherche' || item.missing) continue;
+    const module = project.modules.find((m) => m.id === item.id);
+    if (module && confirmParagraphReview(module)) count += 1;
+  }
+  return count;
 }
 
 // One open change for the side panel: comparison, checks and decisions.
@@ -52,6 +77,7 @@ function renderReportChange(item) {
 }
 
 function reportParagraphNeedsReview(module) {
+  if (project.report?.autoConfirmReportText === true) return false;
   const entry = project.report.graph?.sections[module.id];
   return Boolean(entry?.acceptedInputFingerprint && entry.currentInputFingerprint
     && entry.acceptedInputFingerprint !== entry.currentInputFingerprint
@@ -875,6 +901,7 @@ function openReportHeaderEditor(onSaved, previous) {
 function renderReportOutputOptions() {
   return `<div class="report-output-options" aria-label="Optionen für den Berichtsexport">
             <label class="report-output-option"><input type="checkbox" data-report-confidence-scores ${project.report.includeConfidenceScores !== false ? "checked" : ""} /><span><strong>Confidence anzeigen</strong><small>Confidence-Score im Bericht anzeigen</small></span></label>
+            <label class="report-output-option"><input type="checkbox" data-layout-key="autoConfirmReportText" data-layout-invert="true" ${project.report.autoConfirmReportText === true ? "" : "checked"} /><span><strong>Änderungsprüfung für Berichtstexte</strong><small>Deaktivieren, damit bestehende Berichtstexte bei Rechercheänderungen automatisch bestätigt bleiben (KI-Prüfung bleibt aktiv)</small></span></label>
             ${[["numberChapters","Kapitel nummerieren"],["numberSubs","Unterkapitel nummerieren"],["numberEntities","Entitätsüberschriften nummerieren"],["chapterPages","Kapitel auf neuer Seite beginnen"]].map(([key,label]) => `<label class="report-output-option"><input type="checkbox" data-layout-key="${key}" ${project.report[key] ? "checked" : ""}><span>${label}</span></label>`).join("")}
             <label class="report-output-option"><input type="checkbox" data-report-evidence-appendix ${project.report.includeEvidenceAppendix !== false ? "checked" : ""} /><span><strong>Anlagenverzeichnis aufnehmen</strong><small>Optional als neue letzte Seite; freigegebene Bilder bleiben enthalten</small></span></label>
           </div>

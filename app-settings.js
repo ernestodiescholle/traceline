@@ -362,7 +362,7 @@ let mediaReturnFocus = null;
 // it (Berichtsvorschau, Härtetest 18.11.). The topmost open overlay wins; the
 // toast stays outside so its messages are still announced.
 function appOverlayStack() {
-  return [[elements.mediaPreviewOverlay, closeAttachmentPreview], [elements.evidenceGalleryOverlay, closeEvidenceGallery], [elements.phraseLibraryOverlay, closePhraseLibrary],
+  return [[elements.mediaPreviewOverlay, closeAttachmentPreview], [elements.wikiOverlay, closeWiki], [elements.evidenceGalleryOverlay, closeEvidenceGallery], [elements.phraseLibraryOverlay, closePhraseLibrary],
     [elements.aboutOverlay, closeAbout], [elements.settingsOverlay, closeSettings], [elements.profileOverlay, closeProfileManager], [elements.previewOverlay, closePreview]];
 }
 

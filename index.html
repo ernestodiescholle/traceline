@@ -17,7 +17,7 @@
       })();
     </script>
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="stylesheet" href="styles.css?v=318" />
+    <link rel="stylesheet" href="styles.css?v=319" />
   </head>
   <body>
     <div class="app-shell">
@@ -42,6 +42,7 @@
           </label>
           <button class="button ghost" id="casesButton">Vorgänge</button>
           <button class="button ghost" id="newProjectButton">Neuer Vorgang</button>
+          <button class="button ghost" id="openWikiButton" type="button" title="Handbuch &amp; Wiki öffnen (F1)" aria-label="Handbuch und Wiki öffnen">? Hilfe</button>
           <details class="topbar-more">
             <summary class="button ghost" aria-label="Weitere Vorgangsaktionen">Mehr</summary>
             <div class="topbar-more-menu">
@@ -68,7 +69,7 @@
           <section class="dashboard-hero">
             <div>
               <span class="eyebrow">Lokale Fallablage</span>
-              <h2>Vorgänge</h2>
+              <div class="wiki-heading-row"><h2>Vorgänge</h2><button type="button" class="wiki-context-button" data-wiki-topic="uebersicht" title="Hilfe zu Vorgängen, Arbeitsbereichen &amp; Suche" aria-label="Hilfe zu Vorgängen">?</button></div>
               <p>Vorgang auswählen oder direkt mit einer neuen Recherche beginnen. Änderungen werden automatisch lokal gespeichert.</p>
             </div>
             <div class="dashboard-hero-actions">
@@ -117,6 +118,7 @@
               <button id="liveReportButton" role="tab" data-work-view="report" aria-selected="false">Bericht</button>
             </div>
             <button type="button" class="context-panel-button" id="dualReportButton" title="Vollständigen Berichtseditor in eigenem Fenster öffnen" hidden>Bericht in eigenem Fenster öffnen</button>
+            <button type="button" class="wiki-context-button" data-wiki-topic="zweimonitor" title="Hilfe zum Zweimonitorbetrieb &amp; Ansichten" aria-label="Hilfe zum Zweimonitorbetrieb">?</button>
           </div>
         </nav>
 
@@ -124,7 +126,10 @@
         <aside class="panel case-panel">
           <div class="panel-heading panel-heading-with-close">
             <h2>Falldaten</h2>
-            <button class="panel-close-button" id="closeCasePanelButton" type="button" aria-label="Falldaten schließen" title="Falldaten schließen">×</button>
+            <div class="dialog-header-actions">
+              <button type="button" class="wiki-context-button" data-wiki-topic="details" data-wiki-section="falldaten" title="Hilfe zu den Falldaten" aria-label="Hilfe zu den Falldaten">?</button>
+              <button class="panel-close-button" id="closeCasePanelButton" type="button" aria-label="Falldaten schließen" title="Falldaten schließen">×</button>
+            </div>
           </div>
           <form id="caseForm" class="form-stack"></form>
         </aside>
@@ -157,6 +162,7 @@
                   <button class="button secondary small" data-canvas-start>Rechercheanfang</button>
                   <button class="button secondary small" data-canvas-fit title="Gesamten Canvas einpassen (Strg/Cmd+0)">Alles anzeigen</button>
                   <button class="button secondary small" id="openCanvasFullscreenButton">⛶ Vollbild öffnen</button>
+                  <button type="button" class="wiki-context-button" data-wiki-topic="canvas" title="Hilfe zum Recherche-Canvas" aria-label="Hilfe zum Recherche-Canvas">?</button>
                 </div>
               </div>
               <div class="graph-viewport" id="graphViewport">
@@ -232,7 +238,10 @@
         <aside class="panel inspector-panel">
           <div class="panel-heading panel-heading-with-close">
             <div><span class="eyebrow">Details</span><h2 id="inspectorHeading">Baustein bearbeiten</h2></div>
-            <button class="panel-close-button" id="closeInspectorPanelButton" type="button" aria-label="Detailansicht schließen" title="Detailansicht schließen">×</button>
+            <div class="dialog-header-actions">
+              <button type="button" class="wiki-context-button" data-wiki-topic="details" title="Hilfe zu Entitätsdetails &amp; Reitern" aria-label="Hilfe zu Entitätsdetails">?</button>
+              <button class="panel-close-button" id="closeInspectorPanelButton" type="button" aria-label="Detailansicht schließen" title="Detailansicht schließen">×</button>
+            </div>
           </div>
           <div id="inspector"></div>
         </aside>
@@ -246,7 +255,7 @@
 
     <div class="profile-overlay" id="profileOverlay" hidden>
       <section class="profile-dialog" role="dialog" aria-modal="true" aria-labelledby="profileDialogTitle">
-        <div class="profile-dialog-header"><div><span class="eyebrow">Wiederkehrende Falldaten</span><h2 id="profileDialogTitle">Profile verwalten</h2></div><button class="icon-button" id="closeProfilesButton" aria-label="Profile schließen">×</button></div>
+        <div class="profile-dialog-header"><div><span class="eyebrow">Wiederkehrende Falldaten</span><h2 id="profileDialogTitle">Profile verwalten</h2></div><div class="dialog-header-actions"><button type="button" class="wiki-context-button" data-wiki-topic="einstellungen" data-wiki-section="profile" title="Hilfe zu Profilen" aria-label="Hilfe zu Profilen">?</button><button class="icon-button" id="closeProfilesButton" aria-label="Profile schließen">×</button></div></div>
         <div class="profile-layout"><aside id="profileList"></aside><form id="profileForm" class="form-stack"></form></div>
       </section>
     </div>
@@ -255,7 +264,10 @@
       <section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsDialogTitle">
         <header class="settings-dialog-header">
           <div><span class="eyebrow">Lokale Einstellungen</span><h2 id="settingsDialogTitle">Einstellungen</h2></div>
-          <button class="icon-button" id="closeSettingsButton" aria-label="Einstellungen schließen">×</button>
+          <div class="dialog-header-actions">
+            <button type="button" class="wiki-context-button" data-wiki-topic="einstellungen" title="Hilfe zu den Einstellungen" aria-label="Hilfe zu den Einstellungen">?</button>
+            <button class="icon-button" id="closeSettingsButton" aria-label="Einstellungen schließen">×</button>
+          </div>
         </header>
         <div class="settings-content">
           <section class="settings-section">
@@ -269,7 +281,7 @@
             <p class="settings-hint">Der Wechsel bestimmt nur die nächste ausdrücklich gestartete Generierung. Vorhandene manuelle oder lokal formulierte Texte bleiben unverändert erhalten.</p>
           </section>
           <section class="settings-section local-model-section">
-            <div class="settings-section-heading"><div><span class="eyebrow">Vollständig offline</span><h3>Lokales Sprachmodell</h3></div><span class="model-status-badge" id="localModelStatusBadge">Kein Modell eingerichtet</span></div>
+            <div class="settings-section-heading"><div><span class="eyebrow">Vollständig offline</span><h3>Lokales Sprachmodell</h3></div><div class="dialog-header-actions"><span class="model-status-badge" id="localModelStatusBadge">Kein Modell eingerichtet</span><button type="button" class="wiki-context-button" data-wiki-topic="lokale-ki" title="Hilfe zur lokalen KI &amp; Modellen" aria-label="Hilfe zur lokalen KI">?</button></div></div>
             <p>Für die lokale Textgenerierung wird eine GGUF-Modelldatei benötigt. Die Verarbeitung erfolgt vollständig auf diesem Gerät.</p>
             <ol class="model-steps"><li>Modell herunterladen</li><li>Modelldatei auswählen</li><li>Modell testen</li></ol>
             <div class="model-card" id="localModelCard">
@@ -300,7 +312,10 @@
       <section class="settings-dialog phrase-library-dialog" role="dialog" aria-modal="true" aria-labelledby="phraseLibraryTitle">
         <header class="settings-dialog-header">
           <h2 id="phraseLibraryTitle">Formulierungsbausteine</h2>
-          <button class="icon-button" id="closePhraseLibraryButton" aria-label="Formulierungsbausteine schließen">×</button>
+          <div class="dialog-header-actions">
+            <button type="button" class="wiki-context-button" data-wiki-topic="einstellungen" data-wiki-section="bausteine" title="Hilfe zu Formulierungsbausteinen" aria-label="Hilfe zu Formulierungsbausteinen">?</button>
+            <button class="icon-button" id="closePhraseLibraryButton" aria-label="Formulierungsbausteine schließen">×</button>
+          </div>
         </header>
         <div class="settings-content">
           <section class="settings-section phrase-section">
@@ -364,7 +379,10 @@
       <section class="settings-dialog evidence-gallery-dialog" role="dialog" aria-modal="true" aria-labelledby="evidenceGalleryTitle">
         <header class="settings-dialog-header">
           <div><span class="eyebrow" id="evidenceGalleryCase">Vorgang</span><h2 id="evidenceGalleryTitle">Beleggalerie</h2></div>
-          <button class="icon-button" id="closeEvidenceGalleryButton" type="button" aria-label="Beleggalerie schließen">×</button>
+          <div class="dialog-header-actions">
+            <button type="button" class="wiki-context-button" data-wiki-topic="belege" title="Hilfe zur Beleggalerie &amp; Belegintegrität" aria-label="Hilfe zur Beleggalerie">?</button>
+            <button class="icon-button" id="closeEvidenceGalleryButton" type="button" aria-label="Beleggalerie schließen">×</button>
+          </div>
         </header>
         <div class="evidence-gallery-tools">
           <label class="field">Suche<input id="evidenceGallerySearch" type="search" placeholder="Dateiname, Karte oder Quelle"></label>
@@ -385,39 +403,71 @@
       </section>
     </div>
 
+    <div class="settings-overlay wiki-overlay" id="wikiOverlay" hidden>
+      <section class="settings-dialog wiki-dialog" role="dialog" aria-modal="true" aria-labelledby="wikiDialogTitle">
+        <header class="settings-dialog-header wiki-dialog-header">
+          <div>
+            <span class="eyebrow">Offline-Handbuch · Version 0.27.0</span>
+            <h2 id="wikiDialogTitle">TraceLine Wiki &amp; Funktionsreferenz</h2>
+          </div>
+          <div class="wiki-header-tools">
+            <label class="wiki-search-field">
+              <span aria-hidden="true">⌕</span>
+              <input id="wikiSearchInput" type="search" placeholder="Button, Einstellung oder Thema suchen …" aria-label="Im Wiki suchen" />
+            </label>
+            <button class="icon-button" id="closeWikiButton" type="button" aria-label="Wiki schließen">×</button>
+          </div>
+        </header>
+        <div class="wiki-layout">
+          <nav class="wiki-nav" id="wikiNav" aria-label="Wiki-Kapitel"></nav>
+          <article class="wiki-article" id="wikiContent" tabindex="0"></article>
+        </div>
+      </section>
+      <div class="wiki-lightbox" id="wikiLightbox" hidden role="dialog" aria-modal="true" aria-label="Vergrößertes Beispielbild">
+        <div class="wiki-lightbox-stage">
+          <div class="wiki-lightbox-bar">
+            <strong id="wikiLightboxCaption"></strong>
+            <button class="icon-button" id="closeWikiLightboxButton" type="button" aria-label="Bildansicht schließen">×</button>
+          </div>
+          <div class="wiki-lightbox-frame" id="wikiLightboxFrame"></div>
+        </div>
+      </div>
+    </div>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="vendor/docx.iife.js"></script>
     <script src="vendor/mammoth.browser.min.js"></script>
     <script src="vendor/html2pdf.bundle.min.js"></script>
     <script src="vendor/jspdf.umd.min.js"></script>
-    <script src="report-pdf.js?v=318"></script>
-    <script src="profile-store.js?v=318"></script>
-    <script src="report-text.js?v=318"></script>
-    <script src="report-review.js?v=318"></script>
-    <script src="investigation-report.js?v=318"></script>
-    <script src="canvas-viewport.js?v=318"></script>
-    <script src="local-llm-provider.js?v=318"></script>
-    <script src="report-workspace.js?v=318"></script>
-    <script src="canvas-organization.js?v=318"></script>
-    <script src="canvas-export.js?v=318"></script>
-    <script src="attachment-text.js?v=318"></script>
-    <script src="note-editor.js?v=318"></script>
-    <script src="app-settings.js?v=318"></script>
-    <script src="app-documentation.js?v=318"></script>
-    <script src="app-investigation-spreadsheet.js?v=318"></script>
-    <script src="app-investigation-evidence.js?v=318"></script>
-    <script src="app-canvas.js?v=318"></script>
-    <script src="app-overview.js?v=318"></script>
-    <script src="app-report-workspace.js?v=318"></script>
-    <script src="app-inspector.js?v=318"></script>
-    <script src="app-storage.js?v=318"></script>
-    <script src="app-report-export.js?v=318"></script>
-    <script src="app-document-editor.js?v=318"></script>
-    <script src="app-dual-report.js?v=318"></script>
-    <script src="app-workspaces.js?v=318"></script>
-    <script src="app-workspace-desk.js?v=318"></script>
-    <script src="app-evidence-gallery.js?v=318"></script>
-    <script src="app-case-search.js?v=318"></script>
-    <script src="app.js?v=318"></script>
+    <script src="report-pdf.js?v=319"></script>
+    <script src="profile-store.js?v=319"></script>
+    <script src="report-text.js?v=319"></script>
+    <script src="report-review.js?v=319"></script>
+    <script src="investigation-report.js?v=319"></script>
+    <script src="canvas-viewport.js?v=319"></script>
+    <script src="local-llm-provider.js?v=319"></script>
+    <script src="report-workspace.js?v=319"></script>
+    <script src="canvas-organization.js?v=319"></script>
+    <script src="canvas-export.js?v=319"></script>
+    <script src="attachment-text.js?v=319"></script>
+    <script src="note-editor.js?v=319"></script>
+    <script src="app-settings.js?v=319"></script>
+    <script src="app-documentation.js?v=319"></script>
+    <script src="app-investigation-spreadsheet.js?v=319"></script>
+    <script src="app-investigation-evidence.js?v=319"></script>
+    <script src="app-canvas.js?v=319"></script>
+    <script src="app-overview.js?v=319"></script>
+    <script src="app-report-workspace.js?v=319"></script>
+    <script src="app-inspector.js?v=319"></script>
+    <script src="app-storage.js?v=319"></script>
+    <script src="app-report-export.js?v=319"></script>
+    <script src="app-document-editor.js?v=319"></script>
+    <script src="app-dual-report.js?v=319"></script>
+    <script src="app-workspaces.js?v=319"></script>
+    <script src="app-workspace-desk.js?v=319"></script>
+    <script src="app-evidence-gallery.js?v=319"></script>
+    <script src="app-case-search.js?v=319"></script>
+    <script src="app-wiki.js?v=319"></script>
+    <script src="app.js?v=319"></script>
   </body>
 </html>
