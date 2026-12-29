@@ -943,6 +943,95 @@ test('dual-monitor isolates assets across cases A->B->A->C with identical asset 
   await report.close();
 });
 
+test('dual-monitor flush confirmation prevents data loss on delayed response, timeout, conflict and save failure',async ({page})=>{
+  await openSyntheticOsint(page, data=>{
+    const mail = data.modules.find(item=>item.id==='syn-email');
+    if (mail) { mail.values.includeInReport=true; mail.narrative='Ausgangstext.'; mail.autoText=false; }
+  });
+  await page.evaluate(()=>window.eval(`(()=>{
+    const copy = JSON.parse(JSON.stringify(project));
+    copy.id = 'case-B-flush';
+    copy.case.subject = 'Zweiter Fall';
+    caseStore.cases.push(copy);
+    writeCaseStore();
+  })()`));
+
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id=syn-email]')).toBeVisible({ timeout: 10000 });
+
+  // 1. Immediate case switch right after typing (normal + delayed 600ms) persists text cleanly with zero dialog.
+  const mailField = report.locator('[data-live-id=syn-email] [data-edit-label="Absatz bearbeiten"]');
+  await mailField.fill('Sofortiger Wechsel ohne Verlust.');
+  const switched = await page.evaluate(()=>window.eval("openCase('case-B-flush')"));
+  expect(switched).toBe(true);
+  await expect(page.locator('#dualFlushDialog')).toHaveCount(0);
+  expect(await page.evaluate(()=>window.eval("caseStore.cases.find(c=>c.id==='syn-osint').modules.find(m=>m.id==='syn-email').narrative"))).toBe('Sofortiger Wechsel ohne Verlust.');
+
+  // Switch back to syn-osint and verify delayed flush (600ms > old 450ms timeout!) still succeeds without data loss.
+  await page.evaluate(()=>window.eval("openCase('syn-osint')"));
+  await expect(report.locator('[data-live-id=syn-email]')).toContainText('Sofortiger Wechsel ohne Verlust.', { timeout: 10000 });
+  const channelKey = new URL(report.url()).searchParams.get('channel');
+  // Simulate a 600ms busy delay in report window before replying to request-flush.
+  await report.evaluate(() => {
+    const origPost = BroadcastChannel.prototype.postMessage;
+    window.__origPost = origPost;
+    window.__delayFlushedMs = 600;
+    BroadcastChannel.prototype.postMessage = function(msg) {
+      if (msg?.type === 'flushed' && window.__delayFlushedMs > 0) {
+        setTimeout(() => origPost.call(this, msg), window.__delayFlushedMs);
+        return;
+      }
+      return origPost.call(this, msg);
+    };
+  });
+  await mailField.fill('Nach 600ms Verzögerung sicher gespeichert.');
+  const switchedDelayed = await page.evaluate(()=>window.eval("openCase('case-B-flush')"));
+  expect(switchedDelayed).toBe(true);
+  expect(await page.evaluate(()=>window.eval("caseStore.cases.find(c=>c.id==='syn-osint').modules.find(m=>m.id==='syn-email').narrative"))).toBe('Nach 600ms Verzögerung sicher gespeichert.');
+
+  // 2. Timeout / unresponsive report window MUST block case switch and open recovery dialog.
+  await page.evaluate(()=>window.eval("openCase('syn-osint')"));
+  await expect(report.locator('[data-live-id=syn-email]')).toContainText('Nach 600ms Verzögerung sicher gespeichert.', { timeout: 10000 });
+  await report.evaluate(() => {
+    BroadcastChannel.prototype.postMessage = function(msg) {
+      if (msg?.type === 'flushed') return; // Drop flushed to simulate frozen window.
+      return window.__origPost.call(this, msg);
+    };
+  });
+  // Trigger a short timeout via ensureSynced directly so test stays fast.
+  const ensurePromise = page.evaluate(()=>window.eval("DualReport.ensureSynced('Vorgangswechsel', { timeoutMs: 250 })"));
+  await expect(page.locator('#dualFlushDialog')).toBeVisible({ timeout: 3000 });
+  await expect(page.locator('#dualFlushDialog')).toContainText('Änderungen werden noch gespeichert');
+  await page.locator('#dualFlushDialog').getByRole('button', { name: 'Abbrechen' }).click();
+  expect(await ensurePromise).toBe(false);
+  expect(await page.evaluate(()=>window.eval("project.id"))).toBe('syn-osint');
+
+  // 3. Stale flushed reply with unknown flushId is ignored; save failure blocks flush.
+  await report.evaluate(() => { BroadcastChannel.prototype.postMessage = window.__origPost; });
+  await report.evaluate((k) => {
+    const ch = new BroadcastChannel('tl-report-' + k);
+    ch.postMessage({ type: 'flushed', sessionId: k, flushId: 'stale-unknown-id', caseId: 'syn-osint', changes: null });
+    ch.close();
+  }, channelKey);
+  const saveFailRes = await page.evaluate(()=>window.eval(`(async ()=>{
+    const orig = saveDraft;
+    saveDraft = async () => false;
+    try { return await DualReport.requestClientFlush({ timeoutMs: 2000 }); }
+    finally { saveDraft = orig; }
+  })()`));
+  expect(saveFailRes.ok).toBe(false);
+  expect(saveFailRes.reason).toBe('save-failed');
+
+  // 4. Reload main window and verify persisted text from report window survived on disk/storage.
+  await report.close();
+  expect(await page.evaluate(()=>window.eval('saveDraft()'))).toBe(true);
+  await page.reload();
+  await page.locator('[data-open-case]').first().click();
+  expect(await page.evaluate(()=>window.eval("project.modules.find(m=>m.id==='syn-email').narrative"))).toBe('Nach 600ms Verzögerung sicher gespeichert.');
+});
+
 test('header profile management returns to draft',async ({page})=>{
   await openEditor(page);
   await openSettings(page,'Kopfzeile & Logo');

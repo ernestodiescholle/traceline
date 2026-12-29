@@ -14,7 +14,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 mod backup;
 mod case_handover;
@@ -1880,6 +1880,17 @@ async fn local_llm_test(app: AppHandle, slot: Option<String>) -> Result<String, 
     .map_err(|error| error.to_string())?
 }
 
+static ALLOW_MAIN_CLOSE: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+async fn companion_main_confirm_close(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Nur im Hauptfenster verfügbar".into());
+    }
+    ALLOW_MAIN_CLOSE.store(true, Ordering::SeqCst);
+    window.close().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn companion_report(window: tauri::WebviewWindow, channel: String) -> Result<(), String> {
     if window.label() != "main" {
@@ -1935,12 +1946,31 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                if window.label() == "report-window" {
+                    if window.app_handle().get_webview_window("main").is_some() {
+                        api.prevent_close();
+                        let _ = window
+                            .app_handle()
+                            .emit_to("main", "dual-report-close-requested", ());
+                    }
+                } else if window.label() == "main"
+                    && window.app_handle().get_webview_window("report-window").is_some()
+                    && !ALLOW_MAIN_CLOSE.swap(false, Ordering::SeqCst)
+                {
+                    api.prevent_close();
+                    let _ = window
+                        .app_handle()
+                        .emit_to("main", "dual-main-close-requested", ());
+                }
+            }
+            tauri::WindowEvent::Destroyed if window.label() == "main" => {
                 if let Some(child) = window.app_handle().get_webview_window("report-window") {
                     let _ = child.destroy();
                 }
             }
+            _ => {}
         })
         .setup(|app| {
             let path = app_storage_base(app.handle())?.join("instance.lock");
@@ -1967,6 +1997,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             companion_report,
             companion_report_focus,
+            companion_main_confirm_close,
             desktop_storage_info,
             desktop_storage_generation,
             create_full_backup,

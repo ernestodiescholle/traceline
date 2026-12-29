@@ -3220,7 +3220,7 @@ body.dual-report-client .preview-overlay { position:fixed; inset:0; }
 #dualClientBanner { position:fixed; top:0; left:0; right:0; z-index:4000; padding:8px 14px; background:#fff3d4; color:#78450a; border-bottom:1px solid #e6c677; font:13.5px system-ui; text-align:center; }
 #dualClientBanner.error { background:#fde8e8; color:#8b1c1c; border-bottom-color:#f0b5b5; }
 .dual-selection-sync { display:inline-flex; align-items:center; gap:5px; font:12.5px system-ui; white-space:nowrap; cursor:pointer; padding:2px 6px; border-radius:6px; }
-.dual-conflict-dialog { max-width:720px; width:min(720px,92vw); border:1px solid #cbd5e1; border-radius:12px; padding:18px 20px; box-shadow:0 18px 50px #0f172a33; }
+.dual-conflict-dialog, .dual-flush-dialog { max-width:720px; width:min(720px,92vw); border:1px solid #cbd5e1; border-radius:12px; padding:18px 20px; box-shadow:0 18px 50px #0f172a33; }
 .dual-conflict-list { display:flex; flex-direction:column; gap:12px; margin:12px 0 16px; max-height:60vh; overflow:auto; }
 .dual-conflict-item { border:1px solid #d6dee7; border-radius:8px; padding:10px 12px; background:#f8fafc; }
 .dual-conflict-cols { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:8px 0; }

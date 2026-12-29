@@ -301,6 +301,9 @@ async function portableProfileSnapshot(store = profileStore) {
 
 async function exportFullBackup() {
   if (!isDesktopApp) return exportCaseArchive();
+  if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) {
+    if (!await DualReport.ensureSynced("Vollsicherung erstellen")) return;
+  }
   if (fullBackupActive || importInFlight || localLlmGenerationActive || activeReportExports || activeAssetImports) { showToast("Bitte den laufenden Vorgang zuerst beenden."); return; }
   fullBackupActive = true;
   document.body.inert = true;

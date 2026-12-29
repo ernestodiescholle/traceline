@@ -433,6 +433,7 @@ const DualReport = (() => {
       popup: null,
       tick: null,
       flushWaiters: [],
+      activeFlushes: new Map(),
       pendingFocusId: focusId || selectedModuleId || null,
       closed: false,
       lastSeen: Date.now(),
@@ -481,12 +482,12 @@ const DualReport = (() => {
           expectedCaseId: project?.id || "",
           revision: state.revision,
         });
-        return;
+        return { ok: false, mismatch: true, revision: state.revision };
       }
       const patch = data.changes;
       if (!isPlainObject(patch)) {
         send({ type: "ack", opId: data.opId, revision: state.revision, applied: false });
-        return;
+        return { ok: true, applied: false, conflicts: [], revision: state.revision };
       }
       const baseRevision = Number.isInteger(data.baseRevision) ? data.baseRevision : 0;
       const force = data.force === true;
@@ -603,8 +604,9 @@ const DualReport = (() => {
         // Roll back invalid patch cleanly without losing existing assets.
         const restored = mergeHydratedAssets(normalizeProject(backup), project);
         project = restored;
-        send({ type: "error", opId: data.opId, message: errorText(error, "Änderung konnte nicht übernommen werden."), revision: state.revision });
-        return;
+        const msg = errorText(error, "Änderung konnte nicht übernommen werden.");
+        send({ type: "error", opId: data.opId, message: msg, revision: state.revision });
+        return { ok: false, error: msg, conflicts, revision: state.revision };
       }
 
       if (applied) {
@@ -636,6 +638,7 @@ const DualReport = (() => {
           conflicts,
         });
       }
+      return { ok: conflicts.length === 0, applied, conflicts, revision: state.revision };
     }
 
     async function handleRpc(data) {
@@ -753,9 +756,40 @@ const DualReport = (() => {
           handleClientPatch(data);
           break;
         case "flushed": {
-          if (data.changes) handleClientPatch({ ...data, opId: data.opId || createId() });
-          const waiters = state.flushWaiters.splice(0);
-          waiters.forEach((resolve) => resolve());
+          const waiter = data.flushId ? state.activeFlushes.get(data.flushId) : null;
+          if (!waiter) break;
+          state.activeFlushes.delete(data.flushId);
+          clearTimeout(waiter.timer);
+          if (data.caseId !== project?.id) {
+            waiter.resolve({ ok: false, reason: "mismatch", message: "Der Vorgang im Berichtsfenster stimmt nicht mehr mit dem Hauptfenster überein." });
+            break;
+          }
+          if (data.hasOpenConflict) {
+            waiter.resolve({ ok: false, reason: "conflict", message: "Im Berichtsfenster ist noch ein offener Konflikt zu klären." });
+            break;
+          }
+          if (data.changes) {
+            const patchRes = handleClientPatch({ ...data, opId: data.opId || createId() });
+            if (patchRes?.mismatch) {
+              waiter.resolve({ ok: false, reason: "mismatch", message: "Änderung gehörte zu einem anderen Vorgang und wurde abgewiesen." });
+              break;
+            }
+            if (patchRes?.error) {
+              waiter.resolve({ ok: false, reason: "error", message: patchRes.error });
+              break;
+            }
+            if (patchRes?.conflicts?.length) {
+              waiter.resolve({ ok: false, reason: "conflict", message: "Gleichzeitige Änderung erkannt – bitte zuerst den Konflikt im Berichtsfenster klären." });
+              break;
+            }
+          }
+          const saved = await saveDraft();
+          if (!saved) {
+            waiter.resolve({ ok: false, reason: "save-failed", message: "Die Änderungen konnten im Hauptfenster nicht gespeichert werden." });
+            break;
+          }
+          send({ type: "flush-confirmed", flushId: data.flushId, caseId: project.id, revision: state.revision });
+          waiter.resolve({ ok: true, reason: "ok", revision: state.revision });
           break;
         }
         case "history": {
@@ -844,6 +878,11 @@ const DualReport = (() => {
     window.removeEventListener("pagehide", handleMainPageHide);
     const waiters = state.flushWaiters.splice(0);
     waiters.forEach((resolve) => resolve());
+    for (const [, waiter] of state.activeFlushes) {
+      clearTimeout(waiter.timer);
+      waiter.resolve({ ok: false, reason: "closed", message: "Das Berichtsfenster wurde geschlossen." });
+    }
+    state.activeFlushes.clear();
     if (notify) {
       try { state.bus.postMessage({ type: "host-closing", sessionId: state.key }); } catch {}
       if (isDesktopApp) desktopInvoke("companion_report", { channel: "" }).catch(() => {});
@@ -892,14 +931,136 @@ const DualReport = (() => {
     } catch {}
   }
 
-  async function requestClientFlush(timeoutMs = 450) {
-    if (!host || isClient) return;
-    await new Promise((resolve) => {
-      const done = () => { clearTimeout(timer); resolve(); };
-      const timer = setTimeout(done, timeoutMs);
-      host.flushWaiters.push(done);
-      try { host.bus.postMessage({ type: "request-flush", sessionId: host.key }); } catch { done(); }
+  async function requestClientFlush(options = {}) {
+    const { timeoutMs = 6000, reason = "" } = typeof options === "number" ? { timeoutMs: options } : (options || {});
+    if (!host || isClient) return { ok: true, reason: "no-host" };
+    if (host.popup?.closed) {
+      closeHost(false);
+      return { ok: false, reason: "closed", message: "Das Berichtsfenster ist nicht mehr erreichbar." };
+    }
+    const state = host;
+    const flushId = createId();
+    const caseId = project?.id || "";
+    return await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (!state.activeFlushes.delete(flushId)) return;
+        resolve({
+          ok: false,
+          reason: "timeout",
+          message: "Das Berichtsfenster hat noch nicht alle Änderungen übertragen. Der aktuelle Vorgang bleibt geöffnet, damit keine Eingaben verloren gehen.",
+        });
+      }, timeoutMs);
+      state.activeFlushes.set(flushId, { resolve, timer });
+      try {
+        state.bus.postMessage({ type: "request-flush", sessionId: state.key, flushId, caseId, reason });
+      } catch {
+        clearTimeout(timer);
+        state.activeFlushes.delete(flushId);
+        resolve({ ok: false, reason: "error", message: "Das Berichtsfenster konnte nicht erreicht werden." });
+      }
     });
+  }
+
+  function focusReportWindow() {
+    if (!host || isClient) return;
+    if (isDesktopApp) desktopInvoke("companion_report_focus").catch(() => {});
+    else host.popup?.focus?.();
+  }
+
+  function showFlushRecoveryDialog(result, actionLabel) {
+    return new Promise((resolve) => {
+      document.getElementById("dualFlushDialog")?.remove();
+      const dialog = document.createElement("dialog");
+      dialog.id = "dualFlushDialog";
+      dialog.className = "dual-flush-dialog";
+      const heading = document.createElement("h3");
+      heading.textContent = result.reason === "conflict"
+        ? "Offener Konflikt im Berichtsfenster"
+        : result.reason === "save-failed"
+          ? "Speichern fehlgeschlagen"
+          : "Änderungen werden noch gespeichert";
+      const body = document.createElement("p");
+      body.textContent = result.message || "Das Berichtsfenster hat noch nicht alle Änderungen übertragen. Der aktuelle Vorgang bleibt geöffnet, damit keine Eingaben verloren gehen.";
+      const actions = document.createElement("div");
+      actions.className = "dual-conflict-actions";
+      const finish = (choice) => { dialog.close(); dialog.remove(); resolve(choice); };
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "button primary small";
+      retryBtn.textContent = "Erneut versuchen";
+      retryBtn.onclick = () => finish("retry");
+      const focusBtn = document.createElement("button");
+      focusBtn.type = "button";
+      focusBtn.className = "button secondary small";
+      focusBtn.textContent = "Zum Bericht";
+      focusBtn.onclick = () => { focusReportWindow(); finish("focus"); };
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "button secondary small";
+      cancelBtn.textContent = "Abbrechen";
+      cancelBtn.onclick = () => finish("cancel");
+      actions.append(retryBtn, focusBtn, cancelBtn);
+      if (result.reason === "timeout" || result.reason === "closed") {
+        const forceBtn = document.createElement("button");
+        forceBtn.type = "button";
+        forceBtn.className = "button danger small";
+        forceBtn.textContent = "Ohne Berichtsfenster fortfahren";
+        forceBtn.onclick = async () => {
+          const ok = await confirmAction(`Das Berichtsfenster reagiert nicht. Möchtest du „${actionLabel}“ wirklich ohne Bestätigung aus dem Berichtsfenster fortsetzen? Nicht übertragene Eingaben im Berichtsfenster können verloren gehen.`);
+          if (ok) finish("force");
+        };
+        actions.append(forceBtn);
+      }
+      dialog.addEventListener("cancel", (e) => { e.preventDefault(); finish("cancel"); });
+      dialog.append(heading, body, actions);
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+
+  async function ensureSynced(actionLabel = "Vorgangswechsel", { timeoutMs = 6000, interactive = true } = {}) {
+    if (!host || isClient) return true;
+    while (host) {
+      const result = await requestClientFlush({ timeoutMs, reason: actionLabel });
+      if (result.ok) return true;
+      if (!interactive) return false;
+      const choice = await showFlushRecoveryDialog(result, actionLabel);
+      if (choice === "retry") continue;
+      if (choice === "force") {
+        closeHost(true);
+        return true;
+      }
+      return false;
+    }
+    return true;
+  }
+
+  async function handleNativeReportCloseRequest() {
+    if (!host || isClient) {
+      if (isDesktopApp) await desktopInvoke("companion_report", { channel: "" }).catch(() => {});
+      return;
+    }
+    const ok = await ensureSynced("Berichtsfenster schließen");
+    if (ok) closeHost(true);
+  }
+
+  async function handleNativeMainCloseRequest() {
+    if (isClient) return;
+    const ok = host ? await ensureSynced("TraceLine beenden") : await saveDraft();
+    if (!ok) return;
+    if (host) closeHost(true);
+    if (isDesktopApp) await desktopInvoke("companion_main_confirm_close").catch(() => {});
+  }
+
+  if (!isClient && typeof window !== "undefined") {
+    const bindNativeClose = () => {
+      const listen = window.__TAURI__?.event?.listen;
+      if (typeof listen !== "function") return;
+      listen("dual-report-close-requested", () => { void handleNativeReportCloseRequest(); }).catch(() => {});
+      listen("dual-main-close-requested", () => { void handleNativeMainCloseRequest(); }).catch(() => {});
+    };
+    if (document.readyState === "loading") window.addEventListener("DOMContentLoaded", bindNativeClose, { once: true });
+    else bindNativeClose();
   }
 
   function notifyHostCaseSwitched() {
@@ -1124,6 +1285,8 @@ const DualReport = (() => {
       baseSnap: null,
       inFlightOp: null,
       pendingFlush: false,
+      pendingFlushRequests: [],
+      pendingFlushSnaps: new Map(),
       patchTimer: null,
       assetCache: new Map(),
       rpcWaiters: new Map(),
@@ -1164,6 +1327,27 @@ const DualReport = (() => {
       });
     }
 
+    function fulfillPendingFlushRequests() {
+      if (!client || client.inFlightOp || !client.pendingFlushRequests.length) return;
+      const queued = client.pendingFlushRequests.splice(0);
+      for (const req of queued) {
+        clearTimeout(client.patchTimer);
+        client.patchTimer = null;
+        const snap = project && client.baseSnap && project.id === client.caseId ? stripBinaries(project) : null;
+        const diff = snap ? buildProjectDelta(client.baseSnap, snap) : { hasChanges: false };
+        if (diff.hasChanges && req.flushId) client.pendingFlushSnaps.set(req.flushId, snap);
+        send({
+          type: "flushed",
+          flushId: req.flushId,
+          caseId: client.caseId,
+          baseRevision: client.revision,
+          opId: createId(),
+          hasChanges: diff.hasChanges,
+          changes: diff.hasChanges ? diff.delta : null,
+          hasOpenConflict: Boolean(document.getElementById("dualConflictDialog")),
+        });
+      }
+    }
     client.queuePatch = (immediate = false) => {
       clearTimeout(client.patchTimer);
       if (immediate) sendQueuedPatch();
@@ -1318,7 +1502,8 @@ const DualReport = (() => {
             }
             client.optimisticSnap = null;
             client.revision = Math.max(client.revision, data.revision || client.revision);
-            if (client.pendingFlush) sendQueuedPatch();
+            if (client.pendingFlushRequests.length) fulfillPendingFlushRequests();
+            else if (client.pendingFlush) sendQueuedPatch();
           }
           break;
         case "delta": {
@@ -1351,25 +1536,30 @@ const DualReport = (() => {
           if (Array.isArray(data.conflicts) && data.conflicts.length) {
             showConflictDialog(data.conflicts, data.revision);
           }
+          fulfillPendingFlushRequests();
           break;
         case "case-mismatch":
           client.inFlightOp = null;
           client.optimisticSnap = null;
+          client.pendingFlushRequests.length = 0;
+          client.pendingFlushSnaps.clear();
           showToast("Der Vorgang wurde im Hauptfenster gewechselt. Ungesicherte Änderung wurde nicht auf den falschen Vorgang angewendet.");
           send({ type: "client-ready" });
           break;
         case "request-flush": {
           clearTimeout(client.patchTimer);
           client.patchTimer = null;
-          const snap = project && client.baseSnap && project.id === client.caseId ? stripBinaries(project) : null;
-          const diff = snap ? buildProjectDelta(client.baseSnap, snap) : { hasChanges: false };
-          send({
-            type: "flushed",
-            caseId: client.caseId,
-            baseRevision: client.revision,
-            changes: diff.hasChanges ? diff.delta : null,
-          });
-          if (diff.hasChanges) client.baseSnap = snap;
+          client.pendingFlushRequests.push({ flushId: data.flushId || "", caseId: data.caseId || "" });
+          if (!client.inFlightOp) fulfillPendingFlushRequests();
+          break;
+        }
+        case "flush-confirmed": {
+          const confirmedSnap = data.flushId ? client.pendingFlushSnaps.get(data.flushId) : null;
+          if (data.flushId) client.pendingFlushSnaps.delete(data.flushId);
+          if (confirmedSnap && data.caseId === client.caseId) {
+            client.baseSnap = confirmedSnap;
+          }
+          client.revision = Math.max(client.revision, data.revision || client.revision);
           break;
         }
         case "profiles-updated":
@@ -1499,6 +1689,8 @@ const DualReport = (() => {
     notifyHostCaseSwitched,
     notifyHostProfilesUpdated,
     requestClientFlush,
+    ensureSynced,
+    focusReportWindow,
     selectFromCanvas,
     selectFromReport,
     getSelectionSync: () => client ? client.selectionSync : (host ? host.selectionSync : loadSelectionSync()),

@@ -3634,12 +3634,12 @@ async function showDashboard() {
     return;
   }
   if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) {
-    await DualReport.requestClientFlush();
+    if (!await DualReport.ensureSynced("Wechsel zur Vorgangsübersicht")) return false;
   }
   const token = ++caseNavigationToken;
   previewLoadToken++;
   if (reportRedactionSession?.active) reportRedactionSession.cancelRequested = true;
-  if (!await saveDraft() || caseNavigationToken !== token) return;
+  if (!await saveDraft() || caseNavigationToken !== token) return false;
   if (!projectIsDetached) releasePersistedAssetData(project);
   DocumentEditor.close();
   elements.previewOverlay.hidden = true;
@@ -3672,7 +3672,7 @@ function showWorkarea() {
 
 async function openCase(id) {
   if (typeof DualReport !== "undefined" && DualReport.isHostOpen() && project?.id !== id) {
-    await DualReport.requestClientFlush();
+    if (!await DualReport.ensureSynced("Vorgangswechsel")) return false;
   }
   const token = ++caseNavigationToken;
   const workspaceId = activeWorkspaceId;
