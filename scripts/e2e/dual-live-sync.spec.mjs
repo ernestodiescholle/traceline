@@ -1075,3 +1075,54 @@ test('v321: report toolbar never clips, Aktionen stays single-line, and manual e
   await diffDetails.evaluate((el) => { el.open = true; });
   await expect(diffDetails).toContainText('ManuellGetipptXYZ');
 });
+
+test('v322: unchecking Im Bericht ausgeben in Canvas Details updates Dual Report even when caret rested in that section', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const email = data.modules.find((m) => m.id === 'syn-email');
+    email.values.includeInReport = true;
+    email.narrative = 'E-Mail-Abschnitt für Zweimonitortest.';
+  });
+
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popupPromise;
+  await expect(report.locator('[data-live-id="syn-email"]')).toBeVisible({ timeout: 10000 });
+  await report.locator('#documentActions button', { hasText: 'Gliederung' }).click();
+  await expect(report.locator('#documentOutline [data-target="syn-email"]')).toBeVisible();
+
+  // Place caret inside syn-email in the report window, then simulate OS focus moving to the Canvas window.
+  const reportField = report.locator('[data-live-id="syn-email"] [data-edit-label="Absatz bearbeiten"]');
+  await reportField.click();
+  await expect(reportField).toBeFocused();
+  await report.evaluate(() => {
+    window.__origHasFocus322 = document.hasFocus.bind(document);
+    document.hasFocus = () => false;
+  });
+
+  // Uncheck "Im Bericht ausgeben" in Canvas Details -> Report tab.
+  await page.locator('[data-graph-node="syn-email"]').click();
+  await page.locator('#toggleInspectorPanelButton').click();
+  await page.locator('#inspector [data-inspector-tab="report"]').click();
+  const toggle = page.locator('#includeInReportCheckbox');
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+
+  await expect(report.locator('[data-live-id="syn-email"]')).toHaveCount(0, { timeout: 5000 });
+  await expect(report.locator('#documentOutline [data-target="syn-email"]')).toHaveCount(0);
+
+  // Re-check "Im Bericht ausgeben" -> section immediately returns in the report window.
+  await toggle.check();
+  await expect(report.locator('[data-live-id="syn-email"]')).toBeVisible({ timeout: 5000 });
+  await expect(report.locator('#documentOutline [data-target="syn-email"]')).toBeVisible();
+
+  // Also when the report window still reports hasFocus() === true with caret inside syn-email.
+  await report.locator('[data-live-id="syn-email"] [data-edit-label="Absatz bearbeiten"]').click();
+  await report.evaluate(() => { document.hasFocus = window.__origHasFocus322; });
+  await toggle.uncheck();
+  await expect(report.locator('[data-live-id="syn-email"]')).toHaveCount(0, { timeout: 5000 });
+  await expect(report.locator('#documentOutline [data-target="syn-email"]')).toHaveCount(0);
+
+  const closedPromise = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closedPromise;
+});

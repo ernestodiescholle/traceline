@@ -1115,8 +1115,10 @@ function renderInspector() {
   reportCheckboxes.forEach((checkbox) => checkbox.addEventListener("change", () => {
     module.values.includeInReport = checkbox.checked;
     reportCheckboxes.forEach((item) => { item.checked = checkbox.checked; });
+    lastHistoryAt = 0;
     renderWorkContent();
     scheduleSave();
+    if (typeof DocumentEditor !== "undefined") DocumentEditor.saved?.(true);
   }));
 
   elements.inspector.querySelector("#docCardReportCheckbox")?.addEventListener("change", event => setDocCardInReport(module, event.target.checked));

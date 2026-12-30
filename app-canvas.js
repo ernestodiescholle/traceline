@@ -1153,6 +1153,7 @@ function renderCanvas() {
       const module = project.modules.find((item) => item.id === button.dataset.toggleNodeReport);
       if (!module) return;
       module.values.includeInReport = module.values.includeInReport === false;
+      lastHistoryAt = 0;
       renderCanvas();
       if (selectedModuleId === module.id) renderInspector();
       scheduleSave();

@@ -332,8 +332,7 @@ const DocumentEditor = (() => {
     session.revision++;
     const viewport = paper().parentElement;
     const edge = viewport.getBoundingClientRect().top;
-    const anchor = [...session.blocks].find(([,el]) => el.getBoundingClientRect().bottom > edge);
-    const top = anchor?.[1].getBoundingClientRect().top;
+    const anchors = [...session.blocks].filter(([,el]) => el.getBoundingClientRect().bottom > edge).map(([k,el]) => [k, el.getBoundingClientRect().top]);
     const old = session.blocks;
     session.blocks = new Map();
     const data = collectReportData();
@@ -350,7 +349,8 @@ const DocumentEditor = (() => {
     }
     paper().replaceChildren(...stage.childNodes);
     bindPaper(data);
-    if (anchor && session.blocks.has(anchor[0])) viewport.scrollTop += session.blocks.get(anchor[0]).getBoundingClientRect().top-top;
+    const kept = anchors.find(([k]) => session.blocks.has(k));
+    if (kept) viewport.scrollTop += session.blocks.get(kept[0]).getBoundingClientRect().top - kept[1];
     session.updateCheck?.();
     renderPreviewReview(session.direct);
     if (session.blocks.has(id || session.id)) focusModule(id || session.id, !!id, { broadcast: false });
@@ -2052,7 +2052,7 @@ const DocumentEditor = (() => {
   function syncRemote(result) {
     if (!active()) return;
     if (result && Object.hasOwn(result, 'logo')) session.logo = result.logo;
-    const typing = editing();
+    const typing = editing() && !(typeof DualReport !== 'undefined' && DualReport.isClient && !document.hasFocus());
     if (session.side?.id && !project.modules.some(m => m.id === session.side.id)) {
       closeSide();
     }
@@ -2070,13 +2070,13 @@ const DocumentEditor = (() => {
       const stageSection = stage.querySelectorAll(':scope > .report-section')[3];
       const fresh = stageSection?.querySelectorAll('article') || [];
       const freshById = new Map(data.reportParagraphs.map((row, idx) => [row.id, { row, node: fresh[idx], index: idx }]));
-      const expectedIds = new Set(data.reportParagraphs.map(row => row.id));
-      // Remove excluded/deleted blocks other than the active one.
+      const expectedIds = new Set(reportIncludedModules().map(m => m.id));
+      // Remove excluded/deleted blocks immediately, even if the caret rested inside them.
       for (const [id, old] of [...session.blocks.entries()]) {
-        if (id === activeId) continue;
         if (!expectedIds.has(id)) {
           old.remove();
           session.blocks.delete(id);
+          if (session.id === id) session.id = null;
         }
       }
       // Update existing blocks or insert newly included/added blocks in order.
