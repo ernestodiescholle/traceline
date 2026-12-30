@@ -1213,8 +1213,9 @@ test('v324: report window closes cleanly from Dashboard, loads another case, and
     field.focus();
     field.textContent = 'Geretteter Text V324.';
     field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    // Trigger close immediately before the 80 ms autosave timer fires to exercise the host-side flush mismatch path deterministically.
+    document.getElementById('closePreviewButton').click();
   });
-  await reportC.locator('#closePreviewButton').click();
   const dialog = page.locator('#dualFlushDialog');
   await expect(dialog).toBeVisible({ timeout: 8000 });
   await expect(dialog.getByRole('button', { name: 'Verknüpften Vorgang öffnen' })).toBeVisible();
@@ -1227,4 +1228,137 @@ test('v324: report window closes cleanly from Dashboard, loads another case, and
   await reportC.locator('#closePreviewButton').click();
   await closedC;
   await expect.poll(() => page.evaluate(() => window.eval("project.modules.find(m => m.id === 'b-mail').narrative"))).toContain('Geretteter Text V324.');
+});
+
+
+test('v325: autosave case-mismatch protects unsaved draft and supports reopen or confirmed discard', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const email = data.modules.find((m) => m.id === 'syn-email');
+    email.values.includeInReport = true;
+    email.narrative = 'Vorgang A Text.';
+  });
+
+  await page.evaluate(() => {
+    window.eval(`(() => {
+      const b = normalizeProject({
+        id: 'syn-osint-b', version: 6, mode: 'osint',
+        case: { caseNumber: 'QA-SYN-B', subject: 'Zweiter Vorgang', date: '2026-09-04' },
+        modules: [{ id: 'b-mail', type: 'email', narrative: 'Vorgang B Text.', autoText: false, values: { email: 'b@example.org', includeInReport: true }, images: [], attachments: [] }],
+        canvas: { coordinateVersion: 2, positions: { 'b-mail': { x: 0, y: 0 } }, connections: [], groups: [] },
+      });
+      caseStore.cases.push(b);
+      persistCaseStore();
+    })()`);
+  });
+
+  const popup = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popup;
+  await expect(report.locator('[data-live-id="syn-email"]')).toBeVisible({ timeout: 10000 });
+
+  // 1. Switch host A -> B while dropping the case-switched notification to report window.
+  await page.evaluate(() => {
+    window.eval(`(() => {
+      const origPost = BroadcastChannel.prototype.postMessage;
+      BroadcastChannel.prototype.postMessage = function(msg) {
+        if (msg?.type === 'case-switched') return;
+        return origPost.call(this, msg);
+      };
+      window.__restorePostV325 = () => { BroadcastChannel.prototype.postMessage = origPost; };
+    })()`);
+    return window.eval("openCase('syn-osint-b')");
+  });
+  await page.evaluate(() => window.eval('window.__restorePostV325?.(); delete window.__restorePostV325;'));
+  await expect.poll(() => page.evaluate(() => window.eval('project.id'))).toBe('syn-osint-b');
+
+  // Simulate lock expiry in report window (e.g. after 15s flush lock timeout).
+  await page.evaluate(() => window.eval("DualReport.unlockClientFlush()"));
+  await expect.poll(() => report.evaluate(() => !document.getElementById('previewOverlay').inert)).toBe(true);
+
+  // Type in Case A inside report window; autosave sends patch -> host responds case-mismatch.
+  await report.evaluate(() => {
+    const field = document.querySelector('[data-live-id="syn-email"] [data-edit-label="Absatz bearbeiten"]');
+    field.focus();
+    field.textContent = 'Geretteter Autosave-Entwurf V325.';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+
+  const mismatchDialog = report.locator('#dualMismatchDialog');
+  await expect(mismatchDialog).toBeVisible({ timeout: 8000 });
+  await expect(mismatchDialog.getByRole('button', { name: 'Verknüpften Vorgang öffnen' })).toBeVisible();
+  await expect(report.locator('[data-live-id="syn-email"] [data-edit-label="Absatz bearbeiten"]')).toContainText('Geretteter Autosave-Entwurf V325.');
+  await expect(report.locator('#dualClientBanner')).toBeVisible();
+  // Case B must remain untouched.
+  expect(await page.evaluate(() => window.eval("project.modules.find(m => m.id === 'b-mail').narrative"))).toBe('Vorgang B Text.');
+
+  // Click "Verknüpften Vorgang öffnen" -> host switches back to Case A, draft is saved immediately into Case A.
+  await mismatchDialog.getByRole('button', { name: 'Verknüpften Vorgang öffnen' }).click();
+  await expect(mismatchDialog).toHaveCount(0);
+  await expect(report.locator('#dualClientBanner')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.eval('project.id'))).toBe('syn-osint');
+  await expect.poll(() => page.evaluate(() => window.eval("project.modules.find(m => m.id === 'syn-email').narrative"))).toContain('Geretteter Autosave-Entwurf V325.');
+  await expect.poll(() => page.evaluate(() => window.eval("caseStore.cases.find(c => c.id === 'syn-osint-b').modules.find(m => m.id === 'b-mail').narrative"))).toBe('Vorgang B Text.');
+
+  // Verify persistence in stored CASE_STORE_KEY after immediate save.
+  await expect.poll(() => page.evaluate(() => window.eval(`(() => {
+    const raw = localStorage.getItem(CASE_STORE_KEY) || '';
+    if (!raw) return '';
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed.cases?.find(c => c.id === 'syn-osint')?.modules?.find(m => m.id === 'syn-email')?.narrative || '';
+    } catch { return ''; }
+  })()`))).toContain('Geretteter Autosave-Entwurf V325.');
+  expect(await page.evaluate(() => window.eval(`(() => {
+    const parsed = JSON.parse(localStorage.getItem(CASE_STORE_KEY) || '{}');
+    return parsed.cases?.find(c => c.id === 'syn-osint-b')?.modules?.find(m => m.id === 'b-mail')?.narrative || '';
+  })()`))).toBe('Vorgang B Text.');
+
+  // 2. Test "Im Bericht bleiben", banner recovery, and confirmed discard.
+  await page.evaluate(() => {
+    window.eval(`(() => {
+      const origPost = BroadcastChannel.prototype.postMessage;
+      BroadcastChannel.prototype.postMessage = function(msg) {
+        if (msg?.type === 'case-switched') return;
+        return origPost.call(this, msg);
+      };
+      window.__restorePostV325b = () => { BroadcastChannel.prototype.postMessage = origPost; };
+    })()`);
+    return window.eval("openCase('syn-osint-b')");
+  });
+  await page.evaluate(() => window.eval('window.__restorePostV325b?.(); delete window.__restorePostV325b;'));
+  await expect.poll(() => page.evaluate(() => window.eval('project.id'))).toBe('syn-osint-b');
+  await page.evaluate(() => window.eval('DualReport.unlockClientFlush()'));
+  await expect.poll(() => report.evaluate(() => !document.getElementById('previewOverlay').inert)).toBe(true);
+
+  await report.evaluate(() => {
+    const field = document.querySelector('[data-live-id="syn-email"] [data-edit-label="Absatz bearbeiten"]');
+    field.focus();
+    field.textContent = 'Verworfener Testtext V325.';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+
+  await expect(mismatchDialog).toBeVisible({ timeout: 8000 });
+  await mismatchDialog.getByRole('button', { name: 'Im Bericht bleiben' }).click();
+  await expect(mismatchDialog).toHaveCount(0);
+  await expect(report.locator('[data-live-id="syn-email"] [data-edit-label="Absatz bearbeiten"]')).toContainText('Verworfener Testtext V325.');
+  await expect(report.locator('#dualClientBanner')).toBeVisible();
+
+  // Wait longer than 1 ping cycle (>3s) to ensure pong does NOT clear the protection banner.
+  await report.waitForTimeout(3400);
+  await expect(report.locator('#dualClientBanner')).toBeVisible();
+
+  // Reopen recovery dialog via banner action button and confirm discard.
+  await report.locator('#dualClientBanner').getByRole('button', { name: 'Vorgang wiederherstellen' }).click();
+  await expect(mismatchDialog).toBeVisible();
+  report.once('dialog', (d) => d.accept());
+  await mismatchDialog.getByRole('button', { name: 'Entwurf verwerfen und aktuellen Vorgang laden' }).click();
+
+  await expect(report.locator('[data-live-id="b-mail"]')).toBeVisible({ timeout: 10000 });
+  await expect(report.locator('#dualClientBanner')).toHaveCount(0);
+  expect(await page.evaluate(() => window.eval("project.modules.find(m => m.id === 'b-mail').narrative"))).toBe('Vorgang B Text.');
+  expect(await page.evaluate(() => window.eval("caseStore.cases.find(c => c.id === 'syn-osint').modules.find(m => m.id === 'syn-email').narrative"))).toContain('Geretteter Autosave-Entwurf V325.');
+
+  const closed = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closed;
 });

@@ -478,12 +478,19 @@ const DualReport = (() => {
     }
 
     function handleClientPatch(data) {
-      if (data.caseId !== project?.id) {
+      const workspaceMismatch = data.workspaceId !== undefined && String(data.workspaceId || "") !== String(state.workspaceId || "");
+      if (!state.caseId || !project || data.caseId !== state.caseId || data.caseId !== project.id || workspaceMismatch) {
+        const linkedCase = data.caseId
+          ? caseStore?.cases?.find?.((c) => c.id === data.caseId && !c.trashed && caseWorkspaceId(c) === activeWorkspaceId && (data.workspaceId === undefined || String(c.workspaceId || "") === String(data.workspaceId || "")))
+          : null;
         send({
           type: "case-mismatch",
           opId: data.opId,
-          rejectedCaseId: data.caseId,
-          expectedCaseId: project?.id || "",
+          rejectedCaseId: data.caseId || "",
+          rejectedWorkspaceId: String(data.workspaceId ?? ""),
+          expectedCaseId: state.caseId || "",
+          expectedWorkspaceId: String(state.workspaceId || ""),
+          canOpenLinkedCase: Boolean(linkedCase && linkedCase.mode !== "documentation"),
           revision: state.revision,
         });
         return { ok: false, mismatch: true, revision: state.revision };
@@ -588,6 +595,7 @@ const DualReport = (() => {
             suppressLocalSync = true;
             try {
               scheduleSave();
+              if (data.saveImmediate === true) void saveDraft();
             } finally {
               suppressLocalSync = false;
             }
@@ -842,8 +850,8 @@ const DualReport = (() => {
       if (!state.clientConnected) return;
       switch (data.type) {
         case "ping":
-          send({ type: "pong", revision: state.revision, caseId: project?.id || "" });
-          if (!data.inFlight && project && data.caseId === project.id && Number.isInteger(data.clientRevision) && data.clientRevision < state.revision) {
+          send({ type: "pong", revision: state.revision, caseId: state.caseId || "" });
+          if (!data.inFlight && state.caseId && project && data.caseId === state.caseId && data.caseId === project.id && Number.isInteger(data.clientRevision) && data.clientRevision < state.revision) {
             sendSnapshot("resync");
           }
           break;
@@ -923,8 +931,20 @@ const DualReport = (() => {
           break;
         }
         case "history": {
-          if (data.caseId !== project?.id) {
-            send({ type: "case-mismatch", expectedCaseId: project?.id || "", rejectedCaseId: data.caseId, revision: state.revision });
+          const workspaceMismatch = data.workspaceId !== undefined && String(data.workspaceId || "") !== String(state.workspaceId || "");
+          if (!state.caseId || !project || data.caseId !== state.caseId || data.caseId !== project.id || workspaceMismatch) {
+            const linkedCase = data.caseId
+              ? caseStore?.cases?.find?.((c) => c.id === data.caseId && !c.trashed && caseWorkspaceId(c) === activeWorkspaceId && (data.workspaceId === undefined || String(c.workspaceId || "") === String(data.workspaceId || "")))
+              : null;
+            send({
+              type: "case-mismatch",
+              rejectedCaseId: data.caseId || "",
+              rejectedWorkspaceId: String(data.workspaceId ?? ""),
+              expectedCaseId: state.caseId || "",
+              expectedWorkspaceId: String(state.workspaceId || ""),
+              canOpenLinkedCase: Boolean(linkedCase && linkedCase.mode !== "documentation"),
+              revision: state.revision,
+            });
             return;
           }
           if (applyingHistory) return;
@@ -933,6 +953,45 @@ const DualReport = (() => {
           state.revision++;
           state.fieldVersions.clear();
           sendSnapshot("history");
+          break;
+        }
+        case "open-linked-case": {
+          const requestedCaseId = String(data.caseId || "");
+          const linkedCase = requestedCaseId
+            ? caseStore?.cases?.find?.((c) => c.id === requestedCaseId && !c.trashed && caseWorkspaceId(c) === activeWorkspaceId && (data.workspaceId === undefined || String(c.workspaceId || "") === String(data.workspaceId || "")) && c.mode !== "documentation")
+            : null;
+          if (!linkedCase) {
+            send({
+              type: "linked-case-unavailable",
+              caseId: requestedCaseId,
+              workspaceId: String(data.workspaceId ?? ""),
+              message: "Der verknüpfte Vorgang ist im aktuellen Arbeitsbereich nicht mehr verfügbar.",
+            });
+            break;
+          }
+          const alreadyOpen = !elements.caseWorkarea?.hidden && project?.id === linkedCase.id;
+          const opened = alreadyOpen ? true : await openCase(linkedCase.id, { skipDualSync: true, skipDualNotify: true });
+          if (opened && host === state && !state.closed && project?.id === linkedCase.id) {
+            state.caseId = project.id;
+            state.workspaceId = String(project.workspaceId || "");
+            state.baseSnap = stripBinaries(project);
+            state.fieldVersions.clear();
+            state.revision++;
+            send({
+              type: "linked-case-reopened",
+              caseId: project.id,
+              workspaceId: state.workspaceId,
+              revision: state.revision,
+            });
+            showToast("Verknüpfter Vorgang geöffnet. Änderungen im Berichtsfenster bleiben erhalten.");
+          } else if (host === state && !state.closed) {
+            send({
+              type: "linked-case-unavailable",
+              caseId: requestedCaseId,
+              workspaceId: String(data.workspaceId ?? ""),
+              message: "Der verknüpfte Vorgang konnte im Hauptfenster nicht geöffnet werden.",
+            });
+          }
           break;
         }
         case "select": {
@@ -1229,6 +1288,16 @@ const DualReport = (() => {
           host.workspaceId = String(project.workspaceId || "");
           host.baseSnap = stripBinaries(project);
           host.fieldVersions.clear();
+          host.revision++;
+          try {
+            host.bus.postMessage({
+              type: "linked-case-reopened",
+              sessionId: host.key,
+              caseId: project.id,
+              workspaceId: host.workspaceId,
+              revision: host.revision,
+            });
+          } catch {}
           showToast("Verknüpfter Vorgang geöffnet. Änderungen im Berichtsfenster bleiben erhalten.");
         }
         return false;
@@ -1342,9 +1411,13 @@ const DualReport = (() => {
   }
 
   // ==================== CLIENT (REPORT WINDOW) ====================
-  function showClientBanner(text, isError = false) {
+  function showClientBanner(text, isError = false, action = null) {
     let banner = document.getElementById("dualClientBanner");
-    if (!text) { banner?.remove(); return; }
+    if (!text) {
+      if (client?.mismatchProtected) return;
+      banner?.remove();
+      return;
+    }
     if (!banner) {
       banner = document.createElement("div");
       banner.id = "dualClientBanner";
@@ -1352,7 +1425,18 @@ const DualReport = (() => {
       document.body.prepend(banner);
     }
     banner.classList.toggle("error", isError);
-    banner.textContent = text;
+    banner.replaceChildren();
+    const span = document.createElement("span");
+    span.textContent = text;
+    banner.append(span);
+    if (action && typeof action.onClick === "function" && action.label) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "button secondary small";
+      btn.textContent = action.label;
+      btn.onclick = action.onClick;
+      banner.append(btn);
+    }
   }
 
   function showConflictDialog(conflicts, revision) {
@@ -1485,7 +1569,7 @@ const DualReport = (() => {
   }
 
   function sendPatchImmediate(delta, { force = false, baseRevision = client?.revision } = {}) {
-    if (!client || !project) return;
+    if (!client || !project || client.mismatchProtected) return;
     const opId = createId();
     client.inFlightOp = opId;
     try {
@@ -1493,6 +1577,7 @@ const DualReport = (() => {
         type: "patch",
         sessionId: client.key,
         caseId: project.id,
+        workspaceId: client.workspaceId,
         baseRevision: baseRevision ?? client.revision,
         opId,
         force,
@@ -1527,6 +1612,9 @@ const DualReport = (() => {
       flushLocked: false,
       flushLockId: "",
       flushLockTimer: null,
+      mismatchProtected: false,
+      mismatchInfo: null,
+      discardAuthorized: false,
       patchTimer: null,
       assetCache: new Map(),
       rpcWaiters: new Map(),
@@ -1599,8 +1687,104 @@ const DualReport = (() => {
       return out;
     }
 
-    function sendQueuedPatch() {
-      if (!client || !project || !client.baseSnap || project.id !== client.caseId) return;
+    function hasUnsavedLocalDraft() {
+      return Boolean(
+        project && client?.baseSnap && client.caseId && project.id === client.caseId
+        && buildProjectDelta(client.baseSnap, stripBinaries(project)).hasChanges
+      );
+    }
+
+    function closeMismatchDialog() {
+      document.getElementById("dualMismatchDialog")?.remove();
+    }
+
+    function showMismatchRecoveryDialog(info = {}) {
+      if (!client) return;
+      client.mismatchProtected = true;
+      client.mismatchInfo = {
+        expectedCaseId: info.expectedCaseId ?? client.mismatchInfo?.expectedCaseId ?? "",
+        canOpenLinkedCase: info.canOpenLinkedCase !== undefined
+          ? Boolean(info.canOpenLinkedCase)
+          : (client.mismatchInfo?.canOpenLinkedCase !== false),
+        unavailableMessage: info.unavailableMessage || "",
+      };
+      showClientBanner(
+        "Der Vorgang im Hauptfenster wurde gewechselt – ungesicherte Änderungen bleiben hier geschützt.",
+        true,
+        {
+          label: "Vorgang wiederherstellen",
+          onClick: () => showMismatchRecoveryDialog(client.mismatchInfo || {}),
+        },
+      );
+      closeMismatchDialog();
+      const dialog = document.createElement("dialog");
+      dialog.id = "dualMismatchDialog";
+      dialog.className = "dual-flush-dialog";
+      const heading = document.createElement("h3");
+      heading.textContent = "Vorgang im Hauptfenster gewechselt";
+      const body = document.createElement("p");
+      body.textContent = client.mismatchInfo.unavailableMessage
+        ? client.mismatchInfo.unavailableMessage + " Deine noch nicht gespeicherten Änderungen bleiben hier geschützt."
+        : "Der Vorgang im Berichtsfenster stimmt nicht mehr mit dem Hauptfenster überein. Deine noch nicht gespeicherten Änderungen bleiben hier geschützt und wurden nicht auf einen anderen Vorgang angewendet.";
+      const actions = document.createElement("div");
+      actions.className = "dual-conflict-actions";
+      if (client.mismatchInfo.canOpenLinkedCase && client.caseId) {
+        const openLinkedBtn = document.createElement("button");
+        openLinkedBtn.type = "button";
+        openLinkedBtn.className = "button primary small";
+        openLinkedBtn.textContent = "Verknüpften Vorgang öffnen";
+        let resetTimer = null;
+        openLinkedBtn.onclick = () => {
+          openLinkedBtn.disabled = true;
+          clearTimeout(resetTimer);
+          resetTimer = setTimeout(() => {
+            if (openLinkedBtn.isConnected) openLinkedBtn.disabled = false;
+          }, 5000);
+          send({
+            type: "open-linked-case",
+            caseId: client.caseId,
+            workspaceId: client.workspaceId,
+          });
+        };
+        actions.append(openLinkedBtn);
+      }
+      const stayBtn = document.createElement("button");
+      stayBtn.type = "button";
+      stayBtn.className = "button secondary small";
+      stayBtn.textContent = "Im Bericht bleiben";
+      stayBtn.onclick = () => {
+        dialog.close();
+        dialog.remove();
+      };
+      const discardBtn = document.createElement("button");
+      discardBtn.type = "button";
+      discardBtn.className = "button danger small";
+      discardBtn.textContent = "Entwurf verwerfen und aktuellen Vorgang laden";
+      discardBtn.onclick = async () => {
+        const ok = await confirmAction("Möchtest du die noch nicht gespeicherten Änderungen im Berichtsfenster wirklich verwerfen und den aktuellen Vorgang aus dem Hauptfenster laden?");
+        if (!ok || !client) return;
+        client.mismatchProtected = false;
+        client.mismatchInfo = null;
+        client.discardAuthorized = true;
+        client.lastSyncError = "";
+        closeMismatchDialog();
+        showClientBanner("");
+        send({ type: "client-ready" });
+      };
+      actions.append(stayBtn, discardBtn);
+      dialog.addEventListener("cancel", (e) => {
+        e.preventDefault();
+        dialog.close();
+        dialog.remove();
+      });
+      dialog.append(heading, body, actions);
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+    client.openMismatchRecoveryDialog = (info) => showMismatchRecoveryDialog(info);
+
+    function sendQueuedPatch({ saveImmediate = false } = {}) {
+      if (!client || !project || !client.baseSnap || project.id !== client.caseId || client.mismatchProtected) return;
       clearTimeout(client.patchTimer);
       client.patchTimer = null;
       if (client.inFlightOp) {
@@ -1621,8 +1805,10 @@ const DualReport = (() => {
       send({
         type: "patch",
         caseId: client.caseId,
+        workspaceId: client.workspaceId,
         baseRevision: client.revision,
         opId,
+        saveImmediate,
         changes: delta,
       });
     }
@@ -1666,10 +1852,11 @@ const DualReport = (() => {
       }
     }
     client.queuePatch = (immediate = false) => {
+      clearTimeout(client.patchTimer);
+      if (client?.mismatchProtected) return;
       if (client?.flushLocked && client.flushLockId) {
         send({ type: "flush-dirty", flushId: client.flushLockId, caseId: client.caseId });
       }
-      clearTimeout(client.patchTimer);
       if (immediate) sendQueuedPatch();
       else client.patchTimer = setTimeout(sendQueuedPatch, 80);
     };
@@ -1686,6 +1873,9 @@ const DualReport = (() => {
       }
       if (document.getElementById("dualConflictDialog")) {
         throw new Error("Export angehalten: Bitte zuerst den offenen Konflikt im Berichtsfenster klären.");
+      }
+      if (client.mismatchProtected || document.getElementById("dualMismatchDialog")) {
+        throw new Error("Export angehalten: Der Vorgang im Hauptfenster wurde gewechselt. Bitte zuerst die Verknüpfung wiederherstellen oder den Vorgangswechsel klären.");
       }
       const expectedCaseId = project.id;
       const expectedWorkspaceId = String(project.workspaceId || "");
@@ -1832,7 +2022,7 @@ const DualReport = (() => {
     };
 
     async function loadSnapshotIntoEditor(snapshot, caseId, revision, { focusId = null, reason = "init" } = {}) {
-      showClientBanner("");
+      if (!client.mismatchProtected) showClientBanner("");
       if (snapshot?.profiles) profileStore = ProfileStore.normalizeStore(snapshot.profiles, createId);
       const normalized = normalizeProject(snapshot);
       const nextWorkspaceId = String(normalized.workspaceId || "");
@@ -1912,7 +2102,7 @@ const DualReport = (() => {
       if (data.sessionId && data.sessionId !== client.key) return;
       client.lastPong = Date.now();
       switch (data.type) {
-        case "init":
+        case "init": {
           if (data.profileStore) profileStore = ProfileStore.normalizeStore(data.profileStore, createId);
           client.isDesktopHost = Boolean(data.isDesktopHost);
           if (data.textGenerationSettings) textGenerationSettings = data.textGenerationSettings;
@@ -1920,13 +2110,44 @@ const DualReport = (() => {
             client.selectionSync = data.selectionSync;
             saveSelectionSync(data.selectionSync);
           }
+          const incomingWorkspaceId = String(data.workspaceId ?? data.snapshot?.workspaceId ?? "");
+          const differs = Boolean(client.caseId && (data.caseId !== client.caseId || incomingWorkspaceId !== client.workspaceId));
+          if (!client.discardAuthorized && differs && (client.mismatchProtected || hasUnsavedLocalDraft())) {
+            showMismatchRecoveryDialog({ expectedCaseId: data.caseId || "", canOpenLinkedCase: true });
+            break;
+          }
+          client.discardAuthorized = false;
+          client.mismatchProtected = false;
+          client.mismatchInfo = null;
+          closeMismatchDialog();
           await loadSnapshotIntoEditor(data.snapshot, data.caseId, data.revision, { focusId: data.focusId, reason: "init" });
           break;
-        case "case-switched":
+        }
+        case "case-switched": {
+          const incomingWorkspaceId = String(data.workspaceId ?? data.snapshot?.workspaceId ?? "");
+          const differs = Boolean(client.caseId && (data.caseId !== client.caseId || incomingWorkspaceId !== client.workspaceId));
+          if (!client.discardAuthorized && differs && (client.mismatchProtected || hasUnsavedLocalDraft())) {
+            showMismatchRecoveryDialog({ expectedCaseId: data.caseId || "", canOpenLinkedCase: true });
+            break;
+          }
+          client.discardAuthorized = false;
+          client.mismatchProtected = false;
+          client.mismatchInfo = null;
+          closeMismatchDialog();
           await loadSnapshotIntoEditor(data.snapshot, data.caseId, data.revision, { reason: "switch" });
           showToast("Vorgang im Hauptfenster gewechselt.");
           break;
+        }
         case "case-closed":
+          if (!client.discardAuthorized && (client.mismatchProtected || hasUnsavedLocalDraft())) {
+            showMismatchRecoveryDialog({ expectedCaseId: "", canOpenLinkedCase: true });
+            break;
+          }
+          client.discardAuthorized = false;
+          client.mismatchProtected = false;
+          client.mismatchInfo = null;
+          closeMismatchDialog();
+          showClientBanner("");
           setClientFlushLock(false);
           client.loadGeneration++;
           client.assetCache.clear();
@@ -1953,9 +2174,18 @@ const DualReport = (() => {
           if (elements.previewReview) elements.previewReview.hidden = true;
           elements.previewContent.textContent = "Im Hauptfenster ist derzeit kein OSINT-Vorgang geöffnet.";
           break;
-        case "snapshot":
+        case "snapshot": {
+          const incomingWorkspaceId = String(data.workspaceId ?? data.snapshot?.workspaceId ?? "");
+          const differs = Boolean(client.caseId && (data.caseId !== client.caseId || incomingWorkspaceId !== client.workspaceId));
+          if (!client.discardAuthorized && differs && (client.mismatchProtected || hasUnsavedLocalDraft())) {
+            showMismatchRecoveryDialog({ expectedCaseId: data.caseId || "", canOpenLinkedCase: true });
+            break;
+          }
+          if (client.mismatchProtected && !differs) break;
+          client.discardAuthorized = false;
           await loadSnapshotIntoEditor(data.snapshot, data.caseId, data.revision, { reason: data.reason || "snapshot" });
           break;
+        }
         case "ack":
           if (data.opId === client.inFlightOp) {
             client.inFlightOp = null;
@@ -2014,11 +2244,43 @@ const DualReport = (() => {
           client.inFlightOp = null;
           client.inFlightDeltaPaths = null;
           client.optimisticSnap = null;
+          clearTimeout(client.patchTimer);
+          client.patchTimer = null;
+          client.pendingFlush = false;
           client.lastSyncError = "Der Vorgang wurde im Hauptfenster gewechselt.";
-          client.pendingFlushRequests.length = 0;
-          client.pendingFlushSnaps.clear();
-          showToast("Der Vorgang wurde im Hauptfenster gewechselt. Ungesicherte Änderung wurde nicht auf den falschen Vorgang angewendet.");
-          send({ type: "client-ready" });
+          if (!hasUnsavedLocalDraft() && !client.mismatchProtected) {
+            client.pendingFlushRequests.length = 0;
+            client.pendingFlushSnaps.clear();
+            showToast("Der Vorgang wurde im Hauptfenster gewechselt. Ansicht wird aktualisiert.");
+            send({ type: "client-ready" });
+            break;
+          }
+          client.mismatchProtected = true;
+          if (client.pendingFlushRequests.length) {
+            fulfillPendingFlushRequests();
+          } else {
+            showMismatchRecoveryDialog(data);
+          }
+          break;
+        case "linked-case-reopened":
+          if (data.caseId !== client.caseId || String(data.workspaceId || "") !== String(client.workspaceId || "")) break;
+          client.discardAuthorized = false;
+          client.mismatchProtected = false;
+          client.mismatchInfo = null;
+          client.lastSyncError = "";
+          closeMismatchDialog();
+          showClientBanner("");
+          client.revision = Math.max(client.revision, data.revision || client.revision);
+          sendQueuedPatch({ saveImmediate: true });
+          showToast("Verbindung zum Vorgang wiederhergestellt. Änderungen werden gespeichert.");
+          break;
+        case "linked-case-unavailable":
+          client.mismatchProtected = true;
+          showMismatchRecoveryDialog({
+            expectedCaseId: client.mismatchInfo?.expectedCaseId || "",
+            canOpenLinkedCase: false,
+            unavailableMessage: data.message || "Der verknüpfte Vorgang ist im aktuellen Arbeitsbereich nicht mehr verfügbar.",
+          });
           break;
         case "request-flush": {
           clearTimeout(client.closeFallbackTimer);
@@ -2069,12 +2331,12 @@ const DualReport = (() => {
           }
           break;
         case "pong":
-          showClientBanner("");
+          if (!client.mismatchProtected) showClientBanner("");
           break;
         case "host-busy":
           client.hostBusy = Boolean(data.busy);
           client.lastPong = Date.now();
-          showClientBanner("");
+          if (!client.mismatchProtected) showClientBanner("");
           break;
         case "host-closing":
           showClientBanner("Das Hauptfenster wurde geschlossen. Änderungen können nicht mehr gespeichert werden.", true);
@@ -2141,6 +2403,7 @@ const DualReport = (() => {
       send({
         type: "client-closing",
         caseId: client.caseId,
+        workspaceId: client.workspaceId,
         baseRevision: client.revision,
         changes: diff.hasChanges ? diff.delta : null,
       });
@@ -2192,6 +2455,10 @@ const DualReport = (() => {
 
   function requestHistory(redo) {
     if (!client || !project) return;
+    if (client.mismatchProtected) {
+      client.openMismatchRecoveryDialog?.(client.mismatchInfo || {});
+      return;
+    }
     client.flushNow();
     try {
       client.bus.postMessage({
@@ -2199,6 +2466,7 @@ const DualReport = (() => {
         action: redo ? "redo" : "undo",
         sessionId: client.key,
         caseId: project.id,
+        workspaceId: client.workspaceId,
         baseRevision: client.revision,
       });
     } catch {}
