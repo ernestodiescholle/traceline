@@ -1115,12 +1115,31 @@ test('v322: unchecking Im Bericht ausgeben in Canvas Details updates Dual Report
   await expect(report.locator('[data-live-id="syn-email"]')).toBeVisible({ timeout: 5000 });
   await expect(report.locator('#documentOutline [data-target="syn-email"]')).toBeVisible();
 
-  // Also when the report window still reports hasFocus() === true with caret inside syn-email.
-  await report.locator('[data-live-id="syn-email"] [data-edit-label="Absatz bearbeiten"]').click();
-  await report.evaluate(() => { document.hasFocus = window.__origHasFocus322; });
+  // Also when the report window still reports hasFocus() === true with caret inside syn-email:
+  // the section disappears AND scroll position stays anchored on a surviving visible block (no ~100px jump).
+  const focusedField = report.locator('[data-live-id="syn-email"] [data-edit-label="Absatz bearbeiten"]');
+  await focusedField.click();
+  await report.evaluate(() => {
+    document.hasFocus = window.__origHasFocus322;
+    const scroller = document.querySelector('.preview-scroll');
+    const target = document.querySelector('[data-live-id="syn-email"]');
+    scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 160;
+  });
+  const anchorBefore = await report.evaluate(() => {
+    const edge = document.querySelector('.preview-scroll').getBoundingClientRect().top;
+    const kept = [...document.querySelectorAll('article[data-live-id]')]
+      .find((el) => el.dataset.liveId !== 'syn-email' && el.getBoundingClientRect().bottom > edge);
+    return kept ? { id: kept.dataset.liveId, top: kept.getBoundingClientRect().top } : null;
+  });
+  expect(anchorBefore).not.toBeNull();
   await toggle.uncheck();
   await expect(report.locator('[data-live-id="syn-email"]')).toHaveCount(0, { timeout: 5000 });
   await expect(report.locator('#documentOutline [data-target="syn-email"]')).toHaveCount(0);
+  const anchorAfterTop = await report.evaluate((id) => {
+    return document.querySelector(`article[data-live-id="${id}"]`)?.getBoundingClientRect().top ?? null;
+  }, anchorBefore.id);
+  expect(anchorAfterTop).not.toBeNull();
+  expect(Math.abs(anchorAfterTop - anchorBefore.top)).toBeLessThanOrEqual(2);
 
   const closedPromise = report.waitForEvent('close', { timeout: 8000 });
   await report.locator('#closePreviewButton').click();

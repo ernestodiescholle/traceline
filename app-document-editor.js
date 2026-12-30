@@ -2060,6 +2060,10 @@ const DocumentEditor = (() => {
       // Never rebuild the active editable node under the caret. Other sections
       // update, insert or disappear live while keeping scroll anchored to the caret.
       const viewport = paper().parentElement;
+      const edge = viewport.getBoundingClientRect().top;
+      const anchors = [...session.blocks]
+        .filter(([, el]) => el.getBoundingClientRect().bottom > edge)
+        .map(([k, el]) => [k, el.getBoundingClientRect().top]);
       const activeArticle = document.activeElement?.closest?.('article[data-live-id]');
       const activeId = activeArticle?.dataset?.liveId || null;
       const activeTop = activeArticle?.getBoundingClientRect().top;
@@ -2128,18 +2132,23 @@ const DocumentEditor = (() => {
       if (liveAppendix && freshAppendix) liveAppendix.replaceWith(freshAppendix);
       else if (liveAppendix && !freshAppendix) liveAppendix.remove();
       else if (!liveAppendix && freshAppendix) paper().append(freshAppendix);
-      if (activeArticle && Number.isFinite(activeTop)) {
+      if (activeArticle?.isConnected && Number.isFinite(activeTop)) {
         viewport.scrollTop += activeArticle.getBoundingClientRect().top - activeTop;
+      } else {
+        const kept = anchors.find(([k]) => session.blocks.get(k)?.isConnected);
+        if (kept) viewport.scrollTop += session.blocks.get(kept[0]).getBoundingClientRect().top - kept[1];
       }
       buildOutline();
       showChanges();
       session.updateCheck?.();
-      document.activeElement.addEventListener('blur', (event) => {
-        if (event.relatedTarget?.closest?.('article[data-live-id]')) return;
-        setTimeout(() => {
-          if (active() && !editing()) refresh(null);
-        }, 0);
-      }, { once: true });
+      if (activeArticle?.isConnected && editing()) {
+        document.activeElement.addEventListener('blur', (event) => {
+          if (event.relatedTarget?.closest?.('article[data-live-id]')) return;
+          setTimeout(() => {
+            if (active() && !editing()) refresh(null);
+          }, 0);
+        }, { once: true });
+      }
       return;
     }
     refresh(null);
