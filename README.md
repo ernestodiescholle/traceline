@@ -26,14 +26,14 @@ So bleibt jedes Ergebnis nachvollziehbar: Im Berichtseditor springst du von eine
 https://github.com/user-attachments/assets/cdb3bafb-dfb5-42ff-9d44-fc414b827f4e
 
 
-[Release-Notizen zu 0.26.0](https://github.com/ernestodiescholle/traceline/releases/tag/0.26.0)
+[Release-Notizen zu 0.27.0](https://github.com/ernestodiescholle/traceline/releases/tag/0.27.0)
 
 ## Herunterladen
 
-**macOS 0.26.0 · Windows 0.26.0** · Oberfläche auf Deutsch · [Änderungen](CHANGELOG.md)
+**macOS 0.27.0 · Windows 0.27.0** · Oberfläche auf Deutsch · [Änderungen](CHANGELOG.md)
 
-[![TraceLine für macOS herunterladen](https://img.shields.io/badge/macOS_12+-DMG_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/download/0.26.0/TraceLine-by-Scholle_0.26.0_universal.dmg)
-[![TraceLine für Windows herunterladen](https://img.shields.io/badge/Windows_x64-Setup_0.26.0_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/download/0.26.0/TraceLine-by-Scholle_0.26.0_x64-setup.exe)
+[![TraceLine für macOS herunterladen](https://img.shields.io/badge/macOS_12+-DMG_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/download/0.27.0/TraceLine-by-Scholle_0.27.0_universal.dmg)
+[![TraceLine für Windows herunterladen](https://img.shields.io/badge/Windows_x64-Setup_0.27.0_herunterladen-2f6f9f?style=for-the-badge)](https://github.com/ernestodiescholle/traceline/releases/download/0.27.0/TraceLine-by-Scholle_0.27.0_x64-setup.exe)
 
 - **macOS** (Apple Silicon und Intel): DMG öffnen und TraceLine in den Ordner „Programme“ ziehen. Meldet macOS beim ersten Start, dass die App nicht überprüft werden konnte, öffne **Systemeinstellungen → Datenschutz & Sicherheit** und wähle **Trotzdem öffnen**.
 - **Windows** (x64): Setup starten. Warnt SmartScreen, wähle **Weitere Informationen → Trotzdem ausführen**.
