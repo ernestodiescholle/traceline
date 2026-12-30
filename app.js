@@ -3683,14 +3683,14 @@ function showWorkarea() {
   resetHistory();
 }
 
-async function openCase(id) {
-  if (typeof DualReport !== "undefined" && DualReport.isHostOpen() && project?.id !== id) {
+async function openCase(id, { skipDualSync = false, skipDualNotify = false } = {}) {
+  if (!skipDualSync && typeof DualReport !== "undefined" && DualReport.isHostOpen() && project?.id !== id) {
     if (!await DualReport.ensureSynced("Vorgangswechsel", { keepLocked: true })) return false;
   }
   const token = ++caseNavigationToken;
   const workspaceId = activeWorkspaceId;
   const stillRequested = () => token === caseNavigationToken && workspaceId === activeWorkspaceId;
-  const releaseDualLock = () => { if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) DualReport.unlockClientFlush(); };
+  const releaseDualLock = () => { if (!skipDualSync && typeof DualReport !== "undefined" && DualReport.isHostOpen()) DualReport.unlockClientFlush(); };
   if (!await saveDraft() || !stillRequested()) { releaseDualLock(); return false; }
   const next = caseStore.cases.find((item) => item.id === id && caseWorkspaceId(item) === workspaceId);
   if (!next) { releaseDualLock(); return false; }
@@ -3709,7 +3709,7 @@ async function openCase(id) {
   inspectorTab = "data";
   persistCaseStore();
   showWorkarea();
-  if (typeof DualReport !== "undefined" && DualReport.isHostOpen()) {
+  if (!skipDualNotify && typeof DualReport !== "undefined" && DualReport.isHostOpen()) {
     DualReport.notifyHostCaseSwitched();
   }
   readPendingCardContents();

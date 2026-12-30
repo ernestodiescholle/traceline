@@ -1145,3 +1145,86 @@ test('v322: unchecking Im Bericht ausgeben in Canvas Details updates Dual Report
   await report.locator('#closePreviewButton').click();
   await closedPromise;
 });
+
+test('v324: report window closes cleanly from Dashboard, loads another case, and recovers from mismatch via open-client-case', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const email = data.modules.find((m) => m.id === 'syn-email');
+    email.values.includeInReport = true;
+    email.narrative = 'Vorgang A Text.';
+  });
+
+  // Add a second synthetic OSINT case B to caseStore.
+  await page.evaluate(() => {
+    window.eval(`(() => {
+      const b = normalizeProject({
+        id: 'syn-osint-b', version: 6, mode: 'osint',
+        case: { caseNumber: 'QA-SYN-B', subject: 'Zweiter Vorgang', date: '2026-09-04' },
+        modules: [{ id: 'b-mail', type: 'email', narrative: 'Vorgang B Text.', autoText: false, values: { email: 'b@example.org', includeInReport: true }, images: [], attachments: [] }],
+        canvas: { coordinateVersion: 2, positions: { 'b-mail': { x: 0, y: 0 } }, connections: [], groups: [] },
+      });
+      caseStore.cases.push(b);
+      persistCaseStore();
+    })()`);
+  });
+
+  // Case A: Open report window -> switch host to Dashboard -> verify empty UI -> close directly without dialog.
+  const popupA = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const reportA = await popupA;
+  await expect(reportA.locator('[data-live-id="syn-email"]')).toBeVisible({ timeout: 10000 });
+  await page.locator('#backToCasesButton').click();
+  await expect(page.locator('#caseDashboard')).toBeVisible();
+  await expect(reportA.locator('#previewContent')).toContainText('kein OSINT-Vorgang geöffnet');
+  await expect(reportA.locator('#closePreviewButton')).toHaveText('Fenster schließen');
+  await expect(reportA.locator('#systemPrintButton')).toBeHidden();
+  const closedA = reportA.waitForEvent('close', { timeout: 8000 });
+  await reportA.locator('#closePreviewButton').click();
+  await closedA;
+  await expect(page.locator('#dualFlushDialog')).toHaveCount(0);
+
+  // Case B: Open A -> open report -> Dashboard -> open B from Dashboard -> report loads B cleanly with PDF button visible.
+  await page.evaluate(() => window.eval("openCase('syn-osint')"));
+  await expect(page.locator('#caseWorkarea')).toBeVisible();
+  const popupB = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const reportB = await popupB;
+  await expect(reportB.locator('[data-live-id="syn-email"]')).toBeVisible({ timeout: 10000 });
+  await page.locator('#backToCasesButton').click();
+  await expect(page.locator('#caseDashboard')).toBeVisible();
+  await page.evaluate(() => window.eval("openCase('syn-osint-b')"));
+  await expect(reportB.locator('[data-live-id="b-mail"]')).toBeVisible({ timeout: 10000 });
+  await expect(reportB.locator('#systemPrintButton')).toBeVisible();
+  await expect(page.locator('#dualFlushDialog')).toHaveCount(0);
+  const closedB = reportB.waitForEvent('close', { timeout: 8000 });
+  await reportB.locator('#closePreviewButton').click();
+  await closedB;
+
+  // Case C: Real mismatch recovery -> host switches to Dashboard state (caseId = '') while report still holds syn-osint-b with unsaved edit.
+  const popupC = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const reportC = await popupC;
+  await expect(reportC.locator('[data-live-id="b-mail"]')).toBeVisible({ timeout: 10000 });
+  await page.evaluate(() => {
+    window.eval("elements.caseDashboard.hidden = false; elements.caseWorkarea.hidden = true;");
+    window.eval("(() => { const origPost = BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage = function(msg) { if (msg?.type === 'case-closed') return; return origPost.call(this, msg); }; try { DualReport.notifyHostCaseSwitched({ closed: true }); } finally { BroadcastChannel.prototype.postMessage = origPost; } })()");
+  });
+  await reportC.evaluate(() => {
+    const field = document.querySelector('[data-live-id="b-mail"] [data-edit-label="Absatz bearbeiten"]');
+    field.focus();
+    field.textContent = 'Geretteter Text V324.';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+  await reportC.locator('#closePreviewButton').click();
+  const dialog = page.locator('#dualFlushDialog');
+  await expect(dialog).toBeVisible({ timeout: 8000 });
+  await expect(dialog.getByRole('button', { name: 'Verknüpften Vorgang öffnen' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Ohne Berichtsfenster fortfahren' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Verknüpften Vorgang öffnen' }).click();
+  await expect(page.locator('#caseWorkarea')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.eval('project.id'))).toBe('syn-osint-b');
+  await expect(reportC.locator('[data-live-id="b-mail"] [data-edit-label="Absatz bearbeiten"]')).toContainText('Geretteter Text V324.');
+  const closedC = reportC.waitForEvent('close', { timeout: 8000 });
+  await reportC.locator('#closePreviewButton').click();
+  await closedC;
+  await expect.poll(() => page.evaluate(() => window.eval("project.modules.find(m => m.id === 'b-mail').narrative"))).toContain('Geretteter Text V324.');
+});

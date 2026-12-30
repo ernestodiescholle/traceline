@@ -820,7 +820,8 @@ const DualReport = (() => {
         state.clientConnected = true;
         clearTimeout(state.startupTimer);
         state.startupTimer = null;
-        if (!project || !hasOsintReport()) {
+        if (!project || !hasOsintReport() || !state.caseId) {
+          state.caseId = "";
           send({ type: "case-closed" });
           return;
         }
@@ -858,8 +859,29 @@ const DualReport = (() => {
           if (!waiter) break;
           state.activeFlushes.delete(data.flushId);
           clearTimeout(waiter.timer);
-          if (data.caseId !== project?.id || String(data.workspaceId ?? "") !== String(project?.workspaceId || "")) {
-            waiter.resolve({ ok: false, reason: "mismatch", message: "Der Vorgang im Berichtsfenster stimmt nicht mehr mit dem Hauptfenster überein." });
+          if (!state.caseId) {
+            if (!data.caseId && !data.hasChanges && !data.hasOpenConflict) {
+              send({ type: "flush-confirmed", flushId: data.flushId, caseId: "", revision: state.revision, keepLocked: Boolean(waiter.keepLocked) });
+              waiter.resolve({ ok: true, reason: "no-case", revision: state.revision });
+              break;
+            }
+            waiter.resolve({
+              ok: false,
+              reason: "mismatch",
+              clientCaseId: data.caseId || "",
+              clientWorkspaceId: String(data.workspaceId ?? ""),
+              message: "Der Vorgang im Berichtsfenster stimmt nicht mehr mit dem Hauptfenster überein.",
+            });
+            break;
+          }
+          if (data.caseId !== state.caseId || String(data.workspaceId ?? "") !== String(state.workspaceId || "")) {
+            waiter.resolve({
+              ok: false,
+              reason: "mismatch",
+              clientCaseId: data.caseId || "",
+              clientWorkspaceId: String(data.workspaceId ?? ""),
+              message: "Der Vorgang im Berichtsfenster stimmt nicht mehr mit dem Hauptfenster überein.",
+            });
             break;
           }
           if (data.hasOpenConflict) {
@@ -1073,8 +1095,8 @@ const DualReport = (() => {
     }
     const state = host;
     const flushId = createId();
-    const caseId = project?.id || "";
-    const workspaceId = String(project?.workspaceId || "");
+    const caseId = state.caseId || "";
+    const workspaceId = state.workspaceId || "";
     return await new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (!state.activeFlushes.delete(flushId)) return;
@@ -1140,13 +1162,28 @@ const DualReport = (() => {
       cancelBtn.textContent = "Abbrechen";
       cancelBtn.onclick = () => finish("cancel");
       actions.append(retryBtn, focusBtn, cancelBtn);
-      if (result.reason === "timeout" || result.reason === "closed") {
+      if (result.reason === "mismatch" && result.clientCaseId) {
+        const alreadyOpen = !elements.caseWorkarea?.hidden && project?.id === result.clientCaseId && host?.caseId === result.clientCaseId;
+        const linkedCase = !alreadyOpen && caseStore?.cases?.find?.((c) => c.id === result.clientCaseId && !c.trashed && caseWorkspaceId(c) === activeWorkspaceId);
+        if (linkedCase) {
+          const openLinkedBtn = document.createElement("button");
+          openLinkedBtn.type = "button";
+          openLinkedBtn.className = "button secondary small";
+          openLinkedBtn.textContent = "Verknüpften Vorgang öffnen";
+          openLinkedBtn.onclick = () => finish("open-client-case");
+          actions.append(openLinkedBtn);
+        }
+      }
+      if (result.reason === "timeout" || result.reason === "closed" || result.reason === "mismatch") {
         const forceBtn = document.createElement("button");
         forceBtn.type = "button";
         forceBtn.className = "button danger small";
         forceBtn.textContent = "Ohne Berichtsfenster fortfahren";
         forceBtn.onclick = async () => {
-          const ok = await confirmAction(`Das Berichtsfenster reagiert nicht. Möchtest du „${actionLabel}“ wirklich ohne Bestätigung aus dem Berichtsfenster fortsetzen? Nicht übertragene Eingaben im Berichtsfenster können verloren gehen.`);
+          const warning = result.reason === "mismatch"
+            ? `Der Vorgang im Berichtsfenster stimmt nicht mit dem Hauptfenster überein. Möchtest du „${actionLabel}“ wirklich ohne Bestätigung aus dem Berichtsfenster fortsetzen? Nicht übertragene Eingaben im Berichtsfenster können verloren gehen.`
+            : `Das Berichtsfenster reagiert nicht. Möchtest du „${actionLabel}“ wirklich ohne Bestätigung aus dem Berichtsfenster fortsetzen? Nicht übertragene Eingaben im Berichtsfenster können verloren gehen.`;
+          const ok = await confirmAction(warning);
           if (ok) finish("force");
         };
         actions.append(forceBtn);
@@ -1185,6 +1222,17 @@ const DualReport = (() => {
       if (!interactive) return false;
       const choice = await showFlushRecoveryDialog(result, actionLabel);
       if (choice === "retry") continue;
+      if (choice === "open-client-case" && result.clientCaseId) {
+        const opened = await openCase(result.clientCaseId, { skipDualSync: true, skipDualNotify: true });
+        if (opened && host && project) {
+          host.caseId = project.id;
+          host.workspaceId = String(project.workspaceId || "");
+          host.baseSnap = stripBinaries(project);
+          host.fieldVersions.clear();
+          showToast("Verknüpfter Vorgang geöffnet. Änderungen im Berichtsfenster bleiben erhalten.");
+        }
+        return false;
+      }
       if (choice === "force") {
         closeHost(true);
         return true;
@@ -1852,6 +1900,9 @@ const DualReport = (() => {
         DocumentEditor.syncOwner?.(project);
         return;
       }
+      const printBtn = document.getElementById("systemPrintButton");
+      if (printBtn) printBtn.hidden = false;
+      if (elements.previewReview) elements.previewReview.hidden = false;
       await loadReportPreview(focusId, true);
     }
 
@@ -1891,6 +1942,15 @@ const DualReport = (() => {
           elements.previewReview?.replaceChildren();
           elements.printReport?.replaceChildren();
           elements.previewOverlay.hidden = false;
+          const closeBtn = document.getElementById("closePreviewButton");
+          if (closeBtn) closeBtn.textContent = "Fenster schließen";
+          const titleEl = document.getElementById("previewTitle");
+          if (titleEl) titleEl.textContent = "Berichtsfenster";
+          const hintEl = document.getElementById("documentHint");
+          if (hintEl) hintEl.textContent = " Kein OSINT-Vorgang geöffnet";
+          const printBtn = document.getElementById("systemPrintButton");
+          if (printBtn) printBtn.hidden = true;
+          if (elements.previewReview) elements.previewReview.hidden = true;
           elements.previewContent.textContent = "Im Hauptfenster ist derzeit kein OSINT-Vorgang geöffnet.";
           break;
         case "snapshot":
