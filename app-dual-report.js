@@ -1414,7 +1414,19 @@ const DualReport = (() => {
   function showClientBanner(text, isError = false, action = null) {
     let banner = document.getElementById("dualClientBanner");
     if (!text) {
-      if (client?.mismatchProtected) return;
+      if (client?.mismatchProtected && typeof client.openMismatchRecoveryDialog === "function") {
+        if (banner?.dataset.mode === "mismatch") return;
+        showClientBanner(
+          "Der Vorgang im Hauptfenster wurde gewechselt – ungesicherte Änderungen bleiben hier geschützt.",
+          true,
+          {
+            mode: "mismatch",
+            label: "Vorgang wiederherstellen",
+            onClick: () => client.openMismatchRecoveryDialog(client.mismatchInfo || {}),
+          },
+        );
+        return;
+      }
       banner?.remove();
       return;
     }
@@ -1424,17 +1436,26 @@ const DualReport = (() => {
       banner.setAttribute("role", "status");
       document.body.prepend(banner);
     }
+    banner.dataset.mode = action?.mode || "transient";
     banner.classList.toggle("error", isError);
     banner.replaceChildren();
     const span = document.createElement("span");
     span.textContent = text;
     banner.append(span);
-    if (action && typeof action.onClick === "function" && action.label) {
+    const effectiveAction = action?.suppressMismatchAction
+      ? null
+      : (action || (client?.mismatchProtected && typeof client.openMismatchRecoveryDialog === "function"
+        ? {
+          label: "Vorgang wiederherstellen",
+          onClick: () => client.openMismatchRecoveryDialog(client.mismatchInfo || {}),
+        }
+        : null));
+    if (effectiveAction && typeof effectiveAction.onClick === "function" && effectiveAction.label) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "button secondary small";
-      btn.textContent = action.label;
-      btn.onclick = action.onClick;
+      btn.textContent = effectiveAction.label;
+      btn.onclick = effectiveAction.onClick;
       banner.append(btn);
     }
   }
@@ -1712,6 +1733,7 @@ const DualReport = (() => {
         "Der Vorgang im Hauptfenster wurde gewechselt – ungesicherte Änderungen bleiben hier geschützt.",
         true,
         {
+          mode: "mismatch",
           label: "Vorgang wiederherstellen",
           onClick: () => showMismatchRecoveryDialog(client.mismatchInfo || {}),
         },
@@ -2022,7 +2044,7 @@ const DualReport = (() => {
     };
 
     async function loadSnapshotIntoEditor(snapshot, caseId, revision, { focusId = null, reason = "init" } = {}) {
-      if (!client.mismatchProtected) showClientBanner("");
+      showClientBanner("");
       if (snapshot?.profiles) profileStore = ProfileStore.normalizeStore(snapshot.profiles, createId);
       const normalized = normalizeProject(snapshot);
       const nextWorkspaceId = String(normalized.workspaceId || "");
@@ -2331,15 +2353,15 @@ const DualReport = (() => {
           }
           break;
         case "pong":
-          if (!client.mismatchProtected) showClientBanner("");
+          showClientBanner("");
           break;
         case "host-busy":
           client.hostBusy = Boolean(data.busy);
           client.lastPong = Date.now();
-          if (!client.mismatchProtected) showClientBanner("");
+          showClientBanner("");
           break;
         case "host-closing":
-          showClientBanner("Das Hauptfenster wurde geschlossen. Änderungen können nicht mehr gespeichert werden.", true);
+          showClientBanner("Das Hauptfenster wurde geschlossen. Änderungen können nicht mehr gespeichert werden.", true, { mode: "host-closing", suppressMismatchAction: true });
           break;
         case "rpc-result": {
           const waiter = client.rpcWaiters.get(data.requestId);

@@ -1362,3 +1362,119 @@ test('v325: autosave case-mismatch protects unsaved draft and supports reopen or
   await report.locator('#closePreviewButton').click();
   await closed;
 });
+
+
+test('v326: mismatch recovery banner and action survive a transient connection outage', async ({ page }) => {
+  await openSyntheticOsint(page, (data) => {
+    const email = data.modules.find((m) => m.id === 'syn-email');
+    email.values.includeInReport = true;
+    email.narrative = 'Vorgang A Text.';
+  });
+
+  await page.evaluate(() => {
+    window.eval(`(() => {
+      const b = normalizeProject({
+        id: 'syn-osint-b', version: 6, mode: 'osint',
+        case: { caseNumber: 'QA-SYN-B', subject: 'Zweiter Vorgang', date: '2026-09-04' },
+        modules: [{ id: 'b-mail', type: 'email', narrative: 'Vorgang B Text.', autoText: false, values: { email: 'b@example.org', includeInReport: true }, images: [], attachments: [] }],
+        canvas: { coordinateVersion: 2, positions: { 'b-mail': { x: 0, y: 0 } }, connections: [], groups: [] },
+      });
+      caseStore.cases.push(b);
+      persistCaseStore();
+    })()`);
+  });
+
+  const popup = page.waitForEvent('popup');
+  await page.locator('#dualReportButton').click();
+  const report = await popup;
+  await expect(report.locator('[data-live-id="syn-email"]')).toBeVisible({ timeout: 10000 });
+
+  // Switch host A -> B while dropping case-switched so the report stays on A.
+  await page.evaluate(() => {
+    window.eval(`(() => {
+      const origPost = BroadcastChannel.prototype.postMessage;
+      BroadcastChannel.prototype.postMessage = function(msg) {
+        if (msg?.type === 'case-switched') return;
+        return origPost.call(this, msg);
+      };
+      window.__restorePostV326 = () => { BroadcastChannel.prototype.postMessage = origPost; };
+    })()`);
+    return window.eval("openCase('syn-osint-b')");
+  });
+  await page.evaluate(() => window.eval('window.__restorePostV326?.(); delete window.__restorePostV326;'));
+  await expect.poll(() => page.evaluate(() => window.eval('project.id'))).toBe('syn-osint-b');
+  await page.evaluate(() => window.eval('DualReport.unlockClientFlush()'));
+  await expect.poll(() => report.evaluate(() => !document.getElementById('previewOverlay').inert)).toBe(true);
+
+  await report.evaluate(() => {
+    const field = document.querySelector('[data-live-id="syn-email"] [data-edit-label="Absatz bearbeiten"]');
+    field.focus();
+    field.textContent = 'Geretteter Entwurf nach Unterbrechung V326.';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+
+  const mismatchDialog = report.locator('#dualMismatchDialog');
+  await expect(mismatchDialog).toBeVisible({ timeout: 8000 });
+  await mismatchDialog.getByRole('button', { name: 'Im Bericht bleiben' }).click();
+  await expect(mismatchDialog).toHaveCount(0);
+
+  const banner = report.locator('#dualClientBanner');
+  await expect(banner).toContainText('Der Vorgang im Hauptfenster wurde gewechselt');
+  await expect(banner.getByRole('button', { name: 'Vorgang wiederherstellen' })).toBeVisible();
+
+  // Simulate transient host pong outage (> 12s).
+  await page.evaluate(() => {
+    window.eval(`(() => {
+      const origPost = BroadcastChannel.prototype.postMessage;
+      BroadcastChannel.prototype.postMessage = function(msg) {
+        if (msg?.type === 'pong') return;
+        return origPost.call(this, msg);
+      };
+      window.__restorePongV326 = () => { BroadcastChannel.prototype.postMessage = origPost; };
+    })()`);
+  });
+  await report.evaluate(() => {
+    window.__origNowV326 = Date.now;
+    const realNow = Date.now;
+    Date.now = () => realNow() + 15000;
+  });
+
+  await expect(banner).toContainText('Verbindung zum Hauptfenster unterbrochen', { timeout: 6000 });
+  await expect(banner.getByRole('button', { name: 'Vorgang wiederherstellen' })).toBeVisible();
+  await expect(report.locator('[data-live-id="syn-email"] [data-edit-label="Absatz bearbeiten"]')).toContainText('Geretteter Entwurf nach Unterbrechung V326.');
+
+  // Restore Date.now and pong replies; next pong must restore the mismatch banner automatically.
+  await report.evaluate(() => {
+    if (window.__origNowV326) {
+      Date.now = window.__origNowV326;
+      delete window.__origNowV326;
+    }
+  });
+  await page.evaluate(() => window.eval('window.__restorePongV326?.(); delete window.__restorePongV326;'));
+
+  await expect(banner).not.toContainText('Verbindung zum Hauptfenster unterbrochen', { timeout: 8000 });
+  await expect(banner).toContainText('Der Vorgang im Hauptfenster wurde gewechselt');
+  await expect(banner.getByRole('button', { name: 'Vorgang wiederherstellen' })).toBeVisible();
+
+  // Recover linked case and verify persisted draft.
+  await banner.getByRole('button', { name: 'Vorgang wiederherstellen' }).click();
+  await expect(mismatchDialog).toBeVisible();
+  await mismatchDialog.getByRole('button', { name: 'Verknüpften Vorgang öffnen' }).click();
+  await expect(mismatchDialog).toHaveCount(0);
+  await expect(banner).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.eval('project.id'))).toBe('syn-osint');
+  await expect.poll(() => page.evaluate(() => window.eval(`(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(CASE_STORE_KEY) || '{}');
+      return parsed.cases?.find(c => c.id === 'syn-osint')?.modules?.find(m => m.id === 'syn-email')?.narrative || '';
+    } catch { return ''; }
+  })()`))).toContain('Geretteter Entwurf nach Unterbrechung V326.');
+  expect(await page.evaluate(() => window.eval(`(() => {
+    const parsed = JSON.parse(localStorage.getItem(CASE_STORE_KEY) || '{}');
+    return parsed.cases?.find(c => c.id === 'syn-osint-b')?.modules?.find(m => m.id === 'b-mail')?.narrative || '';
+  })()`))).toBe('Vorgang B Text.');
+
+  const closed = report.waitForEvent('close', { timeout: 8000 });
+  await report.locator('#closePreviewButton').click();
+  await closed;
+});
